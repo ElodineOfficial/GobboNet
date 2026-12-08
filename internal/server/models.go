@@ -129,6 +129,9 @@ type catalogEntry struct {
 	// Verified is true when the catalogue pins the file's SHA-256 itself.
 	// False shows UNVERIFIED and needs a second click (see downloadRequest).
 	Verified bool `json:"verified"`
+	// Legacy puts the model under OLDER MODELS (1.8.2): listed only when that
+	// button is chosen, and downloadable from there like any other.
+	Legacy bool `json:"legacy,omitempty"`
 }
 
 func (s *Server) handleCatalog(w http.ResponseWriter, r *http.Request) {
@@ -181,6 +184,7 @@ func (s *Server) handleCatalog(w http.ResponseWriter, r *http.Request) {
 			Buckets:    nonNil(e.BucketTags()),
 			Tier:       e.Tier(),
 			Verified:   e.Verified(),
+			Legacy:     e.Legacy,
 		})
 	}
 
@@ -193,7 +197,10 @@ func (s *Server) handleCatalog(w http.ResponseWriter, r *http.Request) {
 		"freeGB":    float64(modelfetch.FreeBytes(s.modelDir())) / (1 << 30),
 		"source":    cat.Source,
 		"generated": cat.Generated,
-		"notes":     s.catalogNotes(),
+		// The GobboNet the list was made for (1.8.2): empty for the bundled
+		// list and for an online one from before the field.
+		"release": cat.Release,
+		"notes":   s.catalogNotes(),
 	})
 }
 

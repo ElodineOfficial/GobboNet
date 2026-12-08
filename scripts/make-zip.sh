@@ -91,25 +91,15 @@ else
 fi
 
 VERSION="$RELEASE-go-$SHA"
-# The serial: when HEAD was committed, in Unix seconds (1.8.0). It is what
-# orders two builds of one release, so the update button can offer a hotfix
-# re-published as the same version and never an earlier build
-# (internal/update). Stamped as gobbonet-build[<version>/<serial>] so that
-# `gobbonet update manifest` can read it out of the program file
-# (internal/version/version.go). Without git it is left out; such a build is
-# offered any later build of its release.
+# The serial: when HEAD was committed, in Unix seconds (1.8.0), which
+# `gobbonet version --json` reports. Up to 1.8.1 the update button ordered two
+# builds of one release by it; since 1.8.2 a fix is a new version number, so
+# it only tells builds apart for people (internal/version/version.go).
+# Without git it is left out.
 SERIAL="$(git log -1 --format=%ct 2>/dev/null || true)"
 LDFLAGS="-s -w -X github.com/ElodineOfficial/GobboNet/internal/version.Version=$VERSION"
 if [ -n "$SERIAL" ]; then
     LDFLAGS="$LDFLAGS -X github.com/ElodineOfficial/GobboNet/internal/version.Stamp=gobbonet-build[$VERSION/$SERIAL]"
-fi
-
-# A build with no update signing key can say a newer release exists but
-# installs nothing (docs/UPDATES.md). Fine for a test build; a release meant
-# to update itself later needs the maintainer's key in the file first.
-if ! grep -q '^ed25519 ' internal/update/trusted-keys.txt 2>/dev/null; then
-    echo "WARNING: internal/update/trusted-keys.txt has no key: this build's UPDATE NOW will"
-    echo "         install nothing. See docs/UPDATES.md before building a release."
 fi
 
 # The frontend is compiled INTO each binary, so staging is an input to the build

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """1.7.9 Tekken fix: a built-in chat template NAME must travel with --no-jinja.
 
-The pinned llama.cpp (b10456) runs llama-server with Jinja ON by default, and
+The pinned llama.cpp (b12774; b10456 before 1.8.2) runs llama-server with Jinja ON by default, and
 with Jinja on it reads --chat-template as Jinja source. "mistral-v7-tekken"
 then renders as that literal text for every request, so the model only sees
 the word "tekken".

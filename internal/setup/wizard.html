@@ -57,6 +57,9 @@
   .choice.sel { border-color: var(--accent); background: #151922; }
   .choice .t { color: var(--bright); font-weight: 600; }
   .choice .d { color: var(--muted); font-size: 13.5px; margin-top: 3px; }
+  details.older summary { cursor: pointer; color: var(--muted); font-size: 13.5px; padding: 4px 0 12px; }
+  details.older summary:hover { color: var(--text); }
+  details.older .note { margin: 0 0 10px; }
   .err {
     background: #2a1618; border: 1px solid #6b2b30; color: #ffc9c9;
     padding: 11px 14px; border-radius: 5px; margin: 14px 0; display: none;
@@ -241,6 +244,10 @@
     }
     $("freenote").textContent = "About " + s.free_gb.toFixed(1) + " GB free on this disk.";
     var box = $("models");
+    // Older models (1.8.2): launch.bat keeps them out of its menu until O is
+    // typed; here they wait in a closed group under the rest. Same choice,
+    // same download -- only where they are listed changes.
+    var older = null;
     s.models.forEach(function (m) {
       var d = document.createElement("div");
       d.className = "choice" + (m.index === s.default ? " sel" : "");
@@ -256,9 +263,28 @@
         d.classList.add("sel");
         pick = m.index;
       };
-      box.appendChild(d);
+      if (m.legacy) {
+        if (!older) {
+          older = document.createElement("details");
+          older.className = "older";
+          older.appendChild(document.createElement("summary"));
+          var why = document.createElement("p");
+          why.className = "note";
+          why.textContent = "Kept for setups that already use them. They download and run as before.";
+          older.appendChild(why);
+        }
+        older.appendChild(d);
+        if (m.index === s.default) older.open = true;
+      } else {
+        box.appendChild(d);
+      }
       if (m.index === s.default) pick = m.index;
     });
+    if (older) {
+      older.querySelector("summary").textContent =
+        "Older models (" + older.querySelectorAll(".choice").length + ")";
+      box.appendChild(older);
+    }
     if (s.password_set) show(2);
   });
 

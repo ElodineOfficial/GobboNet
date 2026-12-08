@@ -278,9 +278,12 @@ function safeDataUrl(value) {
   return safeImageUrl(value);
 }
 
-function parseSearchData(raw) {
+function parseSearchData(raw, opts) {
   if (!raw) return '';
-  // Parse the structured format: - Title: content\n  Source: url\n
+  // 1.8.2: whole articles, written by formatSearchResults (js/11-search.js).
+  const entries = parseSearchEntries(raw);
+  if (entries) return entries.map((e, j) => buildSearchEntryFull(e, j, opts || {})).join('');
+  // Up to 1.8.1: - Title: content\n  Source: url\n, one line per result.
   const lines = raw.split('\n');
   let html = '';
   let currentTitle = '';
@@ -329,6 +332,128 @@ function buildSearchEntry(title, content, url) {
     return `<div class="search-entry"><div class="search-entry-title">${safeTitle}</div><div class="search-entry-content">${safeContent}</div><div class="search-entry-url">${safeUrl}</div></div>`;
   }
   return `<div class="search-entry"><div class="search-entry-title">${safeTitle}</div><div class="search-entry-content">${safeContent}</div></div>`;
+}
+
+/* ================================================================
+   SEARCH RESULTS SINCE 1.8.2: WHOLE ARTICLES
+   formatSearchResults (js/11-search.js) writes each result as
+
+     ### 2. Hobgoblin
+     Source: https://en.wikipedia.org/wiki/Hobgoblin
+     Note: the whole article, 2,345 characters.
+
+     <its text: paragraphs, and "== Section ==" headings on lines of their own>
+
+   with a line of its own before the first and "[End of Search Results]"
+   after the last. That text is what the model is sent, so it is also what
+   the chat shows: each result's first paragraph, and the rest of what went
+   in behind "Show all ... characters that went in". The rest is put on the
+   page only when it is opened (js/11-search.js, the toggle listener): a
+   large model's context holds hundreds of thousands of characters, and the
+   chat is redrawn often.
+================================================================ */
+const SEARCH_ENTRY_RE = /^### (\d+)\. (.*)$/;
+const SEARCH_END_LINE = '[End of Search Results]';
+const SEARCH_PREVIEW_CHARS = 320;
+
+/** The results in a 1.8.2 searchData, [{title, url, note, text}], or null
+ *  for the older one-line format. */
+function parseSearchEntries(raw) {
+  const lines = String(raw || '').split('\n');
+  if (!lines.some(l => SEARCH_ENTRY_RE.test(l))) return null;
+  const out = [];
+  let cur = null, head = false;
+  for (const line of lines) {
+    const m = SEARCH_ENTRY_RE.exec(line);
+    if (m) { cur = { title: m[2], url: '', note: '', body: [] }; out.push(cur); head = true; continue; }
+    if (line === SEARCH_END_LINE) { cur = null; continue; }
+    if (!cur) continue;
+    if (head) {
+      if (line.startsWith('Source: ')) { cur.url = line.slice(8).trim(); continue; }
+      if (line.startsWith('Note: ')) { cur.note = line.slice(6).trim(); continue; }
+      head = false;
+      if (line === '') continue;
+    }
+    // A line of the text that would read as one of these markers was written
+    // with a space in front (formatSearchResults); it is given back without.
+    cur.body.push(/^ (### \d+\. |\[End of Search Results\])/.test(line) ? line.slice(1) : line);
+  }
+  return out.map(e => ({ title: e.title, url: e.url, note: e.note, text: e.body.join('\n').replace(/\s+$/, '') }));
+}
+
+/** "== History ==" -> 2, as HeadingLevel in internal/search; else 0. */
+function searchHeadingLevel(line) {
+  const m = /^(={2,6})\s*([^=].*?[^=]|[^=])\s*(={2,6})$/.exec(line);
+  return m && m[1].length === m[3].length ? m[1].length : 0;
+}
+
+/** An article's text as HTML: each line a paragraph, each "== Section =="
+ *  a heading, everything escaped. ("Exact text sent to the model" shows the
+ *  same text as it was sent, markers and line breaks and all.) */
+function searchTextHtml(text) {
+  return String(text || '').split('\n').filter(line => line.trim() !== '').map(line => {
+    const lv = searchHeadingLevel(line);
+    if (!lv) return `<p>${escapeHtml(line)}</p>`;
+    const name = line.replace(/^=+\s*|\s*=+$/g, '');
+    return `<div class="search-entry-h search-entry-h${lv}">${escapeHtml(name)}</div>`;
+  }).join('');
+}
+
+/** The start of a result's text for the chat: its first paragraph, cut short. */
+function searchPreview(text) {
+  const t = String(text || '');
+  let first = t.split(/\n\s*\n/)[0].split('\n').filter(l => !searchHeadingLevel(l)).join(' ');
+  if (first.length > SEARCH_PREVIEW_CHARS) {
+    const cut = first.lastIndexOf(' ', SEARCH_PREVIEW_CHARS);
+    first = first.slice(0, cut > SEARCH_PREVIEW_CHARS / 2 ? cut : SEARCH_PREVIEW_CHARS).replace(/[\s.,;:]+$/, '') + '\u2026';
+  }
+  return first;
+}
+
+function _searchCount(n) { return Number(n).toLocaleString('en-US'); }
+
+/** One 1.8.2 result. opts.key names the message (js/13-dashboard.js) and
+ *  opts.isOpen(key) says which were left open, to draw them open again. */
+function buildSearchEntryFull(e, j, opts) {
+  const safeTitle = escapeHtml(e.title);
+  const http = /^https?:\/\//i.test(e.url);
+  const title = http
+    ? `<a href="${escapeHtml(e.url)}" target="_blank" rel="noopener" class="search-entry-title">${safeTitle}</a>`
+    : `<div class="search-entry-title">${safeTitle}</div>`;
+  const note = e.note
+    ? `<div class="search-entry-note">${escapeHtml(e.note.charAt(0).toUpperCase() + e.note.slice(1))}</div>` : '';
+  const preview = searchPreview(e.text);
+  const chars = Array.from(e.text).length;
+  let more = '';
+  if (preview !== e.text.replace(/\n+/g, ' ').trim() || chars > SEARCH_PREVIEW_CHARS) {
+    const key = (opts.key || '') + '|' + j;
+    const open = typeof opts.isOpen === 'function' && opts.isOpen(key);
+    more = `<details class="search-entry-more" data-key="${escapeHtml(key)}" data-entry="${j}"${open ? ' open' : ''}>`
+      + `<summary>Show all ${_searchCount(chars)} characters that went in</summary>`
+      + `<div class="search-entry-full"${open ? ' data-filled="1"' : ''}>${open ? searchTextHtml(e.text) : ''}</div></details>`;
+  }
+  const url = e.url ? `<div class="search-entry-url">${escapeHtml(e.url)}</div>` : '';
+  return `<div class="search-entry">${title}${note}<div class="search-entry-content">${escapeHtml(preview)}</div>${more}${url}</div>`;
+}
+
+/** The whole card under a message with searchData. */
+function searchResultsCard(raw, opts) {
+  opts = opts || {};
+  const entries = parseSearchEntries(raw);
+  let summary = '';
+  if (entries) {
+    const from = (/^\[Web Search Results from (.+)\]$/m.exec(raw) || [])[1];
+    const n = entries.length;
+    summary = `<div class="search-results-summary">${from ? 'From ' + escapeHtml(from) + ' &middot; ' : ''}`
+      + `${n} result${n === 1 ? '' : 's'} &middot; ${_searchCount(Array.from(raw).length)} characters, sent to the model with this message</div>`;
+  }
+  const rawKey = (opts.key || '') + '|raw';
+  const rawOpen = typeof opts.isOpen === 'function' && opts.isOpen(rawKey);
+  const exact = `<details class="search-raw" data-key="${escapeHtml(rawKey)}"${rawOpen ? ' open' : ''}>`
+    + `<summary>Exact text sent to the model</summary>`
+    + `<pre class="search-raw-text"${rawOpen ? ' data-filled="1"' : ''}>${rawOpen ? escapeHtml(raw) : ''}</pre></details>`;
+  return `<div class="search-results-card"><div class="search-results-header">&#128269; WEB SEARCH RESULTS</div>${summary}`
+    + `<div class="search-results-body">${parseSearchData(raw, opts)}</div>${exact}</div>`;
 }
 
 /* Quote styles a model might use for speech.

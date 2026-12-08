@@ -422,7 +422,7 @@ func (s *Supervisor) BuildArgs(rec models.Record, modelPath string) []string {
 	// grounds that shipped llama.cpp builds did not register the tekken name
 	// and would treat it as a literal template body. That is no longer true —
 	// the name landed between b5300 and b5600 and is present in every engine
-	// this project has pinned (b8941, b9294, b10456) — and the rewrite was
+	// this project has pinned (b8941, b9294, b10456, b12774) — and the rewrite was
 	// actively harmful: the two templates differ by a space after [INST], which
 	// on a Tekken tokenizer shifts token boundaries enough to drop the model
 	// out of instruct mode (issue #20).
@@ -473,7 +473,7 @@ func (s *Supervisor) BuildArgs(rec models.Record, modelPath string) []string {
 		useJinja = false
 	}
 	// Jinja's state is always stated, never left to the engine's default.
-	// The pinned engine (b10456) has Jinja on by default, so leaving out
+	// The pinned engine (b12774; b10456 before 1.8.2) has Jinja on by default, so leaving out
 	// --jinja no longer turns it off -- the assumption behind the bug above.
 	if useJinja {
 		args = append(args, "--jinja")
@@ -486,6 +486,21 @@ func (s *Supervisor) BuildArgs(rec models.Record, modelPath string) []string {
 		args = append(args, "--chat-template", chatTemplate)
 	}
 	args = append(args, "--reasoning-format", "auto")
+	// Muse models always reason before they answer, at a strength their
+	// template reads from reasoning_strength (low, medium, high or xhigh) and
+	// sets to high when nothing says otherwise. High is minutes of reasoning
+	// per reply on a 24 GB card, for chat that does not need it; low keeps a
+	// reply quick and still reasons (1.8.2, Muse Glimmer 30B).
+	//
+	// Given here, as the engine's default for every request, rather than by
+	// the page: lore passes, auto-continue and group turns each build their
+	// own request, and all of them should get it. A request's own
+	// chat_template_kwargs is merged over this key by key
+	// (tools/server/server-common.cpp), so the page's enable_thinking=false
+	// leaves it in place.
+	if rec.Family == "muse" {
+		args = append(args, "--chat-template-kwargs", MuseTemplateKwargs)
+	}
 	if s.opts.APIKey != "" {
 		args = append(args, "--api-key", s.opts.APIKey)
 	}
@@ -493,6 +508,10 @@ func (s *Supervisor) BuildArgs(rec models.Record, modelPath string) []string {
 }
 
 func itoaInt(n int) string { return fmt.Sprintf("%d", n) }
+
+// MuseTemplateKwargs is the --chat-template-kwargs a Muse model starts with:
+// one JSON object, passed as a single argument (no shell ever parses it).
+const MuseTemplateKwargs = `{"reasoning_strength":"low"}`
 
 // MoEFitTargetMiB is the least free-VRAM target automatic placement uses for a
 // Mixture-of-Experts model. gpu_reserve_mib still applies when it is larger.

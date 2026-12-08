@@ -284,7 +284,8 @@ function Get-ModelInfo {
         elseif ($sidecarFile -match 'glm|chatglm') {
             $rec.family = 'glm'
             $lname = (Split-Path $Path -Leaf).ToLower()
-            if     ($lname -match 'flash')                                  { $rec.id = 'glm-flash';    $rec.thinkingFormat = 'deepseek' }
+            if     ($lname -match 'glm[\-_.]?4\.7[\-_.]?flash')               { $rec.id = 'glm-47-flash'; $rec.thinkingFormat = 'deepseek' }
+            elseif ($lname -match 'flash')                                  { $rec.id = 'glm-flash';    $rec.thinkingFormat = 'deepseek' }
             elseif ($lname -match 'air')                                    { $rec.id = 'glm-air';      $rec.thinkingFormat = 'deepseek' }
             elseif ($lname -match 'z1[\-_.]?32|z1.+32b')                    { $rec.id = 'glm-z1-32b';   $rec.thinkingFormat = 'deepseek' }
             elseif ($lname -match 'z1')                                     { $rec.id = 'glm-z1-9b';    $rec.thinkingFormat = 'deepseek' }
@@ -327,7 +328,7 @@ function Get-ModelInfo {
         # be missing from llama.cpp's built-in name table on shipped builds. That
         # was true once and is not now: the name landed between b5300 and b5600,
         # and it is present in b8941 (the build the old note named), b9294
-        # (Windows) and b10456 (Linux). The same note called the trailing space
+        # (Windows), b10456 and b12774 (1.8.2). The same note called the trailing space
         # "harmless for inference"; it is the bug.
         #
         # Prefer the model's own template, which is right by construction for a
@@ -419,7 +420,7 @@ function Get-ModelInfo {
         $d = $HashDerivations[$hash]
         $rec.family = $d.family; $rec.id = $d.id; $rec.useJinja = $d.jinja
         $rec.chatTemplate = $d.builtin; $rec.thinkingFormat = $d.think
-        if ($d.family -eq 'gemma' -and $ctx -gt 131072) { $rec.id = 'gemma4'; $rec.thinkingFormat = 'gemma' }
+        if ($d.family -eq 'gemma' -and ($ctx -gt 131072 -or $arch.StartsWith('gemma4') -or $t.Contains('<|turn>'))) { $rec.id = 'gemma4'; $rec.thinkingFormat = 'gemma' }
         return $rec
     }
 
@@ -428,6 +429,15 @@ function Get-ModelInfo {
 
     if ($t.Contains('<|channel|>') -or $arch.Contains('gpt-oss') -or $arch.Contains('gptoss') -or $arch.Contains('gpt_oss')) {
         $rec.family = 'gpt-oss'; $rec.id = 'gpt-oss'; $rec.useJinja = 1; $rec.thinkingFormat = 'harmony'
+    } elseif ($arch.StartsWith('muse') -or ($arch -eq '' -and $t.Contains('<|start|>') -and
+              $t.Contains('<|message|>') -and $t.Contains('<|eot|>'))) {
+        # Meta's Muse models (1.8.2; Muse Glimmer 30B in the catalogue). Every
+        # message is "<|start|>assistant to=<who><|message|>...", reasoning
+        # first. llama.cpp parses that itself and returns the reasoning in
+        # reasoning_content, so no inline thinking format: 'none'. Jinja on,
+        # no built-in name covers it. Mirrors internal/models/classify.go.
+        $rec.family = 'muse'; $rec.useJinja = 1; $rec.thinkingFormat = 'none'
+        if ($arch -ne '') { $rec.id = $arch } else { $rec.id = 'muse' }
     } elseif ($t.Contains('<|START_OF_TURN_TOKEN|>') -or $arch.StartsWith('cohere')) {
         # Command R / R+ / R7B. Cohere's tokens are unambiguous -- no other
         # family uses START_OF_TURN_TOKEN. Both Cohere (35B) and Cohere2 (7B)
@@ -469,7 +479,13 @@ function Get-ModelInfo {
         # string ('glm4' for dense, 'glm4moe' for MoE).
         $rec.family = 'glm'; $rec.useJinja = 1; $rec.chatTemplate = ''
 
-        if ($name -match 'flash') {
+        if ($name -match 'glm[\-_.]?4\.7[\-_.]?flash') {
+            # GLM-4.7-Flash (Jan 2026) -- a 30B-A3B MoE, not the 9B vision
+            # Flash below. Its GGUF says deepseek2; the [gMASK] template is
+            # what brings it here.
+            $rec.id = 'glm-47-flash'; $rec.thinkingFormat = 'deepseek'
+        }
+        elseif ($name -match 'flash') {
             # GLM-4.5V-Flash / 4.6V-Flash — 9B dense, vision-capable but text
             # mode works fine without mmproj. Emits <think>. CAUTION: Vulkan
             # backend has a known incoherence bug with this model (llama.cpp
@@ -525,9 +541,12 @@ function Get-ModelInfo {
         elseif ($arch -ne '') { $rec.family = $arch; $rec.id = $arch }
         else { $rec.family = 'custom'; $rec.id = 'custom' }
         if ($t.Contains('<think>') -or $arch -eq 'qwen3' -or $arch -eq 'qwen3moe') { $rec.thinkingFormat = 'deepseek' }
-    } elseif ($t.Contains('<start_of_turn>') -or $arch.StartsWith('gemma')) {
+    } elseif ($t.Contains('<start_of_turn>') -or $t.Contains('<|turn>') -or $arch.StartsWith('gemma')) {
         $rec.family = 'gemma'; $rec.useJinja = 1
-        if ($ctx -gt 131072) { $rec.id = 'gemma4'; $rec.thinkingFormat = 'gemma' }
+        # Gemma 4 by its own architecture or its <|turn> markers (1.8.2). The
+        # context length alone missed E2B, E4B and 12B: they report 131072,
+        # exactly Gemma 3's figure.
+        if ($ctx -gt 131072 -or $arch.StartsWith('gemma4') -or $t.Contains('<|turn>')) { $rec.id = 'gemma4'; $rec.thinkingFormat = 'gemma' }
         else { $rec.id = 'gemma3'; $rec.thinkingFormat = 'none' }
     } elseif ($hasInst -or $hasTools) {
         $rec.family = 'mistral'; $rec.id = 'mistral'; $rec.useJinja = 1; $rec.chatTemplate = ''

@@ -462,11 +462,17 @@ function renderMessages() {
       if (m.autoReroll && typeof m.autoReroll === 'object' && !isCurrentlyGenerating) genBadges += autoRerollBadge(m.autoReroll);
     }
     
-    // Render search results as a visible, linkified block
+    // Render search results as a visible, linkified block. Since 1.8.2 it can
+    // hold whole articles: each shows its first paragraph, the rest of what
+    // went to the model opens under it (js/18-utils.js, searchResultsCard).
+    // key names this message's results, so one left open stays open when the
+    // chat is redrawn (js/11-search.js).
     let searchBlock = '';
     if (m.searchData) {
-      const searchHtml = parseSearchData(m.searchData);
-      searchBlock = `<div class="search-results-card"><div class="search-results-header">&#128269; WEB SEARCH RESULTS</div><div class="search-results-body">${searchHtml}</div></div>`;
+      searchBlock = searchResultsCard(m.searchData, {
+        key: (thread.id || '') + ':' + (m.timestamp || i),
+        isOpen: typeof searchEntryOpen === 'function' ? searchEntryOpen : null,
+      });
     }
 
     // Build chain-of-thought collapsible block
@@ -594,9 +600,22 @@ function renderMessages() {
     const _deltaTxt = (_delta === null) ? ''
       : ' &middot; summary ' + (_delta >= 0 ? '+' : '') + _delta + ' chars';
     const _kind = pendingLoreCompressionNote.kind || 'ok';
-    const _failed = (_kind !== 'ok' && _kind !== 'skip');
+    const _interrupted = (_kind === 'interrupted');
+    const _failed = (_kind !== 'ok' && _kind !== 'skip' && !_interrupted);
 
-    if (_failed) {
+    if (_interrupted) {
+      // Interrupted (1.8.2): Stop, the page left, the server restarted,
+      // another generation took the model. Nothing was archived and nothing
+      // was lost -- the messages are still in the conversation, and the next
+      // turn tries again -- so this is a note, not the warning below.
+      banner.className = 'message message-system-inject lore-compressed-banner lore-banner-retry';
+      banner.innerHTML = '&#128221; Lore: the summary pass was interrupted &mdash; the ' + n + ' older '
+        + (n === 1 ? 'message stays' : 'messages stay') + ' in the conversation and the next turn tries again'
+        + ' <span class="lore-inspect-link">why?</span>';
+      banner.title = pendingLoreCompressionNote.reason || '';
+      banner.setAttribute('aria-label', 'Lore compression was interrupted. '
+        + (pendingLoreCompressionNote.reason || '') + ' Activate for details.');
+    } else if (_failed) {
       // The other half of item 4. A compressor that has stopped working
       // is invisible by design otherwise: the messages leave the context
       // quietly, the summary stops growing, and the only record is a
@@ -638,6 +657,31 @@ function renderMessages() {
     const lastAssistant = aiMsgs[aiMsgs.length - 1];
     if (lastAssistant) container.insertBefore(banner, lastAssistant);
     else container.appendChild(banner);
+  }
+
+  // A turn this device started and lost before its reply began (1.8.2): the
+  // page was closed or thrown away during the web search or the lore pass.
+  // REPLY NOW starts it again; nothing is sent by itself.
+  const _lostTurn = (typeof turnInterruptedFor === 'function' && !isGenerating) ? turnInterruptedFor(thread.id) : null;
+  if (_lostTurn) {
+    const bar = document.createElement('div');
+    bar.className = 'message message-system-inject turn-interrupted';
+    bar.setAttribute('role', 'group');
+    bar.setAttribute('aria-label', 'This reply was not started');
+    const text = document.createElement('span');
+    text.textContent = '\u26A0 This reply wasn\u2019t started \u2014 the page was closed before it began.';
+    const now = document.createElement('button');
+    now.type = 'button';
+    now.className = 'btn btn-fill turn-reply-now';
+    now.textContent = 'REPLY NOW';
+    now.onclick = () => replyNow(thread.id);
+    const later = document.createElement('button');
+    later.type = 'button';
+    later.className = 'btn turn-dismiss';
+    later.textContent = 'DISMISS';
+    later.onclick = () => dismissInterruptedTurn(thread.id);
+    bar.append(text, now, later);
+    container.appendChild(bar);
   }
 }
 
@@ -701,8 +745,17 @@ function _loreTokens(txt) {
  */
 function _loreRowFailed(e) {
   if (!e) return false;
+  // An interrupted pass (1.8.2) lost nothing: it is retried, not failed.
+  if (e.interrupted) return false;
   if (typeof e.failed === 'boolean') return e.failed;
   return !!e.why && e.after === 0;
+}
+
+/** The job a pass ran as, for the inspector: the first 8 hex characters are
+ *  enough to find it in the server's log ("[jobs] started lore <id>"). */
+function _loreJobTag(e) {
+  const id = (e && typeof e.job === 'string') ? e.job.replace(/[^0-9a-f]/gi, '').slice(0, 8) : '';
+  return id ? ' (job ' + id + ')' : '';
 }
 
 /* ================================================================
@@ -858,7 +911,7 @@ function openLoreInspector(opts) {
       const cls = d > 0 ? 'lore-grow' : (d < 0 ? 'lore-shrink' : '');
       const t = new Date(e.at).toLocaleTimeString();
       const pct = Math.round((e.after / max) * 100);
-      html += '<tr' + (_loreRowFailed(e) ? ' class="lore-failed"' : '') + '>'
+      html += '<tr' + (_loreRowFailed(e) ? ' class="lore-failed"' : (raw && raw.interrupted ? ' class="lore-interrupted"' : '')) + '>'
         + '<td>' + (i + 1) + '</td>'
         + '<td>' + escapeHtml(t) + '</td>'
         + '<td>' + e.folded + '</td>'
@@ -876,20 +929,38 @@ function openLoreInspector(opts) {
     // A recovered pass still produced a summary, so it is a note, not a
     // failure -- amber rows are for passes that yielded nothing.
     const failed = log.filter(e => e.why && _loreRowFailed(e));
-    const noted  = log.filter(e => e.why && !_loreRowFailed(e));
+    const interrupted = log.filter(e => e && e.interrupted);
+    // A pass folded in after the page came back (1.8.2) is worth a line even
+    // when it went well: it is the one the page was not there to see.
+    const noted  = log.filter(e => (e.why || e.resumed) && !_loreRowFailed(e) && !(e && e.interrupted));
+    // The job id rides along on each reason (1.8.2), so a pass can be matched
+    // to the server's log, and a retried one shows up as a second job.
+    const reasons = (rows) => {
+      const seen = [];
+      rows.forEach(e => {
+        const w = String(e.why || (e.interrupted ? 'interrupted' : 'the summary was stored')) + _loreJobTag(e)
+                + (e.resumed ? ' \u2014 settled after the page came back' : '');
+        if (seen.indexOf(w) === -1) seen.push(w);
+      });
+      return seen;
+    };
     if (failed.length) {
       html += '<div class="lore-warn"><b>' + failed.length + ' of ' + log.length
             + ' passes produced no summary.</b><br>';
-      const seen = [];
-      failed.forEach(e => { if (seen.indexOf(e.why) === -1) seen.push(e.why); });
-      seen.forEach(w => { html += '&bull; ' + escapeHtml(w) + '<br>'; });
+      reasons(failed).forEach(w => { html += '&bull; ' + escapeHtml(w) + '<br>'; });
+      html += '</div>';
+    }
+    if (interrupted.length) {
+      html += '<div class="lore-meta lore-retry-note" style="margin-top:10px"><b>' + interrupted.length
+            + ' of ' + log.length + ' passes ' + (interrupted.length === 1 ? 'was' : 'were')
+            + ' interrupted and tried again on a later turn.</b> '
+            + 'Nothing was dropped: the messages stayed in the conversation.<br>';
+      reasons(interrupted).forEach(w => { html += '&bull; ' + escapeHtml(w) + '<br>'; });
       html += '</div>';
     }
     if (noted.length) {
-      const seen2 = [];
-      noted.forEach(e => { if (seen2.indexOf(e.why) === -1) seen2.push(e.why); });
       html += '<div class="lore-meta" style="margin-top:10px">';
-      seen2.forEach(w => { html += '&bull; ' + escapeHtml(w) + '<br>'; });
+      reasons(noted).forEach(w => { html += '&bull; ' + escapeHtml(w) + '<br>'; });
       html += '</div>';
     }
 

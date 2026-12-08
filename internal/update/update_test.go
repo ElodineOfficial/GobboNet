@@ -1,13 +1,8 @@
 package update_test
 
 import (
-	"archive/tar"
 	"bytes"
-	"compress/gzip"
 	"context"
-	"crypto/ed25519"
-	"crypto/rand"
-	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -54,7 +49,7 @@ func TestNewerNeverGoesBackwards(t *testing.T) {
 	}{
 		{"a later release", update.Build{"1.8.1", "1.8.1-go-bbbbbbb", 2000}, true},
 		{"a later release built from an older commit", update.Build{"1.9.0", "1.9.0-go-bbbbbbb", 10}, true},
-		{"a hotfix: same release, later commit", update.Build{"1.8.0", "1.8.0-go-ccccccc", 1001}, true},
+		{"the same release from a later commit: a fix is a new number (1.8.2)", update.Build{"1.8.0", "1.8.0-go-ccccccc", 1001}, false},
 		{"the same release from an earlier commit", update.Build{"1.8.0", "1.8.0-go-ddddddd", 999}, false},
 		{"the same release, same commit time", update.Build{"1.8.0", "1.8.0-go-eeeeeee", 1000}, false},
 		{"the build already running", update.Build{"1.8.0", "1.8.0-go-aaaaaaa", 5000}, false},
@@ -73,233 +68,260 @@ func TestNewerNeverGoesBackwards(t *testing.T) {
 	}
 }
 
-// --- the update file and its signature ----------------------------------------
+// --- checking (1.8.2: GobboNet's GitHub releases, no signing) ---------------
 
-// The keys built into the program must parse: a pasted key with a typo would
-// otherwise be found by every user's first update instead of by this test.
-func TestTrustedKeysFileParses(t *testing.T) {
-	raw, err := os.ReadFile("trusted-keys.txt")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := update.ParseKeys(string(raw)); err != nil {
-		t.Fatalf("internal/update/trusted-keys.txt: %v", err)
-	}
-	if !strings.Contains(string(raw), "gobbonet update keygen") {
-		t.Error("the keys file should say how a key is made")
-	}
+var (
+	cur181 = update.Build{Version: "1.8.1", Build: "1.8.1-go-aaaaaaa", Serial: 1000}
+	cur182 = update.Build{Version: "1.8.2", Build: "1.8.2-go-aaaaaaa", Serial: 1000}
+)
+
+func program(build string) []byte { return []byte("program " + build) }
+
+// release is a published release as GobboNet's are: the update ZIP, the
+// Windows installer and the Linux packages, each listed with its SHA-256.
+func release(tag, build string) updatetest.Release {
+	v := strings.TrimPrefix(tag, "v")
+	u := strings.ReplaceAll(v, ".", "_")
+	return updatetest.Release{Tag: tag, Assets: map[string][]byte{
+		"GobboNet-" + u + "-update.zip":              updatetest.UpdateZip(program(build)),
+		"GobboNetSetup-" + u + ".exe":                []byte("installer"),
+		"gobbonet_" + v + "+go.abc-1_amd64.deb":      []byte("deb"),
+		"GobboNet-" + v + "go.abc-1-x86_64.AppImage": program(build),
+	}}
 }
 
-func TestSignAndVerify(t *testing.T) {
-	text, pub, err := update.GenerateKey()
+func check(t *testing.T, srv *updatetest.Server, cur update.Build, target string) *update.Result {
+	t.Helper()
+	res, err := srv.Checker().Check(context.Background(), cur, target)
 	if err != nil {
 		t.Fatal(err)
 	}
-	priv, err := update.ParsePrivateKey(text)
-	if err != nil {
-		t.Fatal(err)
-	}
-	keys, err := update.ParseKeys("# a comment\n\n" + update.PublicKeyLine(pub, "test key") + "\n")
-	if err != nil || len(keys) != 1 {
-		t.Fatalf("ParseKeys: %v %v", keys, err)
-	}
-	m := []byte(`{"format":1}`)
-	sig := update.Sign(priv, m)
-	if err := update.Verify(m, []byte(sig), keys); err != nil {
-		t.Fatalf("a good signature: %v", err)
-	}
-	if err := update.Verify([]byte(`{"format":2}`), []byte(sig), keys); !errors.Is(err, update.ErrBadSignature) {
-		t.Errorf("a changed file: %v, want ErrBadSignature", err)
-	}
-	otherPub, _, _ := ed25519.GenerateKey(rand.Reader)
-	if err := update.Verify(m, []byte(sig), []ed25519.PublicKey{otherPub}); !errors.Is(err, update.ErrBadSignature) {
-		t.Errorf("another key: %v, want ErrBadSignature", err)
-	}
-	if err := update.Verify(m, []byte(sig), nil); !errors.Is(err, update.ErrNoTrustedKeys) {
-		t.Errorf("no keys: %v, want ErrNoTrustedKeys", err)
-	}
-	if err := update.Verify(m, []byte("garbage"), keys); !errors.Is(err, update.ErrBadSignature) {
-		t.Errorf("garbage: %v", err)
-	}
-	if _, err := update.ParseKeys("ed25519 notbase64!!\n"); err == nil {
-		t.Error("a malformed key line was accepted")
-	}
-	if _, err := update.ParsePrivateKey("ed25519 " + strings.Repeat("A", 44)); err == nil {
-		t.Error("something that is not a key file was accepted as one")
-	}
+	return res
 }
 
-func goodManifest() update.Manifest {
-	return *updatetest.Manifest("1.8.1-go-bbbbbbb", 2000, "linux-amd64", update.Target{
-		Asset: "GobboNet-1_8_1-update.zip", Size: 10, SHA256: strings.Repeat("a", 64),
-		Member: "GobboNet/linux-amd64/gobbonet", MemberSize: 5, MemberSHA256: strings.Repeat("b", 64)})
-}
-
-func TestParseManifestRefusesMistakes(t *testing.T) {
-	raw, err := update.EncodeManifest(goodManifest())
-	if err != nil {
-		t.Fatal(err)
+func TestCheckOffersTheHighestNewerPublishedRelease(t *testing.T) {
+	pre := release("v1.9.0", "1.9.0-go-ppppppp")
+	pre.Prerelease = true
+	draft := release("v1.8.4", "1.8.4-go-ddddddd")
+	draft.Draft = true
+	srv := updatetest.New(t, pre, draft, release("v1.8.3", "1.8.3-go-ccccccc"), release("v1.8.2", "1.8.2-go-bbbbbbb"),
+		release("v1.8.1", "1.8.1-go-aaaaaaa"), release("1.7.6-Hotfix", "1.7.6-go-hhhhhhh"))
+	res := check(t, srv, cur181, "linux-amd64")
+	o := res.Offer
+	if o == nil || o.Version != "1.8.3" || o.Tag != "v1.8.3" {
+		t.Fatalf("offer = %+v, want v1.8.3: drafts and pre-releases are never offered", o)
 	}
-	if _, err := update.ParseManifest(raw); err != nil {
-		t.Fatalf("a good manifest: %v", err)
+	if o.TargetKey != "linux-amd64" || o.Asset.Name != "GobboNet-1_8_3-update.zip" || o.Member != "GobboNet/linux-amd64/gobbonet" {
+		t.Errorf("download = %s %s %s", o.TargetKey, o.Asset.Name, o.Member)
 	}
-	bad := map[string]func(*update.Manifest){
-		"another product":            func(m *update.Manifest) { m.Product = "other" },
-		"another format":             func(m *update.Manifest) { m.Format = 2 },
-		"a build of another release": func(m *update.Manifest) { m.Build = "1.9.0-go-x" },
-		"no serial":                  func(m *update.Manifest) { m.Serial = 0 },
-		"a member outside the archive": func(m *update.Manifest) {
-			t := m.Targets["linux-amd64"]
-			t.Member = "../../evil"
-			m.Targets["linux-amd64"] = t
-		},
-		"an absolute member": func(m *update.Manifest) {
-			t := m.Targets["linux-amd64"]
-			t.Member = "/usr/bin/x"
-			m.Targets["linux-amd64"] = t
-		},
-		"a sha256 that is not one": func(m *update.Manifest) {
-			t := m.Targets["linux-amd64"]
-			t.SHA256 = "abc"
-			m.Targets["linux-amd64"] = t
-		},
-		"an asset name with a path": func(m *update.Manifest) {
-			t := m.Targets["linux-amd64"]
-			t.Asset = "../x.zip"
-			m.Targets["linux-amd64"] = t
-		},
-		"plain-http notes": func(m *update.Manifest) { m.NotesURL = "http://example.com" },
+	if o.Asset.SHA256() != updatetest.Sum(updatetest.UpdateZip(program("1.8.3-go-ccccccc"))) {
+		t.Error("the offer does not carry the SHA-256 GitHub lists")
 	}
-	for name, mutate := range bad {
-		m := goodManifest()
-		m.Targets = map[string]update.Target{"linux-amd64": m.Targets["linux-amd64"]}
-		mutate(&m)
-		raw, _ := jsonOf(m)
-		if _, err := update.ParseManifest(raw); err == nil {
-			t.Errorf("%s: accepted", name)
+	for _, tag := range []string{"v1.9.0", "v1.8.4", "v1.8.3", "v1.8.2"} {
+		if n := srv.Hits("/download/" + tag + "/GobboNet-" + strings.ReplaceAll(strings.TrimPrefix(tag, "v"), ".", "_") + "-update.zip"); n != 0 {
+			t.Errorf("a check downloaded %s's ZIP", tag)
 		}
 	}
-	if _, err := update.ParseManifest([]byte(`{"format":1,"product":"gobbonet","surprise":true}`)); err == nil {
-		t.Error("an unknown field was accepted")
+	if w := check(t, srv, cur181, "windows-amd64").Offer; w == nil || w.Member != "GobboNet/gobbonet.exe" {
+		t.Errorf("windows: %+v", w)
+	}
+	if a := check(t, srv, cur181, "appimage-amd64").Offer; a == nil || a.Asset.Name != "GobboNet-1.8.3go.abc-1-x86_64.AppImage" || a.Member != "" {
+		t.Errorf("appimage: %+v", a)
 	}
 }
 
-// --- checking ----------------------------------------------------------------
-
-var cur180 = update.Build{Version: "1.8.0", Build: "1.8.0-go-aaaaaaa", Serial: 1000}
-
-func release(tag, build string, serial int64) updatetest.Release {
-	prog := []byte("program " + build)
-	z := updatetest.Zip(map[string][]byte{"GobboNet/linux-amd64/gobbonet": prog})
-	name := "GobboNet-" + tag + "-update.zip"
-	return updatetest.Release{Tag: tag,
-		Manifest: updatetest.Manifest(build, serial, "linux-amd64", updatetest.ZipTarget(name, z, "GobboNet/linux-amd64/gobbonet", prog)),
-		Assets:   map[string][]byte{name: z}}
-}
-
-func TestCheckPicksTheBestSignedNewerRelease(t *testing.T) {
-	other := func() ed25519.PrivateKey { _, k, _ := ed25519.GenerateKey(rand.Reader); return k }()
-	unsigned := release("v9.9.9", "9.9.9-go-zzzzzzz", 9000)
-	unsigned.SignWith = other
-	pre := release("v2.0.0", "2.0.0-go-yyyyyyy", 8000)
-	pre.Prerelease = true
-	srv := updatetest.New(t,
-		release("v1.7.9-late", "1.7.9-go-ooooooo", 99999), // an older release, published later
-		unsigned,
-		pre,
-		release("v1.8.1", "1.8.1-go-bbbbbbb", 2000),
-		release("1.8.0-Hotfix", "1.8.0-go-ccccccc", 1500),
-	)
-	res, err := srv.Checker().Check(context.Background(), cur180, "linux-amd64")
-	if err != nil {
-		t.Fatal(err)
+func TestCheckNeverGoesBackwards(t *testing.T) {
+	srv := updatetest.New(t, release("v1.8.2", "1.8.2-go-bbbbbbb"), release("v1.8.1", "1.8.1-go-aaaaaaa"),
+		release("v1.8", "1.8.0-go-zzzzzzz"), release("1.7.6-Hotfix", "1.7.6-go-hhhhhhh"))
+	if o := check(t, srv, cur182, "linux-amd64").Offer; o != nil {
+		t.Errorf("1.8.2 was offered %s: the same release, or an older one, is never offered", o.Tag)
 	}
-	if res.Offer == nil || res.Offer.Manifest.Build != "1.8.1-go-bbbbbbb" {
-		t.Fatalf("offer = %+v, want 1.8.1", res.Offer)
+	// A fix is a new number; the same number again is not offered, even
+	// published later.
+	srv.SetReleases(release("v1.8.2", "1.8.2-go-later"), release("1.8.2-Hotfix", "1.8.2-go-later2"))
+	if o := check(t, srv, cur182, "linux-amd64").Offer; o != nil {
+		t.Errorf("the same release number was offered again: %s", o.Tag)
 	}
-	if res.Offer.TargetKey != "linux-amd64" || res.Offer.Asset.URL == "" {
-		t.Errorf("the offer has no download for this platform: %+v", res.Offer)
+	// A tag that is not a release number is passed over.
+	srv.SetReleases(updatetest.Release{Tag: "latest", Assets: release("v9.9.9", "9.9.9-go-x").Assets})
+	if o := check(t, srv, cur182, "linux-amd64").Offer; o != nil {
+		t.Errorf("a tag with no release number was offered: %+v", o)
 	}
-	if !strings.Contains(strings.Join(res.Notes, "\n"), "v9.9.9") {
-		t.Errorf("a release signed by another key should be noted as skipped: %v", res.Notes)
-	}
-	if srv.Hits("/download/v2.0.0/"+update.ManifestName) != 0 {
-		t.Error("a prerelease's update file was read")
+	// Compared as numbers.
+	srv.SetReleases(release("v1.10.0", "1.10.0-go-x"))
+	if o := check(t, srv, update.Build{Version: "1.9.9", Build: "1.9.9-go-a"}, "linux-amd64").Offer; o == nil || o.Version != "1.10.0" {
+		t.Errorf("1.10.0 above 1.9.9: %+v", o)
 	}
 }
 
-func TestCheckOffersAHotfixOfTheSameRelease(t *testing.T) {
-	srv := updatetest.New(t, release("1.8.0-Hotfix", "1.8.0-go-ccccccc", 1500), release("v1.8.0", "1.8.0-go-aaaaaaa", 1000))
-	res, err := srv.Checker().Check(context.Background(), cur180, "linux-amd64")
-	if err != nil {
-		t.Fatal(err)
+// The ZIP is found by its name, so the files as they are really uploaded are
+// found: the v1.8.1 release's was renamed.
+func TestCheckFindsTheZipAsReleasesNameIt(t *testing.T) {
+	zip := updatetest.UpdateZip(program("1.8.2-go-b"))
+	big := append(append([]byte{}, zip...), make([]byte, 4096)...)
+	cases := []struct {
+		name   string
+		assets map[string][]byte
+		want   string
+	}{
+		{"as v1.8.1 has it", map[string][]byte{"GobboNet-1_8_2-update-08-version-1.8.2.zip": zip, "GobboNetSetup-1_8_2-f212b3c.exe": []byte("x")}, "GobboNet-1_8_2-update-08-version-1.8.2.zip"},
+		{"as make-zip.sh names it", map[string][]byte{"GobboNet-1_8_2-update.zip": zip}, "GobboNet-1_8_2-update.zip"},
+		{"the full ZIP alone", map[string][]byte{"GobboNet-1_8_2.zip": big}, "GobboNet-1_8_2.zip"},
+		{"the update ZIP over the full one", map[string][]byte{"GobboNet-1_8_2.zip": zip, "GobboNet-1_8_2-update.zip": big}, "GobboNet-1_8_2-update.zip"},
+		{"not a one-platform archive", map[string][]byte{"gobbonet-1.8.2-go-abc-linux-amd64.zip": zip, "GobboNet-1_8_2.zip": big}, "GobboNet-1_8_2.zip"},
+		{"not someone else's ZIP", map[string][]byte{"models.zip": zip}, ""},
 	}
-	if res.Offer == nil || res.Offer.Manifest.Build != "1.8.0-go-ccccccc" {
-		t.Fatalf("offer = %+v, want the hotfix", res.Offer)
-	}
-	if !update.Hotfix(cur180, res.Offer.Manifest.Of()) {
-		t.Error("a later build of 1.8.0 should be reported as a fix for it")
-	}
-
-	// Running the hotfix, the original 1.8.0 is never offered back.
-	fixed := update.Build{Version: "1.8.0", Build: "1.8.0-go-ccccccc", Serial: 1500}
-	res, err = srv.Checker().Check(context.Background(), fixed, "linux-amd64")
-	if err != nil || res.Offer != nil {
-		t.Fatalf("on the hotfix: offer = %+v, err = %v; want none", res.Offer, err)
-	}
-}
-
-func TestCheckWithoutAKeyInstallsNothing(t *testing.T) {
-	srv := updatetest.New(t, release("v1.8.1", "1.8.1-go-bbbbbbb", 2000))
-	c := srv.Checker()
-	c.Keys = nil
-	res, err := c.Check(context.Background(), cur180, "linux-amd64")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if res.Offer != nil {
-		t.Error("a build with no trusted key made an offer")
-	}
-	if res.NewestTag != "v1.8.1" {
-		t.Errorf("newest = %q, want the newest tag to point at", res.NewestTag)
-	}
-	if srv.Hits("/download/v1.8.1/"+update.ManifestName) != 0 {
-		t.Error("nothing should be downloaded when nothing can be checked")
+	for _, c := range cases {
+		srv := updatetest.New(t, updatetest.Release{Tag: "v1.8.2", Assets: c.assets})
+		o := check(t, srv, cur181, "windows-amd64").Offer
+		if o == nil {
+			t.Errorf("%s: no offer", c.name)
+			continue
+		}
+		if o.Asset.Name != c.want {
+			t.Errorf("%s: took %q, want %q", c.name, o.Asset.Name, c.want)
+		}
 	}
 }
 
-func TestCheckReportsAReleaseWithNothingForThisPlatform(t *testing.T) {
-	srv := updatetest.New(t, release("v1.8.1", "1.8.1-go-bbbbbbb", 2000))
-	res, err := srv.Checker().Check(context.Background(), cur180, "windows-amd64")
-	if err != nil {
-		t.Fatal(err)
+// Only what GitHub lists as a complete file of GobboNet's own releases, with
+// its SHA-256, is taken.
+func TestCheckTakesOnlyWhatGitHubVouchesFor(t *testing.T) {
+	name := "GobboNet-1_8_2-update.zip"
+	cases := []struct {
+		why    string
+		change func(*updatetest.Release)
+		note   string
+	}{
+		{"no SHA-256 listed", func(r *updatetest.Release) { r.Digest = map[string]string{name: ""} }, "no SHA-256"},
+		{"a SHA-256 that is not one", func(r *updatetest.Release) { r.Digest = map[string]string{name: "sha256:abc"} }, "no SHA-256"},
+		{"another kind of digest", func(r *updatetest.Release) { r.Digest = map[string]string{name: "md5:" + strings.Repeat("a", 32)} }, "no SHA-256"},
+		{"an upload that did not finish", func(r *updatetest.Release) { r.State = map[string]string{name: "starter"} }, "no GobboNet ZIP"},
+		{"a file somewhere else", func(r *updatetest.Release) {
+			r.URLOverride = map[string]string{name: "https://github.com/someone/else/releases/download/v1.8.2/" + name}
+		}, "not one of GobboNet's release files"},
 	}
-	if res.Offer == nil || res.Offer.TargetKey != "" {
-		t.Fatalf("offer = %+v; want 1.8.1 with no download for windows", res.Offer)
+	for _, c := range cases {
+		r := release("v1.8.2", "1.8.2-go-b")
+		c.change(&r)
+		srv := updatetest.New(t, r)
+		res := check(t, srv, cur181, "linux-amd64")
+		if res.Offer == nil || res.Offer.TargetKey != "" {
+			t.Errorf("%s: installable: %+v", c.why, res.Offer)
+			continue
+		}
+		if !strings.Contains(strings.Join(res.Notes, " | "), c.note) {
+			t.Errorf("%s: notes %v, want one saying %q", c.why, res.Notes, c.note)
+		}
 	}
 }
 
-func TestCheckRefusesASizeTheListDisagreesWith(t *testing.T) {
-	r := release("v1.8.1", "1.8.1-go-bbbbbbb", 2000)
-	r.SizeOverride = map[string]int64{"GobboNet-v1.8.1-update.zip": 5}
-	srv := updatetest.New(t, r)
-	res, err := srv.Checker().Check(context.Background(), cur180, "linux-amd64")
-	if err != nil {
-		t.Fatal(err)
+func TestDownloadsAreGobboNetsReleaseFiles(t *testing.T) {
+	list := update.DefaultReleasesURL
+	good := []string{
+		"https://github.com/ElodineOfficial/GobboNet/releases/download/v1.8.1/GobboNet-1_8_1-update-08-version-1.8.1.zip",
+		"https://github.com/elodineofficial/gobbonet/releases/download/v1.8.2/GobboNet-1_8_2-update.zip",
+		"https://github.com/ElodineOfficial/GobboNet/releases/download/v1.8.1/gobbonet_1.8.1%2Bgo.f212b3c-1_amd64.deb",
 	}
-	if res.Offer == nil || res.Offer.TargetKey != "" {
-		t.Fatalf("an asset whose size disagrees with the signed file must not be installable: %+v", res.Offer)
+	for _, u := range good {
+		if err := update.AllowedAsset(u, list); err != nil {
+			t.Errorf("%s: %v", u, err)
+		}
+	}
+	bad := []string{
+		"https://github.com/someone/gobbonet/releases/download/v1.8.2/x.zip",
+		"https://github.com/ElodineOfficial/gobbonet-fork/releases/download/v1.8.2/x.zip",
+		"https://github.com/ElodineOfficial/gobbonet/releases/download/../../../someone/x.zip",
+		"https://github.com/ElodineOfficial/gobbonet/releases/download/v1.8.2/sub/x.zip",
+		"https://github.com/ElodineOfficial/gobbonet/releases/download/x.zip",
+		"https://github.com/ElodineOfficial/gobbonet/raw/main/x.zip",
+		"http://github.com/ElodineOfficial/gobbonet/releases/download/v1.8.2/x.zip",
+		"https://github.com:8443/ElodineOfficial/gobbonet/releases/download/v1.8.2/x.zip",
+		"https://github.com.evil.example/ElodineOfficial/gobbonet/releases/download/v1.8.2/x.zip",
+		"https://evil.example/ElodineOfficial/gobbonet/releases/download/v1.8.2/x.zip",
+		"https://objects.githubusercontent.com/x.zip",
+		"http://127.0.0.1:9/download/v1.8.2/x.zip",
+	}
+	for _, u := range bad {
+		if err := update.AllowedAsset(u, list); err == nil {
+			t.Errorf("%s was allowed", u)
+		}
+	}
+	// A list on this machine (the tests') allows files on the same machine
+	// and port, and nothing else.
+	if err := update.AllowedAsset("http://127.0.0.1:5000/download/v1/x.zip", "http://127.0.0.1:5000/releases"); err != nil {
+		t.Error(err)
+	}
+	if err := update.AllowedAsset("http://127.0.0.1:5001/download/v1/x.zip", "http://127.0.0.1:5000/releases"); err == nil {
+		t.Error("another port on this machine was allowed")
+	}
+}
+
+func TestTheReleaseListIsGobboNetsOwn(t *testing.T) {
+	for _, u := range []string{
+		update.DefaultReleasesURL,
+		"https://api.github.com/repos/ElodineOfficial/GobboNet/releases",
+		"https://API.GITHUB.COM/repos/elodineofficial/gobbonet/releases/?per_page=5",
+		"http://127.0.0.1:5000/releases", "http://localhost:5000/anything",
+	} {
+		if err := update.AllowedReleasesURL(u); err != nil {
+			t.Errorf("%s: %v", u, err)
+		}
+	}
+	for _, u := range []string{
+		"https://api.github.com/repos/someone/gobbonet/releases",
+		"https://api.github.com/repos/ElodineOfficial/gobbonet/releases/latest",
+		"https://api.github.com/repos/ElodineOfficial/gobbonet/tags",
+		"http://api.github.com/repos/ElodineOfficial/gobbonet/releases",
+		"https://example.com/releases",
+		"https://mirror.example/repos/ElodineOfficial/gobbonet/releases",
+		"not a url",
+	} {
+		if err := update.AllowedReleasesURL(u); err == nil {
+			t.Errorf("%s was allowed as the release list", u)
+		}
+		if _, err := update.NewClient(u); err == nil {
+			t.Errorf("NewClient(%s) made a client", u)
+		}
+	}
+}
+
+// One that installs here beats a higher one that cannot; a newer release with
+// nothing for this install is still offered, to link its page.
+func TestCheckPrefersAReleaseThatInstallsHere(t *testing.T) {
+	bare := updatetest.Release{Tag: "v1.8.3", Assets: map[string][]byte{"GobboNetSetup-1_8_3.exe": []byte("installer")}}
+	srv := updatetest.New(t, bare, release("v1.8.2", "1.8.2-go-b"))
+	res := check(t, srv, cur181, "linux-amd64")
+	if res.Offer == nil || res.Offer.Version != "1.8.2" || res.Offer.TargetKey == "" {
+		t.Errorf("offer = %+v, want the installable 1.8.2", res.Offer)
+	}
+	if !strings.Contains(strings.Join(res.Notes, " "), "v1.8.3: it has no GobboNet ZIP") {
+		t.Errorf("notes = %v", res.Notes)
+	}
+	srv.SetReleases(bare)
+	res = check(t, srv, cur181, "linux-amd64")
+	if res.Offer == nil || res.Offer.Version != "1.8.3" || res.Offer.TargetKey != "" {
+		t.Errorf("offer = %+v, want 1.8.3 with nothing to install", res.Offer)
+	}
+	if o := check(t, srv, cur181, "linux-arm64").Offer; o == nil || o.TargetKey != "" {
+		t.Errorf("a platform no release file serves: %+v", o)
 	}
 }
 
 func TestCheckErrors(t *testing.T) {
 	srv := updatetest.New(t)
 	srv.Status = http.StatusForbidden
-	if _, err := srv.Checker().Check(context.Background(), cur180, "linux-amd64"); err == nil || !strings.Contains(err.Error(), "limiting") {
+	if _, err := srv.Checker().Check(context.Background(), cur181, "linux-amd64"); err == nil || !strings.Contains(err.Error(), "limiting") {
 		t.Errorf("rate limited: %v", err)
 	}
-	if _, err := (&update.Checker{}).Check(context.Background(), cur180, "linux-amd64"); !errors.Is(err, update.ErrOff) {
+	if _, err := (&update.Checker{}).Check(context.Background(), cur181, "linux-amd64"); !errors.Is(err, update.ErrOff) {
 		t.Errorf("no URL: %v, want ErrOff", err)
+	}
+	dev := update.Build{Version: "dev", Build: "dev"}
+	srv.Status = 0
+	srv.SetReleases(release("v9.0.0", "9.0.0-go-x"))
+	if res := check(t, srv, dev, "linux-amd64"); res.Offer != nil {
+		t.Error("a dev build was offered an update")
 	}
 }
 
@@ -312,16 +334,10 @@ func TestRequestsStayOnAllowedHosts(t *testing.T) {
 		http.Redirect(w, r, "https://evil.example/releases", http.StatusFound)
 	}))
 	defer redirector.Close()
-	c := &update.Checker{ReleasesURL: redirector.URL + "/releases", Keys: []ed25519.PublicKey{make([]byte, 32)},
+	c := &update.Checker{ReleasesURL: redirector.URL + "/releases",
 		Client: update.GuardClient(redirector.Client(), redirector.URL+"/releases")}
-	if _, err := c.Check(context.Background(), cur180, "linux-amd64"); err == nil || !strings.Contains(err.Error(), "evil.example") {
+	if _, err := c.Check(context.Background(), cur181, "linux-amd64"); err == nil || !strings.Contains(err.Error(), "evil.example") {
 		t.Errorf("a redirect off the allowed hosts: %v", err)
-	}
-	if _, err := update.NewClient("http://example.com/releases"); err == nil {
-		t.Error("a plain-http release list off this machine was accepted")
-	}
-	if _, err := update.NewClient("https://example.com/releases"); err != nil {
-		t.Errorf("an https mirror should be accepted as the list's own host: %v", err)
 	}
 	// A download named by a list on one host, from another host, is refused.
 	client := update.GuardClient(evil.Client(), "http://127.0.0.1:1/releases")
@@ -332,24 +348,27 @@ func TestRequestsStayOnAllowedHosts(t *testing.T) {
 
 // --- installing ----------------------------------------------------------------
 
-func installFixture(t *testing.T, build string, serial int64) (*updatetest.Server, string, *update.Offer, []byte) {
+func installFixture(t *testing.T, tag, build string) (*updatetest.Server, string, *update.Offer) {
 	t.Helper()
-	srv := updatetest.New(t, release("v1.8.1", build, serial))
-	res, err := srv.Checker().Check(context.Background(), cur180, "linux-amd64")
-	if err != nil || res.Offer == nil || res.Offer.TargetKey == "" {
-		t.Fatalf("no offer: %+v %v", res, err)
+	srv := updatetest.New(t, release(tag, build))
+	res := check(t, srv, cur181, "linux-amd64")
+	if res.Offer == nil || res.Offer.TargetKey == "" {
+		t.Fatalf("no offer: %+v", res)
 	}
-	dir := t.TempDir()
-	exe := filepath.Join(dir, "gobbonet")
+	exe := filepath.Join(t.TempDir(), "gobbonet")
 	if err := os.WriteFile(exe, []byte("old program"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	return srv, exe, res.Offer, []byte("program " + build)
+	return srv, exe, res.Offer
 }
 
-func stampSays(build string, serial int64) func(context.Context, string) (update.Stamp, error) {
+func stampSays(build string) func(context.Context, string) (update.Stamp, error) {
 	return func(context.Context, string) (update.Stamp, error) {
-		return update.Stamp{Build: build, Serial: serial, GOOS: runtime.GOOS, GOARCH: runtime.GOARCH}, nil
+		v := build
+		if i := strings.Index(build, "-go-"); i > 0 {
+			v = build[:i]
+		}
+		return update.Stamp{Version: v, Build: build, Serial: 2000, GOOS: runtime.GOOS, GOARCH: runtime.GOARCH}, nil
 	}
 }
 
@@ -358,17 +377,20 @@ func place(exe string) update.Place {
 }
 
 func TestInstallReplacesTheProgram(t *testing.T) {
-	srv, exe, offer, prog := installFixture(t, "1.8.1-go-bbbbbbb", 2000)
+	srv, exe, offer := installFixture(t, "v1.8.2", "1.8.2-go-bbbbbbb")
 	var stages []string
 	in := &update.Installer{Client: srv.GuardedClient(), WorkDir: t.TempDir(),
-		Smoke:    stampSays("1.8.1-go-bbbbbbb", 2000),
+		Smoke:    stampSays("1.8.2-go-bbbbbbb"),
 		Progress: func(stage string, done, total int64) { stages = append(stages, stage) }}
-	got, err := in.Install(context.Background(), offer, place(exe))
+	got, err := in.Install(context.Background(), cur181, offer, place(exe))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if b, _ := os.ReadFile(exe); !bytes.Equal(b, prog) {
-		t.Errorf("the program is %q, want the new one", b)
+	if got.Build.Build != "1.8.2-go-bbbbbbb" {
+		t.Errorf("installed %+v", got.Build)
+	}
+	if b, _ := os.ReadFile(exe); !bytes.Equal(b, program("1.8.2-go-bbbbbbb")) {
+		t.Errorf("the program is %q, want the one from the ZIP", b)
 	}
 	if b, _ := os.ReadFile(got.Old); string(b) != "old program" {
 		t.Errorf("the old program should be kept beside it until the next start, at %s", got.Old)
@@ -376,45 +398,74 @@ func TestInstallReplacesTheProgram(t *testing.T) {
 	if fi, _ := os.Stat(exe); runtime.GOOS != "windows" && fi.Mode().Perm()&0o100 == 0 {
 		t.Error("the new program is not executable")
 	}
-	if strings.Join(stages, ",") == "" || !strings.Contains(strings.Join(stages, ","), update.StageInstalling) {
+	if !strings.Contains(strings.Join(stages, ","), update.StageInstalling) {
 		t.Errorf("progress stages: %v", stages)
 	}
 	removed, left := update.CleanupOld(exe)
 	if len(removed) != 1 || len(left) != 0 {
 		t.Errorf("CleanupOld removed %v, left %v", removed, left)
 	}
-	if _, err := os.Stat(got.Old); !errors.Is(err, os.ErrNotExist) {
-		t.Error("the old program is still there after the clean-up")
+}
+
+func TestInstallAnAppImage(t *testing.T) {
+	srv := updatetest.New(t, release("v1.8.2", "1.8.2-go-bbbbbbb"))
+	res := check(t, srv, cur181, "appimage-amd64")
+	if res.Offer == nil || res.Offer.TargetKey == "" {
+		t.Fatal(res)
+	}
+	img := filepath.Join(t.TempDir(), "GobboNet.AppImage")
+	os.WriteFile(img, []byte("old program"), 0o755)
+	in := &update.Installer{Client: srv.GuardedClient(), WorkDir: t.TempDir(), Smoke: stampSays("1.8.2-go-bbbbbbb")}
+	if _, err := in.Install(context.Background(), cur181, res.Offer,
+		update.Place{Kind: update.KindAppImage, Path: img, Target: "appimage-amd64"}); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(img); !bytes.Equal(b, program("1.8.2-go-bbbbbbb")) {
+		t.Errorf("the AppImage is %q", b)
 	}
 }
 
 func TestInstallKeepsTheOldProgramWhenACheckFails(t *testing.T) {
-	cases := map[string]func(*update.Offer, *update.Installer){
-		"the download does not match its SHA-256": func(o *update.Offer, in *update.Installer) { o.Target.SHA256 = strings.Repeat("0", 64) },
-		"the program does not match its SHA-256": func(o *update.Offer, in *update.Installer) {
-			o.Target.MemberSHA256 = strings.Repeat("0", 64)
-		},
-		"the new program reports another build": func(o *update.Offer, in *update.Installer) {
-			in.Smoke = stampSays("1.8.1-go-somethingelse", 2000)
-		},
-		"the new program reports another serial": func(o *update.Offer, in *update.Installer) {
-			in.Smoke = stampSays("1.8.1-go-bbbbbbb", 1)
-		},
-		"the new program will not start": func(o *update.Offer, in *update.Installer) {
+	cases := map[string]struct {
+		change func(*update.Offer, *update.Installer, *update.Build)
+		says   string
+	}{
+		"the download is not the file GitHub lists": {func(o *update.Offer, in *update.Installer, c *update.Build) {
+			o.Asset.Digest = "sha256:" + strings.Repeat("0", 64)
+		}, "does not match the SHA-256 GitHub lists"},
+		"GitHub lists no SHA-256":      {func(o *update.Offer, in *update.Installer, c *update.Build) { o.Asset.Digest = "" }, "no SHA-256"},
+		"the download is another size": {func(o *update.Offer, in *update.Installer, c *update.Build) { o.Asset.Size-- }, "GitHub lists"},
+		"the program is another release than the tag": {func(o *update.Offer, in *update.Installer, c *update.Build) {
+			in.Smoke = stampSays("1.8.3-go-bbbbbbb")
+		}, "holds GobboNet 1.8.3-go-bbbbbbb, not 1.8.2"},
+		"the program is not newer than this one": {func(o *update.Offer, in *update.Installer, c *update.Build) { *c = cur182 }, "not newer"},
+		"the program will not start": {func(o *update.Offer, in *update.Installer, c *update.Build) {
 			in.Smoke = func(context.Context, string) (update.Stamp, error) {
 				return update.Stamp{}, errors.New("exec format error")
 			}
-		},
-		"the archive lacks the program": func(o *update.Offer, in *update.Installer) { o.Target.Member = "GobboNet/elsewhere" },
+		}, "would not start"},
+		"the program is for another platform": {func(o *update.Offer, in *update.Installer, c *update.Build) {
+			in.Smoke = func(ctx context.Context, p string) (update.Stamp, error) {
+				s, _ := stampSays("1.8.2-go-bbbbbbb")(ctx, p)
+				s.GOOS = "plan9"
+				return s, nil
+			}
+		}, "plan9"},
+		"the ZIP lacks the program": {func(o *update.Offer, in *update.Installer, c *update.Build) { o.Member = "GobboNet/elsewhere" }, "no GobboNet/elsewhere"},
 	}
-	for name, mutate := range cases {
-		srv, exe, offer, _ := installFixture(t, "1.8.1-go-bbbbbbb", 2000)
+	for name, c := range cases {
+		srv, exe, offer := installFixture(t, "v1.8.2", "1.8.2-go-bbbbbbb")
 		o := *offer
-		in := &update.Installer{Client: srv.GuardedClient(), WorkDir: t.TempDir(), Smoke: stampSays("1.8.1-go-bbbbbbb", 2000)}
-		mutate(&o, in)
-		if _, err := in.Install(context.Background(), &o, place(exe)); err == nil {
+		cur := cur181
+		in := &update.Installer{Client: srv.GuardedClient(), WorkDir: t.TempDir(), Smoke: stampSays("1.8.2-go-bbbbbbb")}
+		c.change(&o, in, &cur)
+		_, err := in.Install(context.Background(), cur, &o, place(exe))
+		if err == nil {
 			t.Errorf("%s: installed anyway", name)
 			continue
+		}
+		if !strings.Contains(err.Error(), c.says) {
+			t.Errorf("%s: %v, want it to say %q", name, err, c.says)
 		}
 		if b, _ := os.ReadFile(exe); string(b) != "old program" {
 			t.Errorf("%s: the old program was replaced", name)
@@ -431,47 +482,40 @@ func TestInstallKeepsTheOldProgramWhenACheckFails(t *testing.T) {
 }
 
 func TestInstallRefusesAnInstallItCannotDo(t *testing.T) {
-	srv, exe, offer, _ := installFixture(t, "1.8.1-go-bbbbbbb", 2000)
-	in := &update.Installer{Client: srv.GuardedClient(), WorkDir: t.TempDir(), Smoke: stampSays("1.8.1-go-bbbbbbb", 2000)}
+	srv, exe, offer := installFixture(t, "v1.8.2", "1.8.2-go-bbbbbbb")
+	in := &update.Installer{Client: srv.GuardedClient(), WorkDir: t.TempDir(), Smoke: stampSays("1.8.2-go-bbbbbbb")}
 	pkg := update.Place{Kind: update.KindPackage, Path: exe, Target: "linux-amd64", Reason: "installed by a package"}
-	if _, err := in.Install(context.Background(), offer, pkg); err == nil {
+	if _, err := in.Install(context.Background(), cur181, offer, pkg); err == nil {
 		t.Error("a package-managed program was replaced")
 	}
 	win := update.Place{Kind: update.KindFile, Path: exe, Target: "windows-amd64"}
-	if _, err := in.Install(context.Background(), offer, win); err == nil {
+	if _, err := in.Install(context.Background(), cur181, offer, win); err == nil {
 		t.Error("a linux download was installed over a windows program")
+	}
+	if _, err := in.Install(context.Background(), cur181, &update.Offer{Version: "1.8.2"}, place(exe)); err == nil {
+		t.Error("an offer with no download was installed")
 	}
 }
 
-func TestInstallFromATarGz(t *testing.T) {
-	prog := []byte("program 1.8.1-go-bbbbbbb")
-	var buf bytes.Buffer
-	gz := gzip.NewWriter(&buf)
-	tw := tar.NewWriter(gz)
-	tw.WriteHeader(&tar.Header{Name: "./gobbonet-1.8.1/README.md", Mode: 0o644, Size: 2, Typeflag: tar.TypeReg})
-	tw.Write([]byte("hi"))
-	tw.WriteHeader(&tar.Header{Name: "./gobbonet-1.8.1/gobbonet", Mode: 0o755, Size: int64(len(prog)), Typeflag: tar.TypeReg})
-	tw.Write(prog)
-	tw.Close()
-	gz.Close()
-	tgz := buf.Bytes()
-	tgt := update.Target{Asset: "gobbonet-1.8.1-linux-amd64.tar.gz", Size: int64(len(tgz)), SHA256: updatetest.Sum(tgz),
-		Member: "gobbonet-1.8.1/gobbonet", MemberSize: int64(len(prog)), MemberSHA256: updatetest.Sum(prog)}
-	srv := updatetest.New(t, updatetest.Release{Tag: "v1.8.1",
-		Manifest: updatetest.Manifest("1.8.1-go-bbbbbbb", 2000, "linux-amd64", tgt),
-		Assets:   map[string][]byte{tgt.Asset: tgz}})
-	res, err := srv.Checker().Check(context.Background(), cur180, "linux-amd64")
-	if err != nil || res.Offer == nil {
-		t.Fatal(res, err)
+// Try is everything but the swap, and leaves nothing behind.
+func TestTryChecksWithoutInstalling(t *testing.T) {
+	srv, exe, offer := installFixture(t, "v1.8.2", "1.8.2-go-bbbbbbb")
+	work := t.TempDir()
+	in := &update.Installer{Client: srv.GuardedClient(), WorkDir: work, Smoke: stampSays("1.8.2-go-bbbbbbb")}
+	st, err := in.Try(context.Background(), cur181, offer)
+	if err != nil || st.Build != "1.8.2-go-bbbbbbb" {
+		t.Fatalf("%+v %v", st, err)
 	}
-	exe := filepath.Join(t.TempDir(), "gobbonet")
-	os.WriteFile(exe, []byte("old program"), 0o755)
-	in := &update.Installer{Client: srv.GuardedClient(), WorkDir: t.TempDir(), Smoke: stampSays("1.8.1-go-bbbbbbb", 2000)}
-	if _, err := in.Install(context.Background(), res.Offer, place(exe)); err != nil {
-		t.Fatal(err)
+	if b, _ := os.ReadFile(exe); string(b) != "old program" {
+		t.Error("Try replaced the program")
 	}
-	if b, _ := os.ReadFile(exe); !bytes.Equal(b, prog) {
-		t.Errorf("program = %q", b)
+	if entries, _ := os.ReadDir(work); len(entries) != 0 {
+		t.Errorf("Try left %d files in its work folder", len(entries))
+	}
+	o := *offer
+	o.Asset.Digest = "sha256:" + strings.Repeat("1", 64)
+	if _, err := in.Try(context.Background(), cur181, &o); err == nil {
+		t.Error("Try passed a download GitHub does not list")
 	}
 }
 
@@ -522,11 +566,10 @@ func TestDownloadStalls(t *testing.T) {
 	defer close(block)
 	exe := filepath.Join(t.TempDir(), "gobbonet")
 	os.WriteFile(exe, []byte("old program"), 0o755)
-	o := &update.Offer{TargetKey: "linux-amd64", Manifest: goodManifest(),
-		Target: update.Target{Asset: "x", Size: 100, SHA256: strings.Repeat("a", 64)},
-		Asset:  update.Asset{Name: "x", URL: slow.URL + "/x", Size: 100}}
+	o := &update.Offer{Version: "1.8.2", Tag: "v1.8.2", TargetKey: "linux-amd64", Member: "GobboNet/linux-amd64/gobbonet",
+		Asset: update.Asset{Name: "x.zip", URL: slow.URL + "/x", Size: 100, Digest: "sha256:" + strings.Repeat("a", 64)}}
 	in := &update.Installer{Client: update.GuardClient(slow.Client(), slow.URL), WorkDir: t.TempDir()}
-	_, err := in.Install(context.Background(), o, place(exe))
+	_, err := in.Install(context.Background(), cur181, o, place(exe))
 	if err == nil || !strings.Contains(err.Error(), "stalled") {
 		t.Errorf("err = %v, want a stall", err)
 	}
@@ -567,5 +610,3 @@ func TestSwapPutsTheOldProgramBack(t *testing.T) {
 		t.Error("the old program was not moved back")
 	}
 }
-
-func jsonOf(m update.Manifest) ([]byte, error) { return json.Marshal(m) }

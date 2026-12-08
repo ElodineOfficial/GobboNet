@@ -41,23 +41,38 @@ $ErrorActionPreference = 'SilentlyContinue'
 #
 # Raised, never lowered. Slot 10 already demanded more than size+2 and that
 # judgement is left as it was.
+#
+# Slots 18-25 (1.8.2) start from the same size+2 and allow for the KV cache at
+# the context their download block sets, worked out from each model's attention
+# layout rather than measured on a card: Gemma 4 12B (under 1 GB of cache at
+# 32K) and Ministral 3 14B (about 1.4 GB at 16K) get 12; Qwen3.8 27B (about
+# 1 GB at 32K) and GLM-4.7-Flash (about 0.9 GB at 16K) get 22; Muse Glimmer's
+# cache is about half a gigabyte at 32K, so it keeps size+2, rounded up to 20.
 $min = @{
     1 = 8      # Gemma 4 E4B IT            ~5.4 GB
     2 = 6      # Llama 3.2 3B Instruct     ~3.4 GB
-    3 = 10     # Mistral 7B v0.3           ~7.5 GB
+    3 = 10     # Mistral 7B v0.3           ~7.5 GB   (older)
     4 = 9      # Qwen3.5 9B                ~6.2 GB
     5 = 18     # Gemma 4 26B-A4B MoE       ~16 GB
     6 = 24     # Qwen3.6 35B-A3B MoE       ~22 GB  (largest in the catalogue)
-    7 = 11     # DeepSeek-R1 8B            ~8.5 GB
+    7 = 11     # DeepSeek-R1 8B            ~8.5 GB   (older)
     8 = 14     # gpt-oss 20B               ~12 GB
-    9 = 9      # Command R 7B              ~6.6 GB
-    10 = 24    # Command R 35B             ~19 GB
+    9 = 9      # Command R 7B              ~6.6 GB   (older)
+    10 = 24    # Command R 35B             ~19 GB    (older)
     12 = 4     # Llama 3.2 1B Instruct     ~1.3 GB  (smallest in the catalogue)
     13 = 10    # Mistral Nemo 12B          ~7.5 GB
-    14 = 12    # Phi-4 14B                 ~9.1 GB
+    14 = 12    # Phi-4 14B                 ~9.1 GB   (older)
     15 = 18    # Mistral Small 3.2 24B     ~14.3 GB
     16 = 24    # Gemma 4 31B IT            ~19.6 GB
-    17 = 22    # Qwen3-Coder 30B-A3B MoE   ~18.6 GB
+    17 = 22    # Qwen3-Coder 30B-A3B MoE   ~18.6 GB  (older)
+    18 = 6     # Gemma 4 E2B IT            ~3.5 GB   (the no-GPU pick)
+    19 = 12    # Gemma 4 12B IT            ~7.7 GB
+    20 = 12    # Ministral 3 14B           ~8.2 GB
+    21 = 22    # Qwen3.8 27B               ~17.4 GB
+    22 = 20    # Muse Glimmer 30B          ~16.8 GB
+    23 = 22    # GLM-4.7-Flash 30B-A3B MoE ~18.5 GB
+    24 = 10    # Rocinante-X 12B v1        ~7.5 GB
+    25 = 18    # Cydonia 24B v4.3          ~14.3 GB
 }
 
 # Mixture-of-Experts models also fit a smaller card, when system RAM can hold
@@ -81,6 +96,7 @@ $moeRam = @{
     6 = 32     # Qwen3.6 35B-A3B MoE       ~22 GB
     8 = 16     # gpt-oss 20B               ~12 GB
     17 = 24    # Qwen3-Coder 30B-A3B MoE   ~18.6 GB
+    23 = 24    # GLM-4.7-Flash 30B-A3B MoE ~18.5 GB
 }
 
 $hwPath = Join-Path $PSScriptRoot 'hardware.json'
@@ -102,7 +118,7 @@ if (-not $h) {
     'HW_VRAM=0'
     'HW_RAM=0'
     'HW_DISK=0'
-    foreach ($i in (1..10 + 12..17)) { 'MK_' + $i + '=' }
+    foreach ($i in (1..10 + 12..25)) { 'MK_' + $i + '=' }
     exit 0
 }
 
@@ -132,11 +148,17 @@ $disk = [int]$h.disk.free_gb
 # already defines. Slot 5 keeps the biggest cards; gpt-oss moves up to the
 # 16 GB rung where it has room; 12 GB gets Qwen3.5 9B, which is what #39
 # proposed and what the issue thread expects.
+#
+# 1.8.2 moved two rungs to current models: 12 GB to Gemma 4 12B (7.7 GB, the
+# strongest of its class; Qwen3.5 9B stays in the menu), and no GPU to Gemma 4
+# E2B (3.5 GB), a newer small model than Llama 3.2 3B with about 2B parameters
+# at work per token. No rung points at a model in the OLDER MODELS section;
+# gen-catalog.py refuses to build a catalogue where one does.
 $rec = 0
-if     ($t -eq 'cpu_only') { $rec = 2 }
+if     ($t -eq 'cpu_only') { $rec = 18 }
 elseif ($v -ge 20)         { $rec = 5 }
 elseif ($v -ge 16)         { $rec = 8 }
-elseif ($v -ge 12)         { $rec = 4 }
+elseif ($v -ge 12)         { $rec = 19 }
 elseif ($v -ge 8)          { $rec = 1 }
 else                       { $rec = 2 }
 
@@ -147,7 +169,7 @@ else                       { $rec = 2 }
 'HW_DISK=' + $disk
 'REC=' + $rec
 
-foreach ($i in (1..10 + 12..17)) {
+foreach ($i in (1..10 + 12..25)) {
     if ($i -eq $rec) {
         $m = '[ RECOMMENDED FOR YOUR PC ]'
     } elseif ($t -eq 'cpu_only') {

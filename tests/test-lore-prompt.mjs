@@ -186,7 +186,7 @@ console.log('\n=== E. the source no longer carries the example ===');
   }
   ok(!/\bLucia\b|\bVasch\b/.test(HTML), 'nor chat.html');
   ok(/const prompt = loreSystemPrompt\(card\);/.test(PROMPT)
-     && (PROMPT.match(/summarizeForLore\(existingLore, toArchive, authored, tokenLimit, prompt\)/g) || []).length === 2,
+     && (PROMPT.match(/summarizeForLore\(existingLore, toArchive, authored, tokenLimit, prompt, run\)/g) || []).length === 2,
      'both compression paths (with and without a borrowed model) pass the card\'s prompt');
 }
 

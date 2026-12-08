@@ -32,8 +32,13 @@ const SchemaVersion = 1
 type wireCatalog struct {
 	SchemaVersion int    `json:"schema_version"`
 	Generated     string `json:"generated"`
-	MinClient     string `json:"min_client"`
-	Recommend     struct {
+	// Release is the GobboNet version the list was made for (1.8.2). Optional:
+	// absent means a list from before the field, so older than any client
+	// that reads it. Unlike min_client it does not refuse the list; Fetch
+	// prefers the bundled one when this is older than the client.
+	Release   string `json:"release"`
+	MinClient string `json:"min_client"`
+	Recommend struct {
 		HeadroomGB int `json:"headroom_gb"`
 		Rungs      []struct {
 			VRAMGB int `json:"vram_gb"`
@@ -69,6 +74,10 @@ type wireEntry struct {
 	// Tier is optional (1.7.9): small, mid, large or moe. Anything else, or
 	// absent, and Entry.Tier works it out.
 	Tier string `json:"tier"`
+	// Legacy is optional (1.8.2): true lists the model under OLDER MODELS. A
+	// pointer, so a list that predates the field (nil) can be told from one
+	// that says false: the first borrows the bundled list's answer.
+	Legacy *bool `json:"legacy"`
 }
 
 // ParseRemote validates and converts the remote catalogue.
@@ -97,6 +106,7 @@ func ParseRemote(body []byte, clientVersion string) (*Catalog, error) {
 	c := &Catalog{
 		Source:     "remote",
 		Generated:  w.Generated,
+		Release:    strings.TrimSpace(w.Release),
 		HeadroomGB: w.Recommend.HeadroomGB,
 		CPUOnly:    w.Recommend.CPUOnly,
 		Default:    w.Recommend.Default,
@@ -143,6 +153,9 @@ func ParseRemote(body []byte, clientVersion string) (*Catalog, error) {
 			Tags:       m.Tags,
 			Notes:      m.Notes,
 			TierHint:   strings.ToLower(strings.TrimSpace(m.Tier)),
+		}
+		if m.Legacy != nil {
+			e.Legacy, e.legacyStated = *m.Legacy, true
 		}
 		if m.SHA256 != nil {
 			// Normalised and length-checked here so a malformed hash is dropped

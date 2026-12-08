@@ -533,3 +533,41 @@ func TestAutostartAcceptsStringForm(t *testing.T) {
 		t.Error(`autostart:"on" was not honoured`)
 	}
 }
+
+// OLDER MODELS (1.8.2): /api/state lists every catalogue model, older ones
+// included, and says which are older, so the wizard can put them in its
+// collapsed group rather than dropping them.
+func TestStateMarksOlderModels(t *testing.T) {
+	s := newTestServer(t)
+	ini := filepath.Join(t.TempDir(), "models.ini")
+	body := "[recommend]\r\ncpu_only=1\r\ndefault=1\r\n" +
+		"\r\n[1]\r\ndisplay=Small\r\nrepo=a/b\r\nfile=small.gguf\r\nsize_gb=2.0\r\n" +
+		"\r\n[2]\r\ndisplay=Old\r\nrepo=a/c\r\nfile=old.gguf\r\nsize_gb=7.5\r\nlegacy=1\r\n"
+	if err := os.WriteFile(ini, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cat, err := catalog.Load(ini)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.cat = cat
+	w := httptest.NewRecorder()
+	s.handleState(w, httptest.NewRequest(http.MethodGet, "/api/state", nil))
+	var got struct {
+		Models []struct {
+			Index  int  `json:"index"`
+			Legacy bool `json:"legacy"`
+		} `json:"models"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Models) != 2 {
+		t.Fatalf("%d models, want both", len(got.Models))
+	}
+	for _, m := range got.Models {
+		if m.Legacy != (m.Index == 2) {
+			t.Errorf("slot %d: legacy = %v", m.Index, m.Legacy)
+		}
+	}
+}

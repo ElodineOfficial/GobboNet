@@ -21,7 +21,7 @@
    noticed. A constant that is only correct when someone remembers is
    not a version stamp, it is a comment.
 ================================================================ */
-const GOBBONET_UI_VERSION = '1.8.1';
+const GOBBONET_UI_VERSION = '1.8.2';
 console.log(`%c[gobbonet ui] ${GOBBONET_UI_VERSION}`, 'color:#0a0;font-weight:bold');
 
 /* ================================================================
@@ -128,6 +128,11 @@ const MODEL_REGISTRY = {
     maxCtx: 32768, defaultCtx: 16384, thinkingFormat: 'none',
     hint: 'Z.ai GLM-4-32B-0414 instruct (non-thinking). ~19 GB at Q4_K_M; comfortable on 24 GB cards with 16-32K context.'
   },
+  'glm-47-flash': {
+    name: 'GLM-4.7-Flash (30B-A3B MoE)', family: 'glm',
+    maxCtx: 202752, defaultCtx: 16384, thinkingFormat: 'deepseek',
+    hint: 'Z.ai GLM-4.7-Flash: 30B total, about 3B active per token, so it runs fast for its size. Thinks in <think> tags. Q4_K_M is 18.5 GB: a 24 GB card holds it, or an 8 GB card beside 24 GB of system RAM. Its KV cache stays f16 (latent attention).'
+  },
   'glm-flash': {
     name: 'GLM-V-Flash 9B', family: 'glm',
     maxCtx: 131072, defaultCtx: 16384, thinkingFormat: 'deepseek',
@@ -188,7 +193,7 @@ const MODEL_REGISTRY = {
   'gemma4': {
     name: 'Gemma 4', family: 'gemma',
     maxCtx: 262144, defaultCtx: 16384, thinkingFormat: 'gemma',
-    hint: 'Gemma 4 (E4B and 26B-A4B MoE). Up to 256K context; actual capacity depends on KV cache quantization and VRAM.'
+    hint: 'Gemma 4 (E2B, E4B, 12B, 26B-A4B MoE, 31B). 128K context on E2B, E4B and 12B, 256K on the 26B and 31B; actual capacity depends on KV cache quantization and VRAM.'
   },
   'gemma3': {
     name: 'Gemma 3', family: 'gemma',
@@ -198,7 +203,12 @@ const MODEL_REGISTRY = {
   'qwen': {
     name: 'Qwen', family: 'qwen',
     maxCtx: 131072, defaultCtx: 16384, thinkingFormat: 'deepseek',
-    hint: 'Qwen3 line (including 3.5, 3.6 MoE, and DeepSeek-R1 Qwen distills). Emits chain-of-thought between <think> tags.'
+    hint: 'Qwen3 line (including 3.5, 3.6 MoE, 3.8, and DeepSeek-R1 Qwen distills). Emits chain-of-thought between <think> tags.'
+  },
+  'mistral-tekken': {
+    name: 'Mistral (Tekken)', family: 'mistral',
+    maxCtx: 131072, defaultCtx: 16384, thinkingFormat: 'none',
+    hint: 'A Mistral model on the Tekken tokenizer: Ministral 3, Magistral, Devstral and their finetunes. Runs on the model\u2019s own chat template, which keeps the system prompt in its [SYSTEM_PROMPT] slot.'
   },
   'mistral': {
     name: 'Mistral', family: 'mistral',
@@ -239,6 +249,16 @@ const MODEL_REGISTRY = {
     name: 'Microsoft Phi', family: 'phi',
     maxCtx: 131072, defaultCtx: 16384, thinkingFormat: 'none',
     hint: 'Microsoft Phi family. Small, instruction-tuned; context varies by release.'
+  },
+  'muse-glimmer': {
+    name: 'Muse Glimmer', family: 'muse',
+    maxCtx: 131072, defaultCtx: 32768, thinkingFormat: 'none',
+    hint: 'Meta Muse Glimmer 30B. Always reasons before it answers; GobboNet starts it with reasoning strength low so replies stay quick, and the reasoning arrives in its own field. Meta\u2019s model card says it is not meant for anyone under 18, and links a usage policy beside its Apache 2.0 licence.'
+  },
+  'muse': {
+    name: 'Muse', family: 'muse',
+    maxCtx: 131072, defaultCtx: 16384, thinkingFormat: 'none',
+    hint: 'A Meta Muse model. Its reasoning arrives in its own field; started locally, GobboNet sets reasoning strength low.'
   },
   'moonshot': {
     name: 'Moonshot / Kimi', family: 'moonshot',

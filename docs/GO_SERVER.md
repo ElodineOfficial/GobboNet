@@ -372,7 +372,8 @@ may ask you to sign in again. Use a private VPN for remote access.
 ## Generation jobs
 
 `/llm/jobs*` holds the upstream connection so a reply survives the browser
-navigating away, the tab closing, or a phone locking.
+navigating away, the tab closing, or a phone locking. Since 1.8.2 lore passes
+go through it too (`?kind=lore`, below).
 
 Jobs are held **in memory** — no disk spooling, no cancel flag files. Cancellation
 is a `context.Context` that propagates into the upstream request, so a cancel
@@ -398,8 +399,10 @@ way `internal/proxy` does it:
 The first-byte window is generous on purpose — a 40K-context prefill can run well
 past thirty seconds before the first token — and since 1.7.8 it is
 `reply_start_timeout_seconds` in `config.toml` (default 300, 10 to 86400), for a
-long prompt read on the CPU. It applies to the jobs every reply goes through and
-to the `/llm` route lore compression uses; `/search` and `/embed` keep 5 minutes.
+long prompt read on the CPU. It applies to the jobs every reply and, since
+1.8.2, every lore pass goes through, and to the `/llm` route a page without
+jobs (file://) still streams from; `/embed` keeps 5 minutes, and web search has
+its own 10-second limit (below).
 A model load has its own bound, `model_load_timeout_seconds` (default 180, 10 to
 7200): start-up, a swap, the reload after idle stand-down, and a restart from
 CONFIG > Performance. `/swap-status` reports it as `load_timeout_seconds`, and the
@@ -484,6 +487,52 @@ An earlier revision sent raw UTF-8 in a `chunk` string to save the 33% base64
 overhead. That is why the alignment logic existed — Go's JSON encoder turns a
 split character into U+FFFD — and it is why both are gone.
 
+### Keys, lookups, lore passes and the model wake (1.8.2)
+
+What a page needs when it may be frozen or thrown away while it waits:
+
+| Request | What it does |
+|---|---|
+| `POST /llm/jobs?key=K` | The same key is the same job: a second POST with `K` answers `200 {"id", "status", "existing": true}` and starts nothing, supersedes nothing. A key is 8 to 64 letters, digits, `-` or `_`; anything else is 400 before any running job is touched. |
+| `GET /llm/jobs?key=K` | The job `K` started, as a poll with no bytes would describe it, or 404. Without `key` the route is still POST-only (405). |
+| `POST /llm/jobs?kind=lore` | A lore pass. It is logged as one (`[jobs] started lore <id>`), and its `max_runtime_s` — the page's lore timeout — gets no `pageCapGrace`: no page timer runs against it. Any other short lowercase word is accepted and only logged. |
+
+**The POST answers at once.** Waking a stood-down model, and waiting out a model
+load, used to happen inside the POST, which then took as long as the reload to
+answer — and a phone that slept through it lost the job id. Now the job is
+published first, the wake is its own wait, and polls report `"phase":
+"loading"` until the request goes upstream (`"generating"` after). The runtime
+limit starts when the model is ready, so a reload never counts against it, and
+`started_at` is stamped then too (it measured the same span before 1.8.2, when
+the job was only created after the reload). A model that cannot be woken fails
+the job — `error`, `cause: "not_ready"`, the reason in `error` — where it used
+to fail the POST with 503. A job superseded, stopped or shut down while it
+waits never reaches the model.
+
+**Why a job ended** is a field of its own, `cause`, beside the status:
+`superseded` (a newer generation took the model), `cancelled` (the page asked:
+Stop, or an acknowledgement of a live job), `expired` (its runtime limit),
+`stalled` (silent mid-stream), `reply_start` (never started answering),
+`not_ready`, `upstream` (refused; `upstream_status` carries llama.cpp's status
+code), `connection` (refused, reset or dropped) and `shutdown`. A lore pass is
+retried on the next turn when it was interrupted rather than failed, and a 400
+is re-fitted where a 503 is waited out, so these are fields rather than
+wording to parse. The first ending recorded is the one that stands: a shutdown
+marks its jobs `interrupted`, and the worker noticing its cancelled context a
+moment later no longer rewrites that as `cancelled`.
+
+A lore job takes the model as any new generation does: past
+`job_max_concurrent` it supersedes the oldest, so a reply still being written
+for another device is stopped by the lore pass of a newer turn, where before
+it was stopped a few seconds later by that turn's reply.
+
+Replies use keys too (1.8.2, `docs/changelog/CHANGELOG-1.8.2-message-safety.md`).
+The page commits a reply's key with the conversation before the POST, finds
+the job by it when the POST's answer is lost, and acknowledges a finished job
+(`DELETE`) only once its reply is saved in the browser. A page frozen or thrown
+away at any point of a reply either collects it or knows it never started.
+Nothing changed on the server for this.
+
 ## Model identification
 
 `model_dir` is scanned on demand and every GGUF's header is read for ground
@@ -512,31 +561,102 @@ miss means the model's turn markers get rendered to the user as content.
 
 ## Web search
 
-`/search/*` goes straight to `search_url` — `https://ollama.com/api` by default
-— carrying the browser's own `Authorization` header and nothing of ours. It is
-the only route that passes a browser's request out of the machine, and only when
-a user switches search on and supplies a key. (GobboNet itself fetches two
-static lists when asked: the model catalogue and, from 1.7.9, the endorsed mod
-list when BROWSE is clicked; see docs/ENDORSED-MODS.md.)
+Since 1.8.2 this server makes the searches itself (`internal/search`), behind
+fixed routes in `internal/server/search.go`. Nothing under `/search` is
+forwarded anywhere.
 
-Upstream ran a relay for this until 1.6.0: a hidden-window PowerShell started
-from `launch.bat` with `-EncodedCommand` and 4,656 characters of base64, binding
-11435 and forwarding authenticated traffic to that same host. 1.6.0 deleted it
-(`Handle-Search` in the PowerShell server made the call directly, and this
-server does the same) because the shape
-— encoded PowerShell, hidden window, listener, external relay — is what
-antivirus scores as command-and-control largely regardless of payload.
+| Route | Who | Does |
+|---|---|---|
+| `GET /search/status` | any signed-in device | where searches go, and whether that is ready; worked out from the settings, no network |
+| `POST /search/query` | any signed-in device | `{query, max_results, max_chars}` to `{provider, label, query, results:[{title, url, content, source, extent, total}]}` |
+| `GET /search/settings` | any signed-in device | the three settings, and whether this device may change them |
+| `POST /search/settings` | this PC only | saves them to `config.toml` and uses them at once |
+| `POST /search/test` | any device for the saved settings; this PC for unsaved ones | one search for "goblin", for CONFIG's TEST |
+| `GET /search/health`, `POST /search/web_search` | any signed-in device | 1.8.1's probe and search, so a page left open across the update keeps working; its key is ignored |
 
-This port never started that process, so a default of `127.0.0.1:11435` meant
-`/search` answered 502 on every install where search was turned on. Now the
-proxy points at the API itself; it already strips our session cookie, which
-matters more against a third-party host than a loopback one.
+Anything else under `/search` is 404. Every route refuses a page on another
+site (`sameOriginStrict`): responses are CORS `*`, and an install without a
+password must not become a search relay for whatever website is open.
 
-`/search/health` is answered here rather than forwarded, because the client
-probes it before every search and the API has no such route. It reports that the
-route is configured, not that the internet is reachable — an unauthenticated
-probe cannot tell "offline" from "bad key", and the search request that follows
-reports the real failure with the upstream's own status.
+The settings are `config.toml` keys:
+
+- `search_provider`: `"wikipedia"` (the default), `"searxng"` or `"off"`.
+- `search_wikipedia_lang`: which Wikipedia, `"en"` by default. It becomes part
+  of a host name, `<lang>.wikipedia.org`, so it is held to what a language code
+  can be.
+- `search_searxng_url`: the user's own SearXNG, such as
+  `"http://127.0.0.1:8888"`; [SEARXNG.md](SEARXNG.md) sets one up.
+
+**Wikipedia** is the MediaWiki Action API: one `generator=search` request with
+`prop=extracts|info`, so the pages and their opening paragraphs come back
+together; then, one request each (the API gives a whole article's text only
+one page at a time), whole articles, as far as `max_chars` has room for them.
+What is sent is the message's key words, not the message: question
+words, pronouns and politeness are dropped (English only), because Wikipedia
+wants every word in a page, and so that less of what was said leaves the PC. If
+the key words together find nothing, a second request asks for pages with any
+of them. Wikipedia's search syntax (quotes, wildcards, `insource:` regular
+expressions, `NOT`) is turned into plain words first. The User-Agent names
+GobboNet and its release, as Wikimedia asks of every tool, and nothing else.
+
+**SearXNG** is `GET {address}/search?q=...&format=json`. Its results are the
+search engines' snippets, a line or two each; nothing fetches the pages. Its
+403 (JSON not switched on) and 429 (its limiter) are answered with what to
+change in its `settings.yml`.
+
+**How much text comes back** is the page's to say: `max_chars` is how many
+characters of search text its model can take, worked out from the model's
+context (`searchCharBudget` in `js/11-search.js`: 40% of what the model reads,
+less the room kept for its reply, about four characters a token). Within it
+(`fill`, `internal/search/wikipedia.go`), every result first gets its opening
+paragraphs, an even share each if they do not all fit; then, in search order,
+the best matches are fetched whole and given as much of what is left as they
+need, cut at a paragraph when they do not fit. A disambiguation page is never
+fetched, and an article that cannot be fetched (or the 15 seconds for articles
+running out) leaves it and the rest at their openings. Each result says which
+it is (`extent`: `whole`, `part` with the article's `total` length, or
+`opening`). Articles keep their paragraphs and their `== Section ==` headings;
+sections that come out empty (References, External links) are dropped.
+Without `max_chars`, as from a 1.8.1 page, each result is its opening on one
+line, up to 1,200 characters, as before.
+
+The page saves the results on the message as the text the model is sent and
+shows exactly that under it: each result's first paragraph, and the rest of
+what went in when it is opened (`searchResultsCard`, `js/18-utils.js`).
+
+**Limits, both ways.** A search is cut at a word to 400 characters (300 for
+Wikipedia, its own limit) and asks for 1 to 8 results, 5 by default; it brings
+back at most 500,000 characters. Finding the results has 10 seconds, fetching
+whole articles 15 more. Requests to one service go one at a time: to Wikipedia
+a quarter second apart and no more than 120 a minute (its etiquette asks for
+requests in series, which this keeps well inside), to SearXNG, which asks
+several engines each time, a second apart and no more than 30 a minute. An
+answer over 4 MiB is refused; titles and text are stripped of control and
+invisible formatting characters, titles cut to 200 characters and snippets to
+1,200; a result's address must be `http` or `https`. Redirects are followed
+only to the same host, never from `https` to `http`, and no cookie a service
+sets is ever sent back.
+
+**Nothing about a search is logged.** Failures are logged by service and status.
+Go's `url.Error` begins with the whole request URL, search included, so only
+the error inside it is ever printed.
+
+**Up to 1.8.1**, `/search/*` went straight to `search_url`, `https://ollama.com/api`
+by default, carrying the browser's own `Authorization` header: any path, to a
+third party, with the user's Ollama key. Ollama's search stopped being free.
+`search_url` is retired: a config that still has it keeps its choice (the
+Ollama default becomes Wikipedia, an emptied one stays off, and a relay of the
+user's own is switched off and said so on the console), and the page deletes a
+saved key the first time it opens.
+
+Before that, upstream ran a relay until 1.6.0: a hidden-window PowerShell
+started from `launch.bat` with `-EncodedCommand` and 4,656 characters of base64,
+binding 11435 and forwarding authenticated traffic to that same host. 1.6.0
+deleted it because the shape -- encoded PowerShell, hidden window, listener,
+external relay -- is what antivirus scores as command-and-control largely
+regardless of payload. (GobboNet itself also fetches two static lists when
+asked: the model catalogue and, from 1.7.9, the endorsed mod list when BROWSE
+is clicked; see docs/ENDORSED-MODS.md.)
 
 ## Verifying a downloaded model
 
@@ -700,20 +820,21 @@ a server's arguments hold `&`, `|`, `%` or quotes.
 
 ### The update button (1.8.0)
 
-ABOUT > CHECK FOR UPDATES. `internal/update` reads GitHub's release list
-(`update_releases_url`), only when the button is pressed. It takes a release
-only from its signed `gobbonet-update.json`, ed25519 with a key built into the
-program, and installs only a later release, or a later build of the same one
-(its serial, `version.Stamp`, is the commit time). The download's and the
-program's SHA-256 are pinned; the new program is run once before it is moved
-into place, and the old one waits beside it as `.old` until the next start.
-docs/UPDATES.md has the maintainer's side.
+ABOUT > CHECK FOR UPDATES. `internal/update` reads GobboNet's release list on
+GitHub (`update_releases_url`, which accepts nothing else), only when the
+button is pressed, and offers only a published release whose tag is a higher
+version than this one (1.8.2). The download is a file attached to that release
+-- the update ZIP, or the AppImage -- and must match the size and the SHA-256
+GitHub lists for it; the program from it is run once and must report the
+release's version before it is moved into place, and the old one waits beside
+it as `.old` until the next start. Up to 1.8.1 a release also needed a signed
+`gobbonet-update.json`. docs/UPDATES.md has the maintainer's side.
 
 | Route | Who | What |
 |---|---|---|
-| `GET /update/check` | any signed-in device, GobboNet's own page | `status` (`available`, `current`, `manual`, `unverifiable`, `off`, `dev`, `error`), the offer, and whether this install can take it; asks GitHub, at most once a minute |
+| `GET /update/check` | any signed-in device, GobboNet's own page | `status` (`available`, `current`, `manual`, `off`, `dev`, `error`), the offer (`version`, `tag`, `title`, `asset`, `size`, `page_url`, `installable`), and whether this install can take it; asks GitHub, at most once a minute |
 | `GET /update/status` | any signed-in device, GobboNet's own page | the install: `state`, `done`, `total`, `error`, `can_restart` |
-| `POST /update/install` | a browser on this PC, with an `Origin` that is this server | `{build, serial}`: the offer the person confirmed; anything else is 409 |
+| `POST /update/install` | a browser on this PC, with an `Origin` that is this server | `{version, tag}`: the offer the person confirmed; anything else is 409 |
 | `POST /update/restart` | the same | after an install: stop, and start the new program (exec on Linux; a new process in the same console on Windows) |
 
 ## Tests

@@ -762,3 +762,43 @@ func TestPinnedDownloadStartsOnTheFirstClick(t *testing.T) {
 		t.Fatalf("a pinned entry needs no confirmation: %d %s", rec.Code, rec.Body.String())
 	}
 }
+
+// OLDER MODELS (1.8.2): /catalog.json says which entries are older, so the
+// modal can keep them behind its OLDER MODELS button -- and they stay in the
+// list, so they stay downloadable. A current entry carries no field at all,
+// which is what the modal read before the field existed.
+func TestCatalogJSONMarksOlderModels(t *testing.T) {
+	srv, _ := newTestServer(t)
+	path := filepath.Join(t.TempDir(), "models.ini")
+	body := strings.Replace(testCatalog, "file=big.gguf\r\n", "file=big.gguf\r\nlegacy=1\r\n", 1)
+	if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cat, err := catalog.Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv.catMu.Lock()
+	srv.cat, srv.catErr = cat, nil
+	srv.catMu.Unlock()
+
+	got := decode(t, do(t, srv, http.MethodGet, "/catalog.json", nil))
+	models := got["models"].([]any)
+	if len(models) != 2 {
+		t.Fatalf("got %d models, want both, older included", len(models))
+	}
+	for _, m := range models {
+		e := m.(map[string]any)
+		legacy, present := e["legacy"]
+		switch e["file"] {
+		case "big.gguf":
+			if legacy != true {
+				t.Errorf("big.gguf: legacy = %v, want true", legacy)
+			}
+		case "small.gguf":
+			if present {
+				t.Errorf("small.gguf is current and should carry no legacy field, got %v", legacy)
+			}
+		}
+	}
+}

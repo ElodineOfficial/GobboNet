@@ -4,7 +4,7 @@ GobboNet is a private, offline chat app for local GGUF models. One Go binary,
 `gobbonet`, serves the chat page, proxies to llama.cpp and supervises it. The
 Windows and Linux launchers and installers around it handle first-run setup.
 
-This file describes the tree as of 1.8.1. Where it and the code disagree, the
+This file describes the tree as of 1.8.2. Where it and the code disagree, the
 code is right, and this file should be fixed in the same change. It names files
 and functions rather than line numbers, because line numbers go stale.
 
@@ -15,10 +15,12 @@ and functions rather than line numbers, because line numbers go stale.
 - **Privacy first.** No telemetry, analytics, crash reporting or update checks.
   Nothing leaves the machine unless the user asked for it: engine and model
   downloads happen when the user picks them, and web search only when it is
-  switched on -- on that device: the 🔍 switch, like the search key, is the
-  browser's own (`localStorage`, `js/11-search.js`) and never rides in
-  `/state`, so a switch flipped at the PC cannot send a phone's messages to
-  the web (1.8.0). Every download is pinned by SHA-256. See [CONTRIBUTING.md](CONTRIBUTING.md).
+  switched on -- on that device: the 🔍 switch is the browser's own
+  (`localStorage`, `js/11-search.js`) and never rides in `/state`, so a
+  switch flipped at the PC cannot send a phone's messages to the web (1.8.1).
+  The server makes the searches itself (`internal/search`, 1.8.2), to
+  Wikipedia or the user's own SearXNG, and never logs one. Every download is
+  pinned by SHA-256. See [CONTRIBUTING.md](CONTRIBUTING.md).
 - **Never edit `internal/webui/assets/`.** `scripts/stage-web.sh` copies `chat.html`,
   `js/`, `css/`, `manifest.webmanifest` and `icons/` there, and `go:embed` compiles them into the binary. Edit the
   originals and re-run `scripts/stage-web.sh`.
@@ -56,12 +58,12 @@ and functions rather than line numbers, because line numbers go stale.
 | `stop-gobbonet.bat`, `Repair Windows shortcuts.bat` | Stop everything; re-point Start menu and desktop shortcuts at `gobbonet.exe launch`. |
 | `hardware-probe.ps1`, `hw-recommend.ps1`, `identify-model.ps1` | Windows hardware detection, model recommendation, and GGUF identification for the launcher. |
 | `installer-win/` | **The Windows installer that ships** (NSIS). |
-| `catalog/` | `models.ini`, the model catalogue every platform reads, and `gen-catalog.py`, which generates it from `launch.bat`. `pin-hashes.py` pins each model's SHA-256 into `launch.bat` from HuggingFace's LFS pointers and then regenerates `models.ini` and `gobbonet_model_list.json`, the live list to upload to goblincorps.com (`--check --require-all` before a release; `--save-pointers FILE` on a machine that can reach HuggingFace, then that file as `GOBBONET_PIN_FIXTURE` where the catalogue is edited); `gen-remote-catalog.py` writes the live list on its own. (Was `installer/` until 1.7.9.) |
+| `catalog/` | `models.ini`, the model catalogue every platform reads, and `gen-catalog.py`, which generates it from `launch.bat`. A model moved to OLDER MODELS (1.8.2) sets `MODEL_LEGACY=1` in its download block and is listed between `:menu_older` and `:menu_older_done` in the menu; the generator checks the two agree, writes `legacy=1`, and refuses a recommendation that is an older model. `pin-hashes.py` pins each model's SHA-256 into `launch.bat` from HuggingFace's LFS pointers and then regenerates `models.ini` and `gobbonet_model_list.json`, the live list to upload to goblincorps.com (`--check --require-all` before a release; `--save-pointers FILE` on a machine that can reach HuggingFace, then that file as `GOBBONET_PIN_FIXTURE` where the catalogue is edited); `gen-remote-catalog.py` writes the live list on its own, stamped `release` from `VERSION` (1.8.2). A GobboNet newer than the live list's `release` uses its bundled `models.ini` instead, so re-run it when `VERSION` moves and upload the result with the release (docs/BUILDING.md). (Was `installer/` until 1.7.9.) |
 | `installer-linux/` | The `.deb`, the Linux launcher `gobbonet-launch`, and its first-run wizard (`gobbonet-setup.py` + `wizard.html`). |
 | `installer-fedora/` | The `.rpm`. Install with `sudo dnf install`. |
 | `linux-amd64/` | The ZIP's Linux runtime: launcher, wizard copy and, once built, the binary and engine. |
 | `engine.sha256` | The pinned llama.cpp build and its hashes, read by every builder; since 1.8.1 also the OpenSSL 3 the AppImage and ZIP carry for systems without it (`scripts/fetch-openssl3.sh`, `openssl3/`). |
-| `scripts/` | Build and packaging: `stage-web.sh`, `make-zip.sh`, `build-release.sh`, `verify-payload.sh`, `payload.manifest`, `make-update-manifest.sh` (the signed update file the update button installs from; [docs/UPDATES.md](docs/UPDATES.md)), and `PATCH-README.txt`, the release notes `make-zip.sh` puts at the archive's root. Each runs from the repo root whatever directory you call it from. See [docs/BUILDING.md](docs/BUILDING.md). |
+| `scripts/` | Build and packaging: `stage-web.sh`, `make-zip.sh`, `build-release.sh`, `verify-payload.sh`, `payload.manifest`, and `PATCH-README.txt`, the release notes `make-zip.sh` puts at the archive's root. Each runs from the repo root whatever directory you call it from. See [docs/BUILDING.md](docs/BUILDING.md). |
 | `tests/` | Node and Python suites. See [tests/README.md](tests/README.md). |
 | `docs/` | `GO_SERVER.md`, `BUILDING.md`, `state-integration.md`, `INDEX.md`, `changelog/`, investigations and roadmaps. |
 | `.github/` | The bug and feature issue forms, the security contact link, and the PR template with the privacy checklist (1.8.0). `tests/test-docs-current.py` holds them to `CONTRIBUTING.md`. |
@@ -72,8 +74,9 @@ and functions rather than line numbers, because line numbers go stale.
 | --- | --- |
 | `server` | Wires every route together (list below). |
 | `supervisor` | Owns the local llama-server process: builds its command line, starts it, restarts it, swaps models, idle stand-down. Since 1.8.0 also the embedding server (`embed.go`), through the same process half (`managed.go`). |
-| `proxy` | Streaming reverse proxy for `/llm`, `/search`, `/embed`. |
-| `jobs` | Detached generation (`/llm/jobs`), so a reply survives the page closing. |
+| `proxy` | Streaming reverse proxy for `/llm` and `/embed`. |
+| `search` | Web search (1.8.2): Wikipedia's API or the user's own SearXNG, with the limits on what goes out and comes back. Behind the fixed `/search/*` routes in `server/search.go`. |
+| `jobs` | Detached generation (`/llm/jobs`), so a reply or a lore pass survives the page closing. |
 | `state` | Cross-device chat state (`/state`). |
 | `auth` | Password hashing, login, rate limiting, sessions. |
 | `keyring` | Optional encryption of the state files at rest. |
@@ -86,7 +89,7 @@ and functions rather than line numbers, because line numbers go stale.
 | `webui`, `static` | The embedded chat page, and static file serving. |
 | `autostart`, `atomicfile`, `storelock`, `httpx`, `version` | Start at login, atomic file writes, maintenance locking, response helpers, the build stamp. |
 | `mcp` | MCP servers (1.8.0, #16): the `[[mcp_server]]` programs, started on first use through `supervisor.Child`, and a small stdio client of our own (`initialize`, `tools/list`, `tools/call`). Routes in `internal/server/mcp.go`; adding, changing or switching one on needs a browser on this PC. `mcptest` is a fake server for tests, never linked into the binary. |
-| `update` | The update button (1.8.0, ABOUT > CHECK FOR UPDATES): GitHub's release list, the signed `gobbonet-update.json` (ed25519, keys in `trusted-keys.txt`, built in), the never-backwards rule (a later release, or a later build of the same one by `version.Stamp`'s serial), the download, the checks and the swap. Routes in `internal/server/update.go`; installing needs a browser on this PC. `updatetest` is a fake GitHub for tests. docs/UPDATES.md. |
+| `update` | The update button (1.8.0, ABOUT > CHECK FOR UPDATES): GobboNet's own release list on GitHub and nothing else (`AllowedReleasesURL`, `allowedAsset`), which file a copy takes (`PickAsset`: the update ZIP, the AppImage), the download checked against the SHA-256 GitHub lists for it, the program run once and held to the release's version, the never-backwards rule (`Newer`: a higher release number only), and the swap. No signing since 1.8.2. Routes in `internal/server/update.go`; installing needs a browser on this PC. `updatetest` is a fake GitHub for tests. docs/UPDATES.md. |
 | `procjob` | Windows: ties `launch.bat`'s whole process tree to the launcher with a kill-on-close job, and starts the browser outside it. No-ops elsewhere. |
 
 ---
@@ -101,7 +104,8 @@ and functions rather than line numbers, because line numbers go stale.
         |
         +── /llm/*    ──> llama-server   127.0.0.1:11437  (started and watched by supervisor)
         +── /embed/*  ──> embedding server 127.0.0.1:11436 (optional, for retrieval; started and watched by supervisor)
-        +── /search/* ──> web-search API  (only when the user turns search on)
+        +── /search/* ──> internal/search ──> Wikipedia, or the user's SearXNG
+        |                 (fixed routes, nothing forwarded; only for a device with 🔍 on)
         +── /mcp/*    ──> MCP servers, programs on this PC over stdio (only those switched on)
 ```
 
@@ -118,7 +122,17 @@ and functions rather than line numbers, because line numbers go stale.
   (`tests/test-engine-args.py`, `tests/test-embed-supervisor.py`). Jinja is always stated, `--jinja` or
   `--no-jinja`, and a built-in `--chat-template` NAME always goes with
   `--no-jinja`: the pinned engine has Jinja on by default and would render the
-  name itself as the prompt (1.7.9, the Tekken bug).
+  name itself as the prompt (1.7.9, the Tekken bug). A Muse model (family
+  `muse`) also gets `--chat-template-kwargs {"reasoning_strength":"low"}`
+  (`MuseTemplateKwargs`, 1.8.2): the engine's default for every request, which
+  a request's own `chat_template_kwargs` is merged over key by key.
+- **The engine's log** (pinned b12774 since 1.8.2) is read in three places:
+  `listeningMarkers` (`cause.go`, for `gobbonet doctor`), the console filter
+  (`enginefilter.go`) and the load summary (`loadsummary.go`). Its wording is
+  internal to llama.cpp and changed with b12774 ("server_run_i: model
+  loaded", "server_on_li: listening on http://..."), so match what follows the
+  function name, which it truncates to a column, and check a real log of the
+  new build whenever `engine.sha256` moves (`b12774_lines_test.go` is one).
   `internal/supervisor/template_args_test.go` holds this.
 - **Config:** `config.toml` is found in this order: `--config`,
   `$GOBBONET_CONFIG`, `$XDG_CONFIG_HOME/gobbonet/`, `~/.config/gobbonet/`, then
@@ -172,6 +186,17 @@ and functions rather than line numbers, because line numbers go stale.
   `STATE_SCHEMA_VERSION`). It is kept in the browser and synced through
   `/state` (`js/06-state-sync.js`); `docs/state-integration.md` covers reading
   it. Don't copy field lists into docs; read `04-state.js`.
+- **Saving** (1.8.2): `saveState()` is the everyday save; its full write waits
+  250 ms and its push to the PC two seconds, and a frozen page runs neither.
+  A write that must already be on disk if the page is frozen or thrown away
+  the next moment (a message just added, a job key before its POST, a lore
+  breadcrumb, a settled reply) goes through `saveNow(thread, { record, meta })`
+  (COMMITTED WRITES, `js/05-persistence.js`): one conversation, committed.
+  Code that changes a conversation while a reply streams marks it with
+  `markThreadDirty`, which the hide flush (`flushNow`) writes. Acknowledge a
+  finished job with `ackJobAfterSave`, never a bare `DELETE`. A device-local
+  note that must never sync is a record (`readLocalRecord`, `local:<name>`).
+  `tests/test-messages-survive.mjs` holds this.
 - **Rendering:** `render()` repaints the sidebar and messages. Streaming tokens
   update the DOM in place rather than re-rendering.
 - **CONFIG** is grouped into Basics, Characters & Chat, Model & Performance,
@@ -229,10 +254,12 @@ and functions rather than line numbers, because line numbers go stale.
   word is banned at its own token or a safe leading piece, a phrase at its
   rarest word, and common words and short fragments never. Bans are picked
   from `/tokenize` with pieces, cached per model. There is no real CFG: the
-  pinned llama-server (b10456) takes no negative prompt or guidance scale for
-  chat models, and `n_probs` returns only the top N tokens, not the logits CFG
-  would mix (checked against the b10456 source for 1.8.0). Look again when
-  `engine.sha256` moves; patching the engine would break its pin.
+  pinned llama-server (b12774 since 1.8.2) takes no negative prompt or guidance
+  scale for chat models, and `n_probs` returns only the top N tokens, not the
+  logits CFG would mix (checked against the b10456 source for 1.8.0, and for
+  1.8.2 against b12910's, newer than the pin: its only cfg_scale is for
+  diffusion and speech). Look again when `engine.sha256` moves; patching the
+  engine would break its pin.
 - **The Files panel** (1.8.0, `js/27-files-panel.js`): the conversation's
   files beside it, read from the messages as they stand -- nothing new is
   stored. `scanConversationFiles()` finds ```file:name blocks, text
@@ -264,13 +291,13 @@ and functions rather than line numbers, because line numbers go stale.
   the page only ever asks this server; the server asks GitHub, and only when
   CHECK FOR UPDATES is pressed. Never add an automatic check: PRIVATE BY
   DESIGN promises the network is touched only when asked. What is installed
-  is decided server-side (signature, SHA-256s, `update.Newer`), not by the
-  page. Whatever it writes has to be removable: `<data_dir>/update` (its
+  is decided server-side (GobboNet's own releases only, GitHub's SHA-256,
+  the program's own version, `update.Newer`), not by the page. Whatever it writes has to be removable: `<data_dir>/update` (its
   downloads) is in `gobbonet uninstall`'s list, and the Windows uninstaller
   deletes `gobbonet.exe.old*` and `gobbonet.new.exe` (`swap`, `NewPathFor`).
   A new file there needs both, or uninstalling leaves a folder behind.
-  The public key it trusts is in `internal/update/trusted-keys.txt`; the
-  private key never enters the repository (docs/UPDATES.md).
+  Nothing is signed since 1.8.2: a release is its files on GitHub, so the
+  GitHub account is what guards updates (docs/UPDATES.md).
 - **Auto Reroll** (1.8.0): a card's off-limits words (`autoRerollWords`,
   switched on by `autoRerollEnabled === true`) are checked against the
   visible reply as it streams, never the reasoning; a hit stops the try and

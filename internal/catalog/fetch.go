@@ -29,6 +29,8 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/ElodineOfficial/GobboNet/internal/atomicfile"
@@ -99,6 +101,14 @@ const cacheName = "model-catalog-cache.json"
 // It returns a catalogue whenever any source yields one. The error is returned
 // only when every source failed, and the notes describe what happened at each
 // step — those are for the log and the UI, not for control flow.
+//
+// An online list made for an older GobboNet than this one is set aside for the
+// bundled models.ini (1.8.2): the list a build ships with is that release's
+// list, so it is at least as new, and an online list that was not updated for
+// the release would otherwise hide every model the release added. A list made
+// for this release or a later one wins as before, which is what lets models be
+// added between releases. Set aside, not refused: if models.ini cannot be read,
+// the older online list is still better than none.
 func Fetch(opts Options) (*Catalog, []string, error) {
 	var notes []string
 	now := time.Now
@@ -107,6 +117,9 @@ func Fetch(opts Options) (*Catalog, []string, error) {
 	}
 
 	cached, cachedErr := readCache(opts.CacheDir)
+	// An online list set aside for being older than this build, kept in case
+	// models.ini turns out to be missing.
+	var older *Catalog
 
 	// 1. Fresh remote, unless it is switched off or the cache is still young.
 	if opts.Enabled {
@@ -133,10 +146,18 @@ func Fetch(opts Options) (*Catalog, []string, error) {
 					// fallback exists for. Do not cache it.
 					notes = append(notes, perr.Error())
 				} else {
+					// Cached even when it is set aside below: the stored
+					// validators keep the next ask a header exchange, and the
+					// day's wait applies to an older list as to any other.
 					_ = writeCache(opts.CacheDir, &cacheFile{
 						FetchedAt: now(), ETag: etag, LastModified: lastMod, Body: string(body),
 					})
-					return cat, withBundledBuckets(cat, opts.BundledPath, notes), nil
+					if why := olderThanClient(cat, opts.ClientVersion); why != "" {
+						notes = append(notes, why)
+						older = cat
+					} else {
+						return cat, withBundledBuckets(cat, opts.BundledPath, notes), nil
+					}
 				}
 			}
 		}
@@ -145,15 +166,24 @@ func Fetch(opts Options) (*Catalog, []string, error) {
 	}
 
 	// 2. Cached remote.
-	if cached != nil {
+	switch {
+	case older != nil:
+		// A fresh list was just set aside. It replaced the cache, and what was
+		// there before is no newer.
+	case cached != nil:
 		if cat, err := ParseRemote([]byte(cached.Body), opts.ClientVersion); err == nil {
 			cat.Source = "cache"
-			notes = append(notes, "using the last catalogue that was fetched successfully")
-			return cat, withBundledBuckets(cat, opts.BundledPath, notes), nil
+			if why := olderThanClient(cat, opts.ClientVersion); why != "" {
+				notes = append(notes, why)
+				older = cat
+			} else {
+				notes = append(notes, "using the last catalogue that was fetched successfully")
+				return cat, withBundledBuckets(cat, opts.BundledPath, notes), nil
+			}
 		} else {
 			notes = append(notes, "the cached catalogue no longer parses: "+err.Error())
 		}
-	} else if cachedErr != nil && !os.IsNotExist(cachedErr) {
+	case cachedErr != nil && !os.IsNotExist(cachedErr):
 		notes = append(notes, "could not read the cached catalogue: "+cachedErr.Error())
 	}
 
@@ -164,14 +194,58 @@ func Fetch(opts Options) (*Catalog, []string, error) {
 		path = Discover()
 	}
 	if path == "" {
+		if older != nil {
+			notes = append(notes, "no models.ini was found, so the older online catalogue is used after all")
+			return older, notes, nil
+		}
 		return nil, notes, fmt.Errorf("no catalogue available: the remote fetch did not succeed and no models.ini was found")
 	}
 	cat, err := Load(path)
 	if err != nil {
+		if older != nil {
+			notes = append(notes, "the model list that shipped with GobboNet could not be read ("+err.Error()+
+				"), so the older online catalogue is used after all")
+			return older, notes, nil
+		}
 		return nil, notes, fmt.Errorf("no catalogue available: %w", err)
 	}
 	notes = append(notes, "using the model list that shipped with GobboNet")
 	return cat, notes, nil
+}
+
+// olderThanClient says why an online list is older than this build, or returns
+// "" when it is not, or when that cannot be told.
+//
+// The list's release is the version it was made for. Absent, it is a list from
+// before the field (1.8.2), and so older than any build that reads the field.
+// A development build ("dev") has no version to compare and keeps whatever
+// list it gets, as it does for min_client; so does a list whose release is not
+// a version. Compared on the numeric head, like min_client: a build of 1.8.2
+// takes a list made for 1.8.2, which is how models added between releases
+// reach it.
+func olderThanClient(cat *Catalog, client string) string {
+	have, ok := parseVersion(client)
+	if !ok {
+		return ""
+	}
+	this := joinVersion(have)
+	const why = "; the list that shipped with this version is newer and is used instead"
+	if cat.Release == "" {
+		return "the online catalogue names no release, so it is older than this version (" + this + ")" + why
+	}
+	if versionAtLeast(cat.Release, client) {
+		return ""
+	}
+	return "the online catalogue was made for GobboNet " + cat.Release + " and this is " + this + why
+}
+
+// joinVersion writes a parsed version back out: [1 8 2] is "1.8.2".
+func joinVersion(v []int) string {
+	parts := make([]string, len(v))
+	for i, n := range v {
+		parts[i] = strconv.Itoa(n)
+	}
+	return strings.Join(parts, ".")
 }
 
 // get performs the conditional GET. Returns the body, the validators to store,

@@ -287,6 +287,9 @@ type catalogModel struct {
 	MoEMinVRAM int    `json:"moe_min_vram"`
 	MinRAM     int    `json:"min_ram"`
 	File       string `json:"file"`
+	// Legacy (1.8.2): the wizard lists it under a collapsed Older models
+	// group, as launch.bat's menu does until O is typed.
+	Legacy bool `json:"legacy"`
 }
 
 func (s *server) handleState(w http.ResponseWriter, r *http.Request) {
@@ -306,6 +309,7 @@ func (s *server) handleState(w http.ResponseWriter, r *http.Request) {
 		resp.Models = append(resp.Models, catalogModel{
 			Index: e.Index, Display: e.Display, SizeGB: e.SizeGB,
 			MinVRAM: e.MinVRAM, MoEMinVRAM: e.MoEMinVRAM, MinRAM: e.MinRAM, File: e.File,
+			Legacy: e.Legacy,
 		})
 	}
 	if s.dl != nil {

@@ -74,9 +74,9 @@ const buttons = (w) => w.els['about-update-actions'].children.map(b => b.textCon
 const line = (w) => w.els['about-update-line'].textContent;
 
 const CURRENT = { version: '1.8.0', build: '1.8.0-go-aaaaaaa', serial: 1000 };
-const OFFER = { version: '1.8.1', build: '1.8.1-go-bbbbbbb', serial: 2000, hotfix: false, size: 14 * 1024 * 1024,
-  notes: 'Fixes and the update button.', notes_url: 'https://github.com/ElodineOfficial/gobbonet/releases/tag/v1.8.1',
-  page_url: 'https://github.com/ElodineOfficial/gobbonet/releases/tag/v1.8.1', tag: 'v1.8.1', installable: true };
+// 1.8.2: an offer is a release on GitHub and its file, with nothing signed.
+const OFFER = { version: '1.8.1', tag: 'v1.8.1', title: 'Fixes and the update button.', size: 14 * 1024 * 1024,
+  asset: 'GobboNet-1_8_1-update.zip', page_url: 'https://github.com/ElodineOfficial/gobbonet/releases/tag/v1.8.1', installable: true };
 const check = (over) => ({ '/update/check': { body: Object.assign({ current: CURRENT, on_this_pc: true, notes: [], progress: { state: '' },
   releases_page: 'https://github.com/ElodineOfficial/gobbonet/releases' }, over) } });
 
@@ -112,7 +112,7 @@ console.log('\n=== B. each answer, shown as what it means ===');
   ok(/GobboNet 1\.8\.1 is out \(you have 1\.8\.0\)/.test(line(w)), 'a newer release: what it is and what you have', line(w));
   ok(/14\.0 MB/.test(line(w)), 'and how big the download is', line(w));
   eq(buttons(w).join(','), 'UPDATE NOW,WHAT’S NEW', 'UPDATE NOW, and the release notes');
-  eq(w.els['about-update-notes'].textContent, 'Fixes and the update button.', 'the release’s own short notes are shown');
+  eq(w.els['about-update-notes'].textContent, 'Fixes and the update button.', 'the release’s title is shown');
   ok(!w.els['about-update'].hidden, 'the answer is visible');
 
   w = world(check({ status: 'available', offer: OFFER, on_this_pc: false }));
@@ -120,19 +120,14 @@ console.log('\n=== B. each answer, shown as what it means ===');
   ok(!buttons(w).includes('UPDATE NOW'), 'from a phone there is no UPDATE NOW');
   ok(/installed from GobboNet on the PC/.test(line(w)), 'and it says where updates are installed', line(w));
 
-  w = world(check({ status: 'available', offer: Object.assign({}, OFFER, { version: '1.8.0', build: '1.8.0-go-ccccccc', hotfix: true }) }));
-  await w.ctx.checkForUpdates();
-  ok(/A fix for GobboNet 1\.8\.0 is out: build 1\.8\.0-go-ccccccc \(you have 1\.8\.0-go-aaaaaaa\)/.test(line(w)),
-     'a hotfix is named as a fix for the version you have, by build', line(w));
-
   w = world(check({ status: 'current' }));
   await w.ctx.checkForUpdates();
   ok(/You have the newest GobboNet \(1\.8\.0\)/.test(line(w)), 'up to date', line(w));
   eq(buttons(w).length, 0, 'with nothing to press');
 
-  w = world(check({ status: 'current', notes: ['v9.9.9: the update file is not signed by a key this build trusts'] }));
+  w = world(check({ status: 'current', notes: ['v9.9.9: GitHub lists no SHA-256 for GobboNet-9_9_9-update.zip, so it is not installed from here'] }));
   await w.ctx.checkForUpdates();
-  ok(/not signed/.test(w.els['about-update-notes'].textContent), 'a release that was skipped, and why, is mentioned');
+  ok(/no SHA-256/.test(w.els['about-update-notes'].textContent), 'a release that was skipped, and why, is mentioned');
 
   w = world(check({ status: 'off' }));
   await w.ctx.checkForUpdates();
@@ -147,12 +142,17 @@ console.log('\n=== B. each answer, shown as what it means ===');
   ok(/Couldn’t check for updates: could not reach the release list/.test(line(w)), 'an error, in the server’s words', line(w));
   eq(buttons(w).join(','), 'TRY AGAIN', 'with TRY AGAIN');
 
-  w = world(check({ status: 'unverifiable', newest: { tag: 'v1.8.1', page_url: 'https://github.com/ElodineOfficial/gobbonet/releases/tag/v1.8.1' } }));
+  // A newer release with no file this copy can take (1.8.2): named, with why,
+  // and its page instead of UPDATE NOW. (No more "built without the signing
+  // key": nothing is signed.)
+  w = world(check({ status: 'manual', notes: ['v1.8.1: it has no GobboNet ZIP'], offer: Object.assign({}, OFFER, { installable: false, size: undefined, asset: undefined }) }));
   await w.ctx.checkForUpdates();
-  ok(/cannot install updates itself/.test(line(w)) && /v1\.8\.1/.test(line(w)), 'a build without the signing key says so, and names the newest release', line(w));
-  eq(buttons(w).join(','), 'OPEN RELEASES PAGE', 'and points at the releases page instead of installing');
+  ok(/GobboNet 1\.8\.1 is out/.test(line(w)) && /release page/.test(line(w)), 'a release with nothing for this copy: named, and where to get it', line(w));
+  ok(/no GobboNet ZIP/.test(w.els['about-update-notes'].textContent), 'with why', w.els['about-update-notes'].textContent);
+  eq(buttons(w).join(','), 'OPEN RELEASE PAGE', 'and its page instead of UPDATE NOW');
   w.els['about-update-actions'].children[0].click();
   eq(w.opened[0], 'https://github.com/ElodineOfficial/gobbonet/releases/tag/v1.8.1', 'which opens through openAboutLink');
+  ok(!/signing key|signature|signed/.test(SRC.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '')), 'nothing the page says talks of a signature any more');
 
   w = world(check({ status: 'manual', reason: 'This copy was installed from a .deb or .rpm package.', offer: Object.assign({}, OFFER, { installable: false }) }));
   await w.ctx.checkForUpdates();
@@ -173,7 +173,7 @@ console.log('\n=== B. each answer, shown as what it means ===');
 console.log('\n=== C. the question, and what a yes sends ===');
 {
   const routes = Object.assign(check({ status: 'available', offer: OFFER }), {
-    '/update/install': { status: 202, body: { state: 'downloading', done: 0, total: OFFER.size, build: OFFER.build } },
+    '/update/install': { status: 202, body: { state: 'downloading', done: 0, total: OFFER.size, build: 'GobboNet 1.8.1' } },
   });
   let w = world(routes, { confirm: false });
   await w.ctx.checkForUpdates();
@@ -181,8 +181,8 @@ console.log('\n=== C. the question, and what a yes sends ===');
   eq(w.asked.length, 1, 'UPDATE NOW asks first');
   const q = w.asked[0] || '';
   ok(/^Update GobboNet from 1\.8\.0 to 1\.8\.1\?/.test(q), 'naming the version you have and the one you get', q);
-  ok(/14\.0 MB from GitHub/.test(q) && /signature/.test(q), 'what is downloaded, from where, and that it is checked', q);
-  ok(/1\.8\.0-go-aaaaaaa → 1\.8\.1-go-bbbbbbb/.test(q), 'the exact builds', q);
+  ok(/GobboNet-1_8_1-update\.zip \(14\.0 MB\) from GobboNet’s releases on GitHub/.test(q), 'what is downloaded, and from where', q);
+  ok(/checks it against the SHA-256 GitHub lists for it/.test(q) && /starts and is 1\.8\.1/.test(q), 'and how it is checked', q);
   ok(/chats, characters, models and settings are not touched/.test(q), 'what is left alone', q);
   ok(/restarts/.test(q) && /sign in again/.test(q), 'and what the restart means', q);
   ok(!w.calls.some(c => c.path === '/update/install'), 'a no installs nothing');
@@ -192,20 +192,16 @@ console.log('\n=== C. the question, and what a yes sends ===');
   await w.ctx.installUpdate();
   const post = w.calls.find(c => c.path === '/update/install');
   ok(!!post && post.init.method === 'POST', 'a yes POSTs /update/install');
-  eq(post && post.init.body, JSON.stringify({ build: '1.8.1-go-bbbbbbb', serial: 2000 }), 'naming the build and serial that were offered, nothing else');
-  ok(/Downloading 1\.8\.1-go-bbbbbbb/.test(line(w)), 'and shows the download starting', line(w));
+  eq(post && post.init.body, JSON.stringify({ version: '1.8.1', tag: 'v1.8.1' }), 'naming the release that was offered, nothing else');
+  ok(/Downloading GobboNet 1\.8\.1/.test(line(w)), 'and shows the download starting', line(w));
   ok(!w.els['about-update-bar-wrap'].hidden, 'with the progress bar');
 
-  w = world(Object.assign(check({ status: 'available', offer: Object.assign({}, OFFER, { version: '1.8.0', build: '1.8.0-go-ccccccc', hotfix: true }) }), routes['/update/install'] ? { '/update/install': routes['/update/install'] } : {}), { confirm: false });
-  await w.ctx.checkForUpdates();
-  await w.ctx.installUpdate();
-  ok(/^Install the fix for GobboNet 1\.8\.0\?/.test(w.asked[0] || ''), 'a hotfix is asked about as a fix', w.asked[0]);
   ok(/replaces the gobbonet program file/.test(q), 'the ZIP or the Windows install: the program file is what is replaced', q);
 
   w = world(check({ status: 'available', offer: OFFER, install: { kind: 'appimage', target: 'appimage-amd64', can_install: true } }), { confirm: false });
   await w.ctx.checkForUpdates();
   await w.ctx.installUpdate();
-  ok(/replaces the GobboNet AppImage \(1\.8\.0-go-aaaaaaa → 1\.8\.1-go-bbbbbbb\)/.test(w.asked[0] || ''),
+  ok(/replaces the GobboNet AppImage\./.test(w.asked[0] || ''),
      'an AppImage: the AppImage is what is replaced (1.8.0)', w.asked[0]);
 
   w = world(Object.assign(check({ status: 'available', offer: OFFER }), { '/update/install': { status: 409, body: { error: 'That update is no longer the one on offer.' } } }));
@@ -229,7 +225,7 @@ console.log('\n=== D. progress, restart, and the wait for the new program ===');
   w.ctx._renderUpdateProgress({ state: 'installed', build: '1.8.1-go-bbbbbbb', can_restart: false });
   eq(buttons(w).length, 0, 'no RESTART NOW when this server cannot restart itself');
   ok(/start it again/.test(w.els['about-update-notes'].textContent), 'it says to restart GobboNet by hand');
-  w.ctx._renderUpdateProgress({ state: 'failed', error: 'the download does not match the signed update file' });
+  w.ctx._renderUpdateProgress({ state: 'failed', error: 'the download does not match the SHA-256 GitHub lists for it' });
   ok(/not installed, and nothing was changed: the download does not match/.test(line(w)), 'a failure says nothing changed, and why', line(w));
   w.ctx._renderUpdateProgress({ state: 'failed', error: 'it was thrown away.' });
   ok(/thrown away\.$/.test(line(w)) && !/\.\.$/.test(line(w)), 'a message that ends in a full stop does not get a second one', line(w));
@@ -259,13 +255,13 @@ console.log('\n=== D. progress, restart, and the wait for the new program ===');
 /* ================================================================ E */
 console.log('\n=== E. nothing from a release is markup, and only https opens ===');
 {
-  const evil = Object.assign({}, OFFER, { notes: '<img src=x onerror=alert(1)>', notes_url: 'javascript:alert(1)', page_url: 'http://example.com' });
+  const evil = Object.assign({}, OFFER, { title: '<img src=x onerror=alert(1)>', page_url: 'javascript:alert(1)' });
   const w = world(check({ status: 'available', offer: evil }));
   await w.ctx.checkForUpdates();
-  eq(w.els['about-update-notes'].textContent, '<img src=x onerror=alert(1)>', 'notes are text');
+  eq(w.els['about-update-notes'].textContent, '<img src=x onerror=alert(1)>', 'a release title is text');
   ok(!/innerHTML/.test(SRC), 'the module never writes innerHTML');
   ok(!buttons(w).includes('WHAT’S NEW'), 'a javascript: or http: link is not offered at all');
-  const long = Object.assign({}, OFFER, { notes: 'x'.repeat(5000) });
+  const long = Object.assign({}, OFFER, { title: 'x'.repeat(5000) });
   const w2 = world(check({ status: 'available', offer: long }));
   await w2.ctx.checkForUpdates();
   ok(w2.els['about-update-notes'].textContent.length <= 601, 'long notes are clipped; the release page has the rest');

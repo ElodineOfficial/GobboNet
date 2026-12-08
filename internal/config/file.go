@@ -13,6 +13,7 @@ import (
 	"sync"
 
 	"github.com/ElodineOfficial/GobboNet/internal/atomicfile"
+	"github.com/ElodineOfficial/GobboNet/internal/search"
 )
 
 // DefaultTOML is written verbatim when no config file exists. The comments are
@@ -53,17 +54,39 @@ const DefaultTOML = `# =========================================================
 llm_url = "http://127.0.0.1:11437"
 
 # --- Optional upstream services -----------------------------------------
-# If nothing answers, features degrade gracefully: web search turns off
-# and RAG falls back to tag-only retrieval. Leave empty to disable.
-#
-# search_url is the web-search API this server forwards /search to. It is
-# the ONLY upstream that is not on your machine, and it is reached only
-# when you turn search on and supply your own key -- which the browser
-# sends and this server passes through without storing. Point it at your
-# own relay if you would rather it not talk to ollama.com directly, or
-# empty it to switch the feature off.
-search_url = "https://ollama.com/api"
+# If nothing answers, RAG falls back to tag-only retrieval. Leave empty to
+# disable.
 embed_url = "http://127.0.0.1:11436"
+
+# --- Web search ----------------------------------------------------------
+# Where the chat page's web search (the magnifier button) looks things up.
+# This server does the searching, so a phone searches the same way the PC
+# does. Nothing is searched until the button is switched on, on the device
+# you are typing on, and then only what you send while it is on.
+#
+#   "wikipedia"  Wikipedia, run by the Wikimedia Foundation, a non-profit.
+#                Free, no account, no key. The key words of each message
+#                go from this PC to <language>.wikipedia.org and nowhere
+#                else. Good for people, places, history and science; it
+#                has no news and no rest-of-the-web.
+#   "searxng"    your own SearXNG (search_searxng_url below): the whole
+#                web, through a search engine you run. docs/SEARXNG.md
+#                sets one up.
+#   "off"        nothing is ever searched.
+#
+# Up to 1.8.1, search went to ollama.com with a key from each device.
+# Ollama's search is no longer free, so that is gone, and so is
+# search_url: a config that still has it is carried over by itself.
+search_provider = "wikipedia"
+
+# Which Wikipedia, by the language code at the start of its address:
+# en, de, fr, es, ja, simple (Simple English), and so on.
+search_wikipedia_lang = "en"
+
+# Your SearXNG's address, the one you open it at in a browser, such as
+# "http://127.0.0.1:8888". Its settings.yml has to allow JSON answers:
+# docs/SEARXNG.md shows how. Empty until you set one up.
+search_searxng_url = ""
 
 # --- Embedding server (semantic search) ----------------------------------
 # The small model that lets RAG match notes by meaning. embed_mode says who
@@ -142,11 +165,11 @@ mod_list_url = "https://goblincorps.com/gobbonet_mod_list.json"
 
 # --- Updates --------------------------------------------------------------
 # The release list ABOUT > CHECK FOR UPDATES asks: GobboNet's releases on
-# GitHub. Asked only when you press the button, as a plain GET with nothing
-# about you or this install; the version comparison happens here. UPDATE NOW
-# installs only a release signed with a key built into this program, and
-# never an older release than the one running -- the same release only when
-# it is a later build of it (a fix). Empty switches the button off.
+# GitHub, and nothing else is accepted. Asked only when you press the button,
+# as a plain GET with nothing about you or this install; the version
+# comparison happens here. UPDATE NOW installs only a file from those
+# releases that matches the SHA-256 GitHub lists for it, and only a higher
+# version than the one running. Empty switches the button off.
 update_releases_url = "https://api.github.com/repos/ElodineOfficial/gobbonet/releases?per_page=20"
 
 # API key sent to the upstream llama.cpp server (never exposed to the
@@ -202,7 +225,7 @@ server_exe = ""
 # GPU placement: -1 = automatic fitting with headroom, 0 = CPU only.
 # A positive number is an explicit layer count (99 requests up to 99).
 # Auto preserves your model, context and KV precision; CPU work may be slower.
-# Requires an engine supporting --fit and --fit-target (pinned b10456 does).
+# Requires an engine supporting --fit and --fit-target (pinned b12774 does).
 gpu_layers = -1
 
 # Free GPU memory targeted by automatic fitting, per device, in MiB.
@@ -436,12 +459,19 @@ func fieldByTOMLKey(c *Config, key string) (reflect.Value, bool) {
 	for i := 0; i < t.NumField(); i++ {
 		tag := t.Field(i).Tag.Get("toml")
 		// A table has no one-line value, so it is not a key here; see Keys.
-		if tag == key && !isTableField(t.Field(i).Type) {
+		// Nor is a retired key: it is read to carry an old setting over, and
+		// setting it would do nothing.
+		if tag == key && !isTableField(t.Field(i).Type) && !isRetired(t.Field(i)) {
 			return v.Field(i), true
 		}
 	}
 	return reflect.Value{}, false
 }
+
+// isRetired reports a field kept only so that an older config still loads
+// and carries its setting over, such as search_url (1.8.2). Its tag says in
+// which release it was retired.
+func isRetired(f reflect.StructField) bool { return f.Tag.Get("retired") != "" }
 
 // Keys lists every settable config key, in declaration order.
 //
@@ -454,7 +484,7 @@ func Keys() []string {
 	var out []string
 	t := reflect.TypeOf(Config{})
 	for i := 0; i < t.NumField(); i++ {
-		if isTableField(t.Field(i).Type) {
+		if isTableField(t.Field(i).Type) || isRetired(t.Field(i)) {
 			continue
 		}
 		if tag := t.Field(i).Tag.Get("toml"); tag != "" && tag != "-" {
@@ -514,22 +544,46 @@ var setMu sync.Mutex
 // re-serialising would discard every comment in the file — and the comments are
 // the documentation. If the key is absent it is appended.
 func Set(path, key, value string) error {
+	return SetAll(path, [][2]string{{key, value}})
+}
+
+// SetAll is Set for several keys at once, each pair a key and its value.
+// Every one is checked before the file is touched, and the file is written
+// once, so a save that changes three settings (CONFIG's web search, 1.8.2)
+// cannot leave one of them changed and the others not.
+func SetAll(path string, pairs [][2]string) error {
 	setMu.Lock()
 	defer setMu.Unlock()
-	if _, ok := fieldByTOMLKey(&Config{}, key); !ok {
-		return fmt.Errorf("unknown config key %q", key)
-	}
-	// Validate the value against the field's type before touching the file, so
-	// a bad `config set` can't leave an unparseable config behind.
-	if err := validateValue(key, value); err != nil {
-		return err
+	for _, kv := range pairs {
+		if _, ok := fieldByTOMLKey(&Config{}, kv[0]); !ok {
+			return fmt.Errorf("unknown config key %q", kv[0])
+		}
+		// Validate the value against the field's type before touching the
+		// file, so a bad `config set` can't leave an unparseable config behind.
+		if err := validateValue(kv[0], kv[1]); err != nil {
+			return err
+		}
 	}
 
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		return err
 	}
+	for _, kv := range pairs {
+		if raw, err = setLine(raw, kv[0], kv[1]); err != nil {
+			return err
+		}
+	}
+	// Write-then-rename so an interrupted write can't truncate the config, via
+	// atomicfile so two concurrent Set calls get their own temp files. They used
+	// to share path+".tmp": the first rename moved it away and the second failed
+	// with ENOENT, which is how a double-click on the setup wizard's last button
+	// produced a 500 on a write that had nothing wrong with it.
+	return atomicfile.Write(path, raw, 0o600)
+}
 
+// setLine is one key's edit of the file's text, for SetAll.
+func setLine(raw []byte, key, value string) ([]byte, error) {
 	line := key + " = " + formatValue(key, value)
 	// Matches an active assignment, or a commented-out default written in the
 	// canonical form this file uses: comment marker at column 0, one optional
@@ -575,7 +629,7 @@ func Set(path, key, value string) error {
 		out = append(out, text)
 	}
 	if err := scanner.Err(); err != nil {
-		return err
+		return nil, err
 	}
 	if !replaced {
 		if firstTableAt < 0 {
@@ -603,15 +657,24 @@ func Set(path, key, value string) error {
 	if !strings.HasSuffix(body, "\n") {
 		body += "\n"
 	}
-	// Write-then-rename so an interrupted write can't truncate the config, via
-	// atomicfile so two concurrent Set calls get their own temp files. They used
-	// to share path+".tmp": the first rename moved it away and the second failed
-	// with ENOENT, which is how a double-click on the setup wizard's last button
-	// produced a 500 on a write that had nothing wrong with it.
-	return atomicfile.Write(path, []byte(body), 0o600)
+	return []byte(body), nil
 }
 
 func validateValue(key, value string) error {
+	// The web search keys have a fixed set of values; a wrong one would be
+	// read as "off" on the next start, so it is refused here instead.
+	var err error
+	switch key {
+	case "search_provider":
+		_, err = search.NormalizeProvider(value)
+	case "search_wikipedia_lang":
+		_, err = search.NormalizeLang(value)
+	case "search_searxng_url":
+		_, err = search.NormalizeSearXNGURL(value)
+	}
+	if err != nil {
+		return err
+	}
 	field, _ := fieldByTOMLKey(&Config{}, key)
 	switch field.Kind() {
 	case reflect.Int:

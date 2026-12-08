@@ -165,7 +165,12 @@ fi
 # The .deb's /usr/bin/gobbonet is an absolute link to /usr/lib/gobbonet. Inside
 # an image that names the host's copy -- an installed .deb, if there is one, or
 # nothing -- so it is made relative, to the launcher beside it in the image.
-[ -L "$APPDIR/usr/bin/gobbonet" ] || fail "the .deb has no usr/bin/gobbonet link"
+# The .deb's own listing says the link is there: a tar that will not write a
+# link pointing outside the folder it unpacks into (some hardened systems'
+# does not) leaves a plain file holding the target instead, replaced the same.
+if command -v dpkg-deb >/dev/null 2>&1; then dpkg-deb -c "$DEB"; else tar -tvf "$STAGE/deb"/data.tar.*; fi \
+    | grep -q ' \./usr/bin/gobbonet -> /usr/lib/gobbonet/' \
+    || fail "the .deb has no usr/bin/gobbonet link"
 ln -sfn ../lib/gobbonet/gobbonet-launch "$APPDIR/usr/bin/gobbonet"
 [ -f "$APPDIR/usr/bin/gobbonet" ] || fail "usr/bin/gobbonet does not resolve inside the AppDir"
 if find "$APPDIR" -type l -lname '/*' | grep -q .; then
@@ -218,10 +223,10 @@ say "runtime $RUNTIME_TAG: SHA-256 matches the pin -- ok"
 mkdir -p "$OUT"
 # Named for the package it was made from, without the "+" (1.8.0). GitHub
 # drops a "+" from the name of a file attached to a release -- 1.7.9's went up
-# as GobboNet-1.7.9go.nogit.20261102-1-x86_64.AppImage -- and the update file
-# (scripts/make-update-manifest.sh) names the AppImage as the release lists
-# it, so it is built under that name: the one users download, and the one the
-# update button looks for.
+# as GobboNet-1.7.9go.nogit.20261102-1-x86_64.AppImage -- so it is built under
+# the name the release will list: the one users download. The update button
+# finds it on the release by its name: GobboNet...x86_64.AppImage (1.8.2,
+# internal/update).
 NAME_VERSION="$(printf '%s' "$VERSION" | tr -d '+')"
 APPIMAGE="$OUT/GobboNet-${NAME_VERSION}-x86_64.AppImage"
 SQFS="$STAGE/image.sqfs"

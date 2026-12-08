@@ -516,8 +516,8 @@ if exist "%~dp0engine.sha256" (
     rem An install from before engine.sha256 shipped beside this script.
     rem The same pin as engine.sha256 -- tests/test-engine-pin.py fails the
     rem build if these two lines and that file ever disagree.
-    set "LLAMA_PIN_TAG=b10456"
-    set "LLAMA_PIN_SHA256=60f3d31cc7c2fe62de8f34f8d75ffd06655b4de83bcc5aa6f08df56be42ebb91"
+    set "LLAMA_PIN_TAG=b12774"
+    set "LLAMA_PIN_SHA256=d29a16265d26ef7598209caaf1a544cbfa6abe2858c24b0ce4ae6bff87a76f22"
 )
 
 :: Model GGUF - set this to use a specific file.
@@ -1098,12 +1098,14 @@ goto :write_model_json
 ::
 :: Run hardware-probe.ps1 (visible, so the user sees their GPU/RAM
 :: detected), then parse hardware.json into HW_* vars plus per-model
-:: markers (MK_1..MK_17) and a recommended option number (REC).
+:: markers (MK_1..MK_25) and a recommended option number (REC).
 ::
-:: REC = best model that fits detected VRAM (flagship-first):
-::   >=16 GB -> 5 (Gemma 4 26B)   >=12 -> 8 (gpt-oss 20B)
-::   >=8  GB -> 4 (Qwen3.5 9B)    >=6  -> 1 (Gemma 4 E4B)
-::   cpu_only / tiny -> 2 (Llama 3.2 3B)
+:: REC = best model that fits detected VRAM (flagship-first; the ladder
+:: itself lives in hw-recommend.ps1):
+::   >=20 GB -> 5 (Gemma 4 26B)   >=16 -> 8 (gpt-oss 20B)
+::   >=12 GB -> 19 (Gemma 4 12B)  >=8  -> 1 (Gemma 4 E4B)
+::   no GPU  -> 18 (Gemma 4 E2B)  smaller cards -> 2 (Llama 3.2 3B)
+:: No rung points at a model in the OLDER MODELS section.
 :: MK_n is one of:
 ::   "[ RECOMMENDED FOR YOUR PC ]"      (the REC option)
 ::   "[ needs ~N GB VRAM - will be slow ]"  (model bigger than VRAM)
@@ -1168,20 +1170,83 @@ echo   this script to trade context length vs VRAM usage.
 echo.
 echo   -- SMALL (fits ~6 GB VRAM) ----------------------
 echo.
+echo    [12] Llama 3.2 1B Instruct  Q8_0    ~1.3 GB  !MK_12!
+echo         Meta - tiny; runs on almost anything, even without a GPU
+echo.
 echo     [2] Llama 3.2 3B Instruct  Q8_0    ~3.4 GB  !MK_2!
 echo         Meta - ultra-light, surprisingly good chat
 echo.
+echo    [18] Gemma 4 E2B IT         Q4_K_M  ~3.5 GB  !MK_18!
+echo         Google - the smallest Gemma 4; quick even without a GPU
+echo.
 echo     [1] Gemma 4 E4B IT         Q4_K_M  ~5.4 GB  !MK_1!
 echo         Google - fast and sharp for its size
-echo.
-echo    [12] Llama 3.2 1B Instruct  Q8_0    ~1.3 GB  !MK_12!
-echo         Meta - tiny; runs on almost anything, even without a GPU
 echo.
 echo   -- MEDIUM (fits ~8-12 GB VRAM) ------------------
 echo.
 echo     [4] Qwen3.5 9B             Q4_K_M  ~6.2 GB  !MK_4!
 echo         Alibaba - strong all-rounder, 128K context
 echo         Emits chain-of-thought between ^<think^> tags
+echo.
+echo    [13] Mistral Nemo 12B       Q4_K_M  ~7.5 GB  !MK_13!
+echo         Mistral AI - a roleplay favourite, 128K context
+echo.
+echo    [24] Rocinante-X 12B v1     Q4_K_M  ~7.5 GB  !MK_24!
+echo         TheDrummer - roleplay finetune of Mistral Nemo
+echo.
+echo    [19] Gemma 4 12B IT         Q4_K_M  ~7.7 GB  !MK_19!
+echo         Google - the best all-rounder for a 12 GB card
+echo.
+echo    [20] Ministral 3 14B        Q4_K_M  ~8.2 GB  !MK_20!
+echo         Mistral AI - follows instructions closely; 256K context
+echo.
+echo     [8] gpt-oss 20B            MXFP4   ~12 GB   !MK_8!
+echo         OpenAI - open-weights reasoning model
+echo         Uses Harmony channel format for CoT
+echo.
+echo   -- LARGE (16 GB VRAM and up) --------------------
+echo.
+echo    [15] Mistral Small 3.2 24B  Q4_K_M  ~14.3 GB !MK_15!
+echo         Mistral AI - strong dense all-rounder, needs ~18 GB
+echo.
+echo    [25] Cydonia 24B v4.3       Q4_K_M  ~14.3 GB !MK_25!
+echo         TheDrummer - roleplay finetune of Mistral Small 3.2
+echo.
+echo     [5] Gemma 4 26B-A4B MoE    Q4_K_S  ~16 GB   !MK_5!
+echo         Google - MoE runs FAST despite large size
+echo         Great default for 16 GB GPUs
+echo.
+echo    [22] Muse Glimmer 30B       Q4_K_M  ~16.8 GB !MK_22!
+echo         Meta - a strong writer; thinks briefly before answering
+echo.
+echo    [21] Qwen3.8 27B            Q4_K_M  ~17.4 GB !MK_21!
+echo         Alibaba - the strongest dense model for a 24 GB card
+echo         Emits chain-of-thought between ^<think^> tags
+echo.
+echo    [23] GLM-4.7-Flash 30B-A3B MoE Q4_K_M ~18.5 GB !MK_23!
+echo         Z.ai - fast MoE for chat and code; ^<think^> tags
+echo.
+echo    [16] Gemma 4 31B IT         Q4_K_M  ~19.6 GB !MK_16!
+echo         Google - the largest dense Gemma 4, needs ~24 GB
+echo.
+echo     [6] Qwen3.6 35B-A3B MoE    Q4_K_M  ~22 GB   !MK_6!
+echo         Alibaba - largest in this list, needs ~24 GB
+echo         Strong reasoning; ^<think^> tags; 128K context
+echo.
+:: OLDER MODELS (1.8.2): still downloadable, kept for setups that use them,
+:: but no longer offered first. The section prints only after O is typed at
+:: the prompt below; typing one of their numbers works either way. Each of
+:: these slots sets MODEL_LEGACY=1 in its download block, and
+:: catalog/gen-catalog.py checks the two lists match. Plain goto rather than
+:: an if ( ) block: two of these lines carry parentheses, which would end a
+:: block early.
+if "!SHOW_OLDER!"=="1" goto :menu_older
+echo   -- OLDER MODELS ---------------------------------
+echo         6 more, kept for existing setups. Type O to list them.
+echo.
+goto :menu_older_done
+:menu_older
+echo   -- OLDER MODELS (kept for existing setups) -------
 echo.
 echo     [9] Command R 7B (12-2024) Q6_K    ~6.6 GB  !MK_9!
 echo         Cohere - strong instruction following, 128K
@@ -1190,9 +1255,6 @@ echo.
 echo     [3] Mistral 7B v0.3        Q6_K    ~7.5 GB  !MK_3!
 echo         Mistral AI - tight instruction following
 echo.
-echo    [13] Mistral Nemo 12B       Q4_K_M  ~7.5 GB  !MK_13!
-echo         Mistral AI - a roleplay favourite, 128K context
-echo.
 echo     [7] DeepSeek-R1 8B         Q8_0    ~8.5 GB  !MK_7!
 echo         Reasoning-focused model (Qwen3 distill)
 echo         Shows chain-of-thought by default
@@ -1200,33 +1262,14 @@ echo.
 echo    [14] Phi-4 14B              Q4_K_M  ~9.1 GB  !MK_14!
 echo         Microsoft - careful reasoning and code
 echo.
-echo     [8] gpt-oss 20B            MXFP4   ~12 GB   !MK_8!
-echo         OpenAI - open-weights reasoning model
-echo         Uses Harmony channel format for CoT
-echo.
-echo   -- LARGE (16 GB VRAM and up) --------------------
-echo.
-echo     [5] Gemma 4 26B-A4B MoE    Q4_K_S  ~16 GB   !MK_5!
-echo         Google - MoE runs FAST despite large size
-echo         Great default for 16 GB GPUs
-echo.
-echo    [15] Mistral Small 3.2 24B  Q4_K_M  ~14.3 GB !MK_15!
-echo         Mistral AI - strong dense all-rounder, needs ~18 GB
+echo    [17] Qwen3-Coder 30B-A3B MoE Q4_K_M ~18.6 GB !MK_17!
+echo         Alibaba - coding specialist; MoE runs fast
 echo.
 echo    [10] Command R 35B (08-2024) Q4_K_S ~19 GB   !MK_10!
 echo         Cohere - heavy chat model, needs ~24 GB VRAM
 echo         Multilingual strength, 128K context
 echo.
-echo    [16] Gemma 4 31B IT         Q4_K_M  ~19.6 GB !MK_16!
-echo         Google - the largest dense Gemma 4, needs ~24 GB
-echo.
-echo    [17] Qwen3-Coder 30B-A3B MoE Q4_K_M ~18.6 GB !MK_17!
-echo         Alibaba - coding specialist; MoE runs fast
-echo.
-echo     [6] Qwen3.6 35B-A3B MoE    Q4_K_M  ~22 GB   !MK_6!
-echo         Alibaba - largest in this list, needs ~24 GB
-echo         Strong reasoning; ^<think^> tags; 128K context
-echo.
+:menu_older_done
 echo   -- MANUAL ---------------------------------------
 echo.
 echo    [11] Skip - I'll add my own .gguf
@@ -1241,7 +1284,8 @@ if not "!REC!"=="0" (
     echo   or type a number to choose a different model.
     echo.
 )
-:: Only 1-17 is an answer (issue #63). Anything else used to fall through
+:: Only 1-25 is an answer (issue #63), and O, which reprints the menu with
+:: the OLDER MODELS section in it (1.8.2). Anything else used to fall through
 :: every branch below into the [11] "add my own .gguf" path, which ends at
 :: :fatal. The prompt just above this menu is a Y/N question, so "y" was
 :: the natural thing to type, and it closed the window with [FATAL]. Ask
@@ -1253,10 +1297,17 @@ if not "!REC!"=="0" (
 set "_MC_TRIES=0"
 :ask_model_choice
 set "MODEL_CHOICE="
-set /p "MODEL_CHOICE=  Your choice [1-17]: "
+if "!SHOW_OLDER!"=="1" set /p "MODEL_CHOICE=  Your choice [1-25]: "
+if not "!SHOW_OLDER!"=="1" set /p "MODEL_CHOICE=  Your choice [1-25, or O for older models]: "
 if not defined MODEL_CHOICE if not "!REC!"=="0" set "MODEL_CHOICE=!REC!"
+:: == is case-sensitive without /i, so o is folded to O first.
+if "!MODEL_CHOICE!"=="o" set "MODEL_CHOICE=O"
+if "!MODEL_CHOICE!"=="O" (
+    set "SHOW_OLDER=1"
+    goto :show_catalog
+)
 set "_MC_OK="
-for %%N in (1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17) do if "!MODEL_CHOICE!"=="%%N" set "_MC_OK=1"
+for %%N in (1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25) do if "!MODEL_CHOICE!"=="%%N" set "_MC_OK=1"
 if not defined _MC_OK (
     set /a _MC_TRIES+=1
     echo.
@@ -1265,9 +1316,9 @@ if not defined _MC_OK (
         set "MODEL_CHOICE=11"
     ) else (
         if "!REC!"=="0" (
-            echo  [*] That is not one of the choices. Type a number from 1 to 17.
+            echo  [*] That is not one of the choices. Type a number from 1 to 25.
         ) else (
-            echo  [*] That is not one of the choices. Type a number from 1 to 17,
+            echo  [*] That is not one of the choices. Type a number from 1 to 25,
             echo      or press ENTER for the recommended pick [!REC!].
         )
         echo.
@@ -1299,6 +1350,14 @@ if "!MODEL_CHOICE!"=="14" set "PICK_MIN=12"
 if "!MODEL_CHOICE!"=="15" set "PICK_MIN=18"
 if "!MODEL_CHOICE!"=="16" set "PICK_MIN=24"
 if "!MODEL_CHOICE!"=="17" set "PICK_MIN=22"
+if "!MODEL_CHOICE!"=="18" set "PICK_MIN=6"
+if "!MODEL_CHOICE!"=="19" set "PICK_MIN=12"
+if "!MODEL_CHOICE!"=="20" set "PICK_MIN=12"
+if "!MODEL_CHOICE!"=="21" set "PICK_MIN=22"
+if "!MODEL_CHOICE!"=="22" set "PICK_MIN=20"
+if "!MODEL_CHOICE!"=="23" set "PICK_MIN=22"
+if "!MODEL_CHOICE!"=="24" set "PICK_MIN=10"
+if "!MODEL_CHOICE!"=="25" set "PICK_MIN=18"
 if not defined HW_VRAM set "HW_VRAM=0"
 :: Mixture-of-Experts models also fit a smaller card, when system RAM can hold
 :: the experts that do not fit on it (issue #65): MOE_MIN_VRAM of VRAM and the
@@ -1310,6 +1369,7 @@ if "!MODEL_CHOICE!"=="5" set "PICK_MOE_RAM=24"
 if "!MODEL_CHOICE!"=="6" set "PICK_MOE_RAM=32"
 if "!MODEL_CHOICE!"=="8" set "PICK_MOE_RAM=16"
 if "!MODEL_CHOICE!"=="17" set "PICK_MOE_RAM=24"
+if "!MODEL_CHOICE!"=="23" set "PICK_MOE_RAM=24"
 if not defined HW_RAM set "HW_RAM=0"
 if !PICK_MOE_RAM! gtr 0 if !HW_VRAM! geq !MOE_MIN_VRAM! if !HW_RAM! geq !PICK_MOE_RAM! set "PICK_MIN=0"
 if !HW_VRAM! gtr 0 if !PICK_MIN! gtr 0 if !HW_VRAM! lss !PICK_MIN! (
@@ -1341,7 +1401,13 @@ if !HW_VRAM! gtr 0 if !PICK_MIN! gtr 0 if !HW_VRAM! lss !PICK_MIN! (
 :: DL_SHA256, where set, is the checksum pinned in the catalogue (1.7.9):
 :: the download is checked against it instead of HuggingFace's own record.
 :: catalog/pin-hashes.py fills it in. Cleared first so nothing stale leaks in.
+::
+:: MODEL_LEGACY=1 marks a model that has moved to OLDER MODELS (1.8.2): it
+:: still downloads, but CONFIG > Add a Model and the Linux setup wizard keep
+:: it out of the main list, the way the menu above does. launch.bat never
+:: reads it; gen-catalog.py carries it into models.ini as legacy=1.
 set "DL_SHA256="
+set "MODEL_LEGACY="
 if "!MODEL_CHOICE!"=="1" (
     set "DL_REPO=bartowski/google_gemma-4-E4B-it-GGUF"
     set "DL_FILE=google_gemma-4-E4B-it-Q4_K_M.gguf"
@@ -1351,7 +1417,7 @@ if "!MODEL_CHOICE!"=="1" (
     set "MODEL_TAGS=jack-of-all-trades"
     set "MODEL_FAMILY=gemma"
     set "MODEL_MAX_CTX=131072"
-    set "MODEL_THINK_FMT=none"
+    set "MODEL_THINK_FMT=gemma"
     set "CTX_SIZE=32768"
     set "KV_CACHE_TYPE=f16"
     goto :download_model
@@ -1371,6 +1437,7 @@ if "!MODEL_CHOICE!"=="2" (
     goto :download_model
 )
 if "!MODEL_CHOICE!"=="3" (
+    set "MODEL_LEGACY=1"
     set "DL_REPO=bartowski/Mistral-7B-Instruct-v0.3-GGUF"
     set "DL_FILE=Mistral-7B-Instruct-v0.3-Q6_K.gguf"
     set "DL_SHA256=757d75df89821a94841f341f3270b0709d36891dd8fbc41dfd059d213b54c3f5"
@@ -1436,6 +1503,7 @@ if "!MODEL_CHOICE!"=="6" (
     goto :download_model
 )
 if "!MODEL_CHOICE!"=="7" (
+    set "MODEL_LEGACY=1"
     rem The repo and the filename both carry a deepseek-ai_ prefix. Without
     rem it the URL 404s, which is what made this slot uninstallable.
     set "DL_REPO=bartowski/deepseek-ai_DeepSeek-R1-0528-Qwen3-8B-GGUF"
@@ -1468,6 +1536,7 @@ if "!MODEL_CHOICE!"=="8" (
     goto :download_model
 )
 if "!MODEL_CHOICE!"=="9" (
+    set "MODEL_LEGACY=1"
     set "DL_REPO=bartowski/c4ai-command-r7b-12-2024-GGUF"
     set "DL_FILE=c4ai-command-r7b-12-2024-Q6_K.gguf"
     set "DL_SHA256=a19c0e9ceb5b29da7059acd4db343d445980e267caa34b3b37864b4f965b7126"
@@ -1482,6 +1551,7 @@ if "!MODEL_CHOICE!"=="9" (
     goto :download_model
 )
 if "!MODEL_CHOICE!"=="10" (
+    set "MODEL_LEGACY=1"
     set "DL_REPO=bartowski/c4ai-command-r-08-2024-GGUF"
     set "DL_FILE=c4ai-command-r-08-2024-Q4_K_S.gguf"
     set "DL_SHA256=036ef6a9fd808b2fb09a3b1bca79da5ebc16e20ae5c27a714a2319b43ef89a17"
@@ -1526,6 +1596,7 @@ if "!MODEL_CHOICE!"=="13" (
     goto :download_model
 )
 if "!MODEL_CHOICE!"=="14" (
+    set "MODEL_LEGACY=1"
     set "DL_REPO=bartowski/phi-4-GGUF"
     set "DL_FILE=phi-4-Q4_K_M.gguf"
     set "DL_SHA256=009aba717c09d4a35890c7d35eb59d54e1dba884c7c526e7197d9c13ab5911d9"
@@ -1571,6 +1642,7 @@ if "!MODEL_CHOICE!"=="16" (
     goto :download_model
 )
 if "!MODEL_CHOICE!"=="17" (
+    set "MODEL_LEGACY=1"
     set "DL_REPO=unsloth/Qwen3-Coder-30B-A3B-Instruct-GGUF"
     set "DL_FILE=Qwen3-Coder-30B-A3B-Instruct-Q4_K_M.gguf"
     set "DL_SHA256=fadc3e5f8d42bf7e894a785b05082e47daee4df26680389817e2093056f088ad"
@@ -1581,6 +1653,137 @@ if "!MODEL_CHOICE!"=="17" (
     set "MODEL_MAX_CTX=262144"
     set "MODEL_THINK_FMT=none"
     rem Qwen3-Coder answers directly; it has no thinking mode.
+    set "CTX_SIZE=16384"
+    set "KV_CACHE_TYPE=q8_0"
+    goto :download_model
+)
+if "!MODEL_CHOICE!"=="18" (
+    set "DL_REPO=bartowski/google_gemma-4-E2B-it-GGUF"
+    set "DL_FILE=google_gemma-4-E2B-it-Q4_K_M.gguf"
+    set "DL_SHA256=923c4c86177d2ee173a7f5b4fa3d0ac65f5962ab15e6d6a5bc250aec4fd7bf7e"
+    set "MODEL_ID=gemma4-e2b"
+    set "MODEL_DISPLAY=Gemma 4 E2B IT"
+    set "MODEL_TAGS=jack-of-all-trades"
+    set "MODEL_FAMILY=gemma"
+    set "MODEL_MAX_CTX=131072"
+    set "MODEL_THINK_FMT=gemma"
+    rem The no-GPU pick (1.8.2). Sliding-window attention keeps its KV cache
+    rem small, so 32K at f16 costs well under a gigabyte.
+    set "CTX_SIZE=32768"
+    set "KV_CACHE_TYPE=f16"
+    goto :download_model
+)
+if "!MODEL_CHOICE!"=="19" (
+    set "DL_REPO=bartowski/gemma-4-12B-it-GGUF"
+    set "DL_FILE=gemma-4-12B-it-Q4_K_M.gguf"
+    set "DL_SHA256=3962624dcd25b947d889dc9ae1bf275b61db6cd4dbe694057f34fffef1671509"
+    set "MODEL_ID=gemma4-12b"
+    set "MODEL_DISPLAY=Gemma 4 12B IT"
+    set "MODEL_TAGS=roleplay,jack-of-all-trades"
+    set "MODEL_FAMILY=gemma"
+    set "MODEL_MAX_CTX=131072"
+    set "MODEL_THINK_FMT=gemma"
+    rem 40 of its 48 layers use a 1024-token window and the other 8 keep one
+    rem KV head, so 32K at f16 is under 1 GB beside 7.7 GB of weights.
+    set "CTX_SIZE=32768"
+    set "KV_CACHE_TYPE=f16"
+    goto :download_model
+)
+if "!MODEL_CHOICE!"=="20" (
+    set "DL_REPO=mistralai/Ministral-3-14B-Instruct-2512-GGUF"
+    set "DL_FILE=Ministral-3-14B-Instruct-2512-Q4_K_M.gguf"
+    set "DL_SHA256=824e0f3373e69b84f2cae46fdcb9bd1ebc6ab3bfc7acc125d818b7b8178cc613"
+    set "MODEL_ID=ministral3-14b"
+    set "MODEL_DISPLAY=Ministral 3 14B (2512)"
+    set "MODEL_TAGS=jack-of-all-trades"
+    set "MODEL_FAMILY=mistral"
+    set "MODEL_MAX_CTX=262144"
+    set "MODEL_THINK_FMT=none"
+    rem Quantised by Mistral itself. A Tekken model: the classifier keeps its
+    rem own [SYSTEM_PROMPT] template (internal/models, the Tekken branch).
+    set "CTX_SIZE=16384"
+    set "KV_CACHE_TYPE=q8_0"
+    goto :download_model
+)
+if "!MODEL_CHOICE!"=="21" (
+    set "DL_REPO=bartowski/Qwen3.8-27B-GGUF"
+    set "DL_FILE=Qwen3.8-27B-Q4_K_M.gguf"
+    set "DL_SHA256=880a52af8317974f7b4b064a6bc29ff49e188b91aa218e08eea3078b6b1cc673"
+    set "MODEL_ID=qwen38-27b"
+    set "MODEL_DISPLAY=Qwen3.8 27B"
+    set "MODEL_TAGS=coding,jack-of-all-trades"
+    set "MODEL_FAMILY=qwen"
+    set "MODEL_MAX_CTX=262144"
+    set "MODEL_THINK_FMT=deepseek"
+    rem Only a quarter of its layers keep a KV cache (the rest are linear
+    rem attention), so 32K at q8_0 is about 1 GB.
+    set "CTX_SIZE=32768"
+    set "KV_CACHE_TYPE=q8_0"
+    goto :download_model
+)
+if "!MODEL_CHOICE!"=="22" (
+    set "DL_REPO=meta-models/Muse-Glimmer-30B-GGUF"
+    set "DL_FILE=Muse-Glimmer-30B-KQuant-17GB-Q4_K_M.gguf"
+    set "DL_SHA256=4cc57c0f51040a226e5a72cc47b7613f7772950e460a665f7083de89f183f60e"
+    set "MODEL_ID=muse-glimmer-30b"
+    set "MODEL_DISPLAY=Muse Glimmer 30B"
+    set "MODEL_TAGS=roleplay,jack-of-all-trades"
+    set "MODEL_FAMILY=muse"
+    set "MODEL_MAX_CTX=131072"
+    set "MODEL_THINK_FMT=none"
+    rem Always reasons first; gobbonet.exe starts it with reasoning_strength
+    rem low so chat stays quick, and the reasoning arrives in its own field.
+    rem Two KV heads and a 2048-token window on 39 of 52 layers: 32K at f16
+    rem is about half a gigabyte.
+    set "CTX_SIZE=32768"
+    set "KV_CACHE_TYPE=f16"
+    goto :download_model
+)
+if "!MODEL_CHOICE!"=="23" (
+    set "DL_REPO=bartowski/zai-org_GLM-4.7-Flash-GGUF"
+    set "DL_FILE=zai-org_GLM-4.7-Flash-Q4_K_M.gguf"
+    set "DL_SHA256=42c0c1a30fe2f30097ffedd554a94c2d6abc5f95b8a35ce99cd523f78ef6711b"
+    set "MODEL_ID=glm-47-flash"
+    set "MODEL_DISPLAY=GLM-4.7-Flash 30B-A3B MoE"
+    set "MODEL_TAGS=coding,jack-of-all-trades"
+    set "MODEL_FAMILY=glm"
+    set "MODEL_MAX_CTX=202752"
+    set "MODEL_THINK_FMT=deepseek"
+    rem DeepSeek-style latent attention (MLA). Its cache stays f16: a quantised
+    rem V cache needs flash attention, which not every backend has for MLA.
+    set "CTX_SIZE=16384"
+    set "KV_CACHE_TYPE=f16"
+    goto :download_model
+)
+if "!MODEL_CHOICE!"=="24" (
+    set "DL_REPO=TheDrummer/Rocinante-X-12B-v1-GGUF"
+    set "DL_FILE=Rocinante-X-12B-v1b-Q4_K_M.gguf"
+    set "DL_SHA256=ab75c5bc0da7c7d447a8385af86c7499a13aac30882ec7a47e4e01d9d8730ef7"
+    set "MODEL_ID=rocinante-x-12b"
+    set "MODEL_DISPLAY=Rocinante-X 12B v1"
+    set "MODEL_TAGS=roleplay"
+    set "MODEL_FAMILY=mistral"
+    set "MODEL_MAX_CTX=131072"
+    set "MODEL_THINK_FMT=none"
+    rem A community finetune of Mistral Nemo 12B (2407), set up like slot 13.
+    rem Its card asks for Mistral v3 Tekken, which is what the classifier
+    rem gives anything named Rocinante.
+    set "CTX_SIZE=16384"
+    set "KV_CACHE_TYPE=f16"
+    goto :download_model
+)
+if "!MODEL_CHOICE!"=="25" (
+    set "DL_REPO=TheDrummer/Cydonia-24B-v4.3-GGUF"
+    set "DL_FILE=Cydonia-24B-v4zg-Q4_K_M.gguf"
+    set "DL_SHA256=1df364399168f94e32af74a5794617b922b1db7590658a6823c65286c49812d6"
+    set "MODEL_ID=cydonia-24b-v43"
+    set "MODEL_DISPLAY=Cydonia 24B v4.3"
+    set "MODEL_TAGS=roleplay"
+    set "MODEL_FAMILY=mistral"
+    set "MODEL_MAX_CTX=131072"
+    set "MODEL_THINK_FMT=none"
+    rem A community finetune of Mistral Small 3.2 24B (2506), set up like
+    rem slot 15. Its own v7-tekken template is kept (issue #20).
     set "CTX_SIZE=16384"
     set "KV_CACHE_TYPE=q8_0"
     goto :download_model

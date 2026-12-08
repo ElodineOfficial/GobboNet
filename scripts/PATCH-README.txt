@@ -1,11 +1,84 @@
-GobboNet 1.8.1
+GobboNet 1.8.2
 
-1.8.1 is 1.8.0 with the fixes below. Coming from 1.7.9 or earlier,
-everything under GOBBONET 1.8.0 further down is new to you as well.
-Details for each change are in docs/changelog/CHANGELOG-1.8.1-*.md and
-docs/changelog/CHANGELOG-1.8.0-*.md.
+1.8.2 is 1.8.1 with the changes below. Coming from 1.8.0 or earlier,
+everything under GOBBONET 1.8.1 and GOBBONET 1.8.0 further down is new to
+you as well. Details for each change are in
+docs/changelog/CHANGELOG-1.8.2-*.md.
 
-FIXED IN 1.8.1
+NEW IN 1.8.2
+- Web search without Ollama. The magnifier by the message box looks things
+  up on Wikipedia, with no key and no account, or on the whole web through
+  a SearXNG of your own (docs/SEARXNG.md sets one up in a few minutes).
+  CONFIG > Characters & Chat > Web Search chooses which, and TEST tries it.
+  What leaves the PC is the search alone: for Wikipedia, the key words of
+  the message you just sent, with nothing about you. Whole articles go to
+  the model, as much as its context holds, and the results under your
+  message show everything it was given. Ollama's search is no longer free:
+  a saved Ollama key is deleted the first time 1.8.2 opens, which it says
+  once.
+- Eight models in Add a Model and in launch.bat's menu, each pinned by
+  SHA-256: Gemma 4 E2B and 12B, Ministral 3 14B, Qwen3.8 27B, Muse Glimmer
+  30B, GLM-4.7-Flash 30B-A3B MoE, and two roleplay finetunes, Rocinante-X
+  12B and Cydonia 24B v4.3.
+- OLDER MODELS. Six models from earlier releases (Mistral 7B, DeepSeek-R1
+  8B, Command R 7B and 35B, Phi-4 and Qwen3-Coder) are listed apart: under
+  OLDER MODELS in Add a Model, after typing O in launch.bat's menu, and in
+  a closed Older models group in the Linux setup. They download and run as
+  before, and typing one's number in launch.bat works without O. Nothing
+  was removed: 24 models in all.
+- Recommendations: a 12 GB card is offered Gemma 4 12B, and a PC with no
+  GPU Gemma 4 E2B.
+- The engine is llama.cpp b12774, its stable v1.1.0, which fixes a request
+  that could hang the old one. An engine already installed is kept; see
+  the update steps below.
+- The OpenSSL 3 that the zips and the AppImage carry for a system without
+  one (Fedora 45 and later) is Ubuntu's 3.0.2-0ubuntu1.31, its security
+  update of 26 November 2026, in place of 1.8.1's .30, which Ubuntu no
+  longer serves.
+
+FIXED IN 1.8.2
+- Lore System stopped when you switched tabs or apps, locked the phone or
+  Chrome put the tab to sleep, and the messages it was summarising were
+  dropped without a summary. The summary now runs on the PC, as a reply
+  does, and carries on while you are away. Its time limit counts from when
+  the model is ready, and one that is interrupted loses nothing: the next
+  message tries again.
+- A message, or a reply as it came in, could be lost when you switched apps
+  or locked the phone: each was saved a moment later, and that moment might
+  not come. Your message is now saved the instant you send it, whatever is
+  unsaved is saved whenever the page goes out of sight, and a reply stays
+  on the PC until it is saved on your device. A reply that never got
+  started shows REPLY NOW under your message. A scheduled message whose
+  time passed while the page was asleep is sent when it wakes, once, and
+  not if another device already sent it.
+- Gemma 4 E2B, E4B and 12B were shown and run as Gemma 3, because they take
+  as much context as Gemma 3. They are named by what the file says now.
+- Long chats with Gemma 4 31B or Qwen3.6 35B failed: the page planned them
+  at 16K tokens for an engine started at 8K. It now plans for the context
+  the engine was started with, for every model.
+- gobbonet engine install failed on Linux: it asked GitHub for a .zip, and
+  llama.cpp publishes its Linux builds only as .tar.gz.
+- Add a Model showed the model list at goblincorps.com, last updated in
+  August 2026 with 10 models, instead of the newer list GobboNet ships with.
+  The online list now says which version it was made for, and when the
+  shipped list is newer, Add a Model shows that one and says so.
+- CHECK FOR UPDATES never found anything. 1.8.0 and 1.8.1 installed a
+  release only if it carried an update file signed with a key built into
+  them, and no release did, so the button always said you had the newest
+  GobboNet. From 1.8.2 it takes GobboNet's own releases on GitHub
+  (ElodineOfficial/gobbonet) as they are, with nothing signed: the download
+  must be the file GitHub lists, matching the SHA-256 GitHub works out for
+  it, and the program in it must start and be the version the release says,
+  higher than yours. Only a higher version is ever offered; a fix comes as a
+  new number. 1.8.0 and 1.8.1 still look for the signed file, so update them
+  to 1.8.2 by hand once; from then on the button works.
+- The version is 1.8.2 everywhere: the page, the program, ABOUT, the
+  installer and the packages. The Gobbonet Informant knows 1.8.2; if you
+  added it before, its tile on the home screen says UPDATE.
+
+GOBBONET 1.8.1
+
+FIXED
 - On Fedora 45 and later, the AppImage's and the ZIP's engine did not
   start: it needs OpenSSL 3, and those Fedoras ship OpenSSL 4 with 3 as a
   separate package, openssl3-libs, which an AppImage or a ZIP cannot install.
@@ -39,10 +112,6 @@ FIXED IN 1.8.1
   program files in /usr/lib/gobbonet" on its Install location step. It
   says where their program files really are now: inside the AppImage
   file, or in the folder the ZIP was unpacked into. Since 1.7.9.
-- The version is 1.8.1 everywhere: the page, the program, ABOUT, the
-  installer and the packages. The Gobbonet Informant knows 1.8.1; if you
-  added it before, its tile on the home screen says UPDATE.
-
 GOBBONET 1.8.0
 
 NEW
@@ -171,37 +240,56 @@ CHANGED
   and every documented build command works without the executable bit.
 
 WINDOWS UPDATE
-With the installer: close GobboNet and run GobboNetSetup-1_8_1.exe. It
-installs over your current copy (1.8.0 or older), keeps your models,
+With the installer: close GobboNet and run GobboNetSetup-1_8_2.exe. It
+installs over your current copy (1.8.1 or older), keeps your models,
 conversations and password, and deletes 1.7's old fileserver.ps1.
-With the zip: close GobboNet, extract this complete update over the
-GobboNet folder, and keep your configuration, engine, models and history.
+With the zip: close GobboNet first (Windows cannot replace gobbonet.exe
+while it runs), then extract this complete update over the GobboNet
+folder, replacing every file, and keep your configuration, engine, models
+and history.
 A zip cannot delete files, so fileserver.ps1 and fileserver.log stay in
 the folder; nothing runs them now, and you can delete them (gobbonet
 doctor lists them under LEFTOVERS FROM 1.7).
 If you use GobboNet from your phone, run setup-lan.bat as Administrator
-once: it removes the URL reservation older versions made. From 1.8.0 on,
-ABOUT > CHECK FOR UPDATES does the update for you.
+once: it removes the URL reservation older versions made. From 1.8.2 on,
+ABOUT > CHECK FOR UPDATES does the update for you (1.8.0 and 1.8.1 cannot:
+update those by hand, once).
+The engine you have is kept either way. To take b12774, close GobboNet,
+rename or delete the llama-cpp folder in the GobboNet folder, and start
+GobboNet: launch.bat downloads b12774 (about 300 MB) and checks it against
+engine.sha256.
 
 LINUX UPDATE
 With the .deb or the .rpm: close GobboNet and install the new package over
-the old one, sudo apt install ./gobbonet_1.8.1*_amd64.deb or
-sudo dnf install ./gobbonet-1.8.1-*.fedora.x86_64.rpm, from the folder you
+the old one, sudo apt install ./gobbonet_1.8.2*_amd64.deb or
+sudo dnf install ./gobbonet-1.8.2-*.fedora.x86_64.rpm, from the folder you
 downloaded it to. Your settings, models and conversations are not part of the
-package, and stay.
+package, and stay. The packages and the AppImage carry b12774 themselves.
 With the zip: close GobboNet, replace the linux-amd64 folder with the one
 from this zip, and keep your configuration, models and data. The full zip
-carries the llama.cpp engine (linux-amd64/llama-cpp, unchanged since
-1.7.8); the -update zip leaves it out (see NO-ENGINE-IN-THIS-ZIP.txt). Both
-carry linux-amd64/openssl3, OpenSSL 3 for a system without it. From 1.8.0
-on, ABOUT > CHECK FOR UPDATES updates the zip and the AppImage. For the zip
+carries the llama.cpp engine (linux-amd64/llama-cpp, b12774 since 1.8.2);
+the -update zip leaves it out (see NO-ENGINE-IN-THIS-ZIP.txt), so a zip
+install keeps the engine it has: to take b12774, delete
+linux-amd64/llama-cpp and run ./gobbonet engine install. Both zips
+carry linux-amd64/openssl3, OpenSSL 3 for a system without it. From 1.8.2
+on, ABOUT > CHECK FOR UPDATES updates the zip and the AppImage (1.8.0 and
+1.8.1 cannot: update those by hand, once). For the zip
 it replaces only the program, so on Fedora 45 or later extract a zip once to
 get openssl3 (the AppImage is replaced whole and has it).
 
 FOR THE GIT REPOSITORY
-Extracting a zip cannot delete files. In a 1.7.9 checkout, run
+1.8.2 deletes the five files of the update signing it drops, and extracting
+a zip cannot delete files. Left in place they stop GobboNet building, so in a
+1.8.1 or 1.8.0 checkout, or any copy you build from, run
+  git rm -q --ignore-unmatch internal/update/manifest.go
+  git rm -q --ignore-unmatch internal/update/stamp.go
+  git rm -q --ignore-unmatch internal/update/stamp_test.go
+  git rm -q --ignore-unmatch internal/update/trusted-keys.txt
+  git rm -q --ignore-unmatch scripts/make-update-manifest.sh
+first (outside git, delete the same five files), then extract this zip over
+it and git add -A. In a 1.7.9 checkout run
   git rm fileserver.ps1
-then extract this zip over it, then git add -A.
+first.
 
 CHECKING IT
 With the chat page open and signed in, paste these into the browser console
@@ -234,92 +322,98 @@ top; the ones that make throwaway chats or characters remove them.
                                       Informant, the 1.8.1 fixes a page shows,
                                       and with GN_UPDATE_CHECK the update
                                       key; asks GitHub only then)
+1.8.2's checks are separate files, not in this zip: 1.8.2-search.js,
+1.8.2-lore.js, 1.8.2-messages.js, 1.8.2-models.js, 1.8.2-updates.js and
+1.8.2-version.js, and for the installer and the packages
+1.8.2-windows-setup.js, 1.8.2-linux-packages.js (the .deb and the .rpm)
+and 1.8.2-appimage.js. On 1.8.2, 1.8.2-updates.js takes the place of the
+update parts of 1.8.0-update-button.js and 1.8.1-version.js: those expect
+1.8.0's signed updates, and fail there.
 
-VALIDATION (run on Linux x64, Go 1.25.14, engine b10456)
-- Go: the 25 packages with tests pass; internal/version's check against the
-  release tag passes once v1.8.1 is tagged (docs/BUILDING.md). go vet clean
-  for linux and windows; the Windows test binaries compile; the race detector
-  on cmd/gobbonet and internal/update.
-- JavaScript: 74 of 74 suites. Python: 43 of 43.
-- Each feature's console check and live browser checks ran when it was built
-  (each changelog has them): group chats 43 live checks in Chromium against a
-  stand-in engine, the Files panel's preview isolation in Chromium, the
-  update button installing and restarting into a signed build from a local
-  release list, a tampered build refused.
-- The update signing key: its public half is built in, and a file it signs
-  verifies while a changed one does not.
-- The Windows installer, GobboNetSetup-1_8_1.exe (NSIS 3.12, large strings,
+VALIDATION (run on Linux x64, Go 1.27.4, engine b12774)
+- Go: the 26 packages with tests pass; internal/version's check against the
+  release tag passes once v1.8.2 is tagged (docs/BUILDING.md). go vet clean
+  for linux and windows.
+- JavaScript: 78 of 78 suites. Python: 44 of 44 (the PowerShell parts run
+  only where PowerShell is installed, which it is not here).
+- Each change's console check and live browser checks ran when it was built
+  (each changelog has them): web search against stand-ins that answer as
+  Wikipedia and SearXNG document; lore and messages in Chromium against the
+  real server and a stand-in engine, with the page frozen and its renderer
+  crashed mid-turn, and two devices sharing a schedule; the catalogue
+  against this zip's program on the real b12774 engine, with the online
+  list from August 2026 cached, with a list made for this release, and
+  with the online list switched off.
+- The eight new models' pins and sizes are from HuggingFace's own LFS
+  pointers, read twice.
+- The update button, in Chromium, with a stand-in for GitHub's release
+  list: 1.8.2 updated itself to a 1.8.3 built from this tree, and this code
+  built as 1.8.0 updated itself to the real 1.8.1 (GitHub's listing for
+  v1.8.1 and its update ZIP). After RESTART NOW the server and the page
+  said 1.8.3, and 1.8.1. Through the update client, the v1.8.1 update ZIP
+  downloaded from github.com matched the SHA-256 GitHub lists for it and
+  the program in it said 1.8.1-go-f212b3c; a wrong SHA-256, and the same
+  version again, were refused.
+1.8.2's Windows installer and Linux packages, built from this zip one at a
+time, with the engine pinned now (b12774); the programs in them are this
+zip's, stamped 1.8.2-go-nogit.20261204:
+- The Windows installer, GobboNetSetup-1_8_2.exe (NSIS 3.12, large strings,
   built from the v312 source with MinGW-w64 GCC):
-  - The same toolchain rebuilds the official GobboNetSetup-1_7_9.exe from
-    the v1.7.9 script and its own payload byte for byte. 1.8.1's installer
-    program and plugins are 1.7.9's very files; only its version resource
-    differs.
-  - Its 66 files are byte-for-byte this zip's. Its file list is 1.7.9's
-    without fileserver.ps1, plus the six page files new in 1.8.0.
-  - The script is 1.8.0's but for the version (APPVER 1.8.1, the file
-    name and the file version). The header still says v1.8, which covers
-    the 1.8.x line.
-  - Under Wine 9.0, page by page beside 1.7.9 and 1.8.0: only the version
-    marks and the install's size differ. A fresh install, an upgrade over
-    1.7.9 and over 1.8.0 (models, engine and password kept, fileserver.ps1
-    deleted), and an uninstall after an update, which left only the models
-    it was told to keep.
-The Linux packages below are 1.8.0's, checked as listed. 1.8.1's .deb,
-.rpm and AppImage are built from this zip next, checked the same way, and
-this list is updated with them.
-- The Linux .deb, gobbonet_1.8.0+go.<commit>-1_amd64.deb, built from this
-  zip with the pinned engine:
-  - The same way of building rebuilds the official 1.7.9 .deb byte for byte
+  - The same toolchain rebuilds the official GobboNetSetup-1_8_1-f212b3c.exe
+    from the 1.8.1 script and its own payload byte for byte. 1.8.2's
+    installer program and plugins are 1.8.1's very files; only its version
+    resource differs.
+  - Its 67 files are byte-for-byte this zip's, and its file list is 1.8.1's.
+  - The script is 1.8.1's but for the version (APPVER 1.8.2, the file name
+    and the file version).
+  - Under Wine 9.0, page by page beside 1.8.1: only the version marks and
+    the install's size differ. A fresh install, an upgrade over 1.8.1
+    (models, engine and password kept), an uninstall after an update, which
+    left only the models it was told to keep, and UPDATE NOW on the
+    installed copy, from 1.8.2 to a 1.8.3 test build.
+- The Linux .deb, gobbonet_1.8.2+go.nogit.20261204-1_amd64.deb:
+  - The same way of building rebuilds the official 1.8.1 .deb byte for byte
     from its sources and program.
-  - Against the official 1.7.9: the same 88 entries, modes, owners and
-    links; 81 byte-identical, the engine among them; the other 7 are this
-    zip's files and ENGINE.txt's "bundled by" line. The same scripts and
-    dependencies, and lintian finds the same.
-  - Installed with apt on Ubuntu 24.04 and used as ordinary users: an
-    upgrade over 1.7.9 (conversation, password, config and model kept);
-    first runs whose pages match 1.7.9's but for the location page and the
-    model page's note; chats answered by the bundled engine; a first run
-    stopped part way; tests/test-linux-onboarding.py; apt remove and purge,
-    which left the home folders untouched; and gobbonet uninstall, which
-    left nothing of GobboNet's.
-- The Fedora .rpm, gobbonet-1.8.0-1.go.<commit>.fedora.x86_64.rpm, built
-  from this zip with the pinned engine and rpm 4.19.1, as 1.7.9's was:
-  - The same toolchain rebuilds the official 1.7.9 .rpm with every header
-    field and file the same but the build time and the file times the
-    build sets (1.7.9 was built without SOURCE_DATE_EPOCH).
-  - Against the official 1.7.9: the same 72 requirements, recommends,
-    scriptlets and 79 files, folders and links; 72 files byte-identical,
-    the engine among them; the other 7 are this zip's files, ENGINE.txt's
-    "bundled by" line and FEDORA.md. check-rpm.sh passes, and rpmlint
-    finds the same in both.
+  - Against the official 1.8.1: outside the engine, the same 24 entries,
+    modes, owners and links, four of them 1.8.2's files (the program, the
+    catalogue, the setup page and the README); the engine is b12774. The
+    same scripts and dependencies, and lintian finds the same but for the
+    engine's tools.
+  - Installed with apt on Ubuntu 24.04 and used as an ordinary user: an
+    upgrade over 1.8.1 (conversation, password, config and model kept); a
+    first run whose pages match 1.8.1's but for the model page; chats
+    answered by the bundled engine; apt remove and purge, which left the
+    home folder untouched.
+- The Fedora .rpm, gobbonet-1.8.2-1.go.nogit.20261204.fedora.x86_64.rpm,
+  built with rpm 4.19.1, as 1.8.1's was:
+  - The same toolchain rebuilds the official 1.8.1 .rpm byte for byte.
+  - Against the official 1.8.1: the same scriptlets, recommends and paths
+    outside the engine, four files 1.8.2's (the program, the catalogue, the
+    setup page and FEDORA.md), and one requirement more, from b12774.
+    check-rpm.sh passes, and rpmlint finds the same but for the engine's
+    tools.
   - test-in-fedora.sh on Fedora 43, 44, 45 and Rawhide, upgrading from the
-    official 1.7.9: 20/20, 20/20, 21/21, 21/21.
-  - On Fedora 44 and 45, as ordinary users in a browser, 35 checks like
-    the .deb's, all passing: an upgrade from 1.7.9 keeping the
-    conversation, password, config and model; first runs; chats; a first
-    run stopped part way; dnf remove; gobbonet uninstall.
-- The AppImage, GobboNet-1.8.0go.<commit>-1-x86_64.AppImage, made from
+    official 1.8.1: 20/20, 20/20, 21/21, 21/21.
+  - On Fedora 45, as an ordinary user in a browser: an upgrade from 1.8.1
+    keeping the conversation, password, config and model; first runs;
+    chats; dnf remove; gobbonet uninstall.
+- The AppImage, GobboNet-1.8.2go.nogit.20261204-1-x86_64.AppImage, made from
   that .deb with the pinned type 2 runtime:
-  - The same way rebuilds the official 1.7.9 AppImage byte for byte from
-    its .deb.
-  - Against the official 1.7.9: the same runtime and the same 92 entries,
-    modes and links. What differs is six of this zip's files and two
-    version lines, in the menu entry and the engine's ENGINE.txt. Every
-    file under usr/ is the .deb's.
-  - Run by ordinary users through FUSE, 33 checks: from the 1.7.9
-    AppImage to this one (conversation, password and model kept, the
-    engine path healed); first runs; chats; Start at login, which now
-    starts the AppImage after it has closed; a first run stopped part
-    way; tests/test-linux-onboarding.py through it; gobbonet uninstall;
-    without FUSE, --appimage-extract-and-run.
-  - The update button replacing it: a test build offered a later one by
-    a stand-in release list, signed with a throwaway key. UPDATE NOW put
-    the new AppImage in place of the old file, RESTART NOW came back on
-    it, and Start at login still started it. 15 checks.
-  - In Fedora 44 and 45 root filesystems, without FUSE: on 44 its engine
-    starts with the system's libraries; on 45 it starts once OpenSSL 3 is
-    there (Fedora 44's libraries standing in for openssl3-libs), and not
-    without it.
+  - The same way rebuilds the official 1.8.1 AppImage byte for byte.
+  - Against the official 1.8.1: the same runtime and, outside the engine,
+    the same entries, modes and links. Every file under usr/ is the .deb's
+    but openssl3/, OpenSSL 3 for a system without it, now Ubuntu's
+    3.0.2-0ubuntu1.31.
+  - Run by an ordinary user through FUSE: from the 1.8.1 AppImage to this
+    one (conversation, password and model kept, the engine path healed);
+    first runs; chats; Start at login; gobbonet uninstall;
+    tests/test-linux-onboarding.py through it; without FUSE,
+    --appimage-extract-and-run.
+  - The update button replacing it: a stand-in release list offered a 1.8.3
+    test AppImage. UPDATE NOW put it in place of the old file, RESTART NOW
+    came back on it, and Start at login still started it.
+  - On a system with no OpenSSL 3 at all, its engine used the AppImage's
+    own and answered.
 
 NOT RUN HERE
 Windows itself: the installer ran under Wine, which draws the pages without
@@ -331,3 +425,16 @@ chat model answering in a group chat or through card tools. On Linux: a
 desktop (the .deb, .rpm and AppImage were installed and run in a container
 and in Fedora root filesystems, with the browser driven headless), and
 SELinux.
+For 1.8.2: the real Wikipedia and a real SearXNG (stand-ins here; the
+1.8.2-search.js check runs against the real ones); Android, iOS and
+chrome://discards itself (a renderer crash and a frozen page stood in);
+and the new models on a GPU: HuggingFace cannot be reached from the build
+machine, so their memory and context figures are worked out from each
+file's layout, not measured. Gemma 4 E2B has not been run on a PC without a
+GPU. The update button on Windows itself (it ran under Wine), and against
+GitHub's release list itself: the build machine cannot reach
+api.github.com, so a copy of GitHub's listing for v1.8.1 stood in for it
+(the files themselves came from github.com), and for the installer and the
+AppImage a stand-in list offered 1.8.3 test builds. The 1.8.2 AppImage on
+Fedora itself: its engine was run without OpenSSL 3 in an Ubuntu root with
+OpenSSL 3 taken out.

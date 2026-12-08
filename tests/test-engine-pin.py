@@ -99,6 +99,21 @@ ok(la and f"llama-{BUILD}{la.group(1)}" == want, f"launch.bat downloads {want}")
 ok('"llama-"+build+"-bin-win-vulkan-x64.zip", "WIN_GPU_SHA256"' in go, "gobbonet engine install fetches the same asset with the same key")
 ok(not (ROOT / "installer").exists(), "the retired installer/ design is gone (1.7.9), so it cannot name a different asset")
 
+print("\n=== every reader agrees on the Linux asset (1.8.2) ===")
+# Upstream publishes Linux builds only as .tar.gz. gobbonet engine install asked
+# for a .zip until 1.8.2 -- a file that has never existed -- so on Linux it
+# could only fail; the packages, which name the right file, never noticed.
+deb = (ROOT / "installer-linux" / "build-deb.sh").read_text()
+rpm = (ROOT / "installer-fedora" / "build-rpm.sh").read_text()
+linux_want = 'llama-${LLAMA_BUILD}-bin-ubuntu-vulkan-x64.tar.gz'
+ok(f'GPU_ASSET="{linux_want}"' in deb, "build-deb.sh bundles the Vulkan tarball")
+ok(linux_want in rpm, "build-rpm.sh names the same tarball")
+ok('"llama-"+build+"-bin-ubuntu-vulkan-x64.tar.gz", "GPU_SHA256"' in go,
+   "gobbonet engine install fetches that tarball, checked against the same key")
+ok("-bin-ubuntu-vulkan-x64.zip" not in go, "and no longer asks for a Linux zip")
+ok(re.search(r"^GPU_SHA256=[0-9a-f]{64}$", (ROOT / "engine.sha256").read_text(), re.M) is not None,
+   "engine.sha256 pins the Linux tarball's SHA-256")
+
 print("\n=== engine.sha256 reaches every Windows copy ===")
 nsi = (ROOT / "installer-win" / "gobbonet.nsi").read_text()
 ok('File "${APPSRC}\\engine.sha256"' in nsi, "the Windows installer installs it beside launch.bat and gobbonet.exe")

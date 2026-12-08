@@ -99,8 +99,9 @@ function saveSched() {
   if (!time || !prompt || !threadId) return;
 
   if (editingSchedId === '__new__') {
+    const id = generateId();
     state.schedules.push({
-      id: generateId(),
+      id,
       time,
       prompt,
       threadId,
@@ -108,6 +109,7 @@ function saveSched() {
       useSearch,
       lastFired: null
     });
+    schedWatchFromNow(id);
   } else {
     const s = state.schedules.find(x => x.id === editingSchedId);
     if (s) {
@@ -116,6 +118,7 @@ function saveSched() {
       s.threadId = threadId;
       s.recurring = recurring;
       s.useSearch = useSearch;
+      schedWatchFromNow(s.id);
     }
   }
 
@@ -149,6 +152,7 @@ function copySched(id) {
   if (!src) return;
   const copy = { ...src, id: generateId(), lastFired: null };
   state.schedules.push(copy);
+  schedWatchFromNow(copy.id);
   saveState();
   renderSchedList();
   updateSchedCount();
@@ -159,21 +163,126 @@ function updateSchedCount() {
   if (el) el.textContent = state.schedules.length > 0 ? `(${state.schedules.length})` : '';
 }
 
-// Timer: checks every 30s if any schedule is due
+/* ================================================================
+   WHEN A SCHEDULE IS DUE (1.8.2)
+
+   A schedule used to fire only if a check ran inside its exact minute. The
+   check runs every 30 seconds while the page runs -- and a phone that locked,
+   a tab Chrome froze, or a reply that took longer than the minute, missed it
+   for the day.
+
+   Now it is due from its minute until it has fired that day, and fires once:
+   at the next check or wake -- once this page has pulled the PC's copy of
+   the chats, and not if its chat already has it (another device sent it; see
+   below). Only a minute that came while this page was there to see it counts. A page opened at noon does not fire the 9:00 one,
+   and a schedule made or changed at 15:00 for 9:00 waits until tomorrow:
+   each schedule is watched from when this page started, or from when it was
+   made, changed, or first arrived from another device.
+================================================================ */
+const SCHED_PAGE_START = Date.now();
+const _schedWatchFrom = new Map();     // schedule id -> ms this page began watching it
+let _schedSeen = false;                // the first check has run
+
+function schedWatchFromNow(id) {
+  if (id) _schedWatchFrom.set(id, Date.now());
+}
+
+/** Today's moment for "HH:MM", or null. */
+function schedDueToday(s, now) {
+  const m = /^(\d{1,2}):(\d{2})$/.exec(String((s && s.time) || ''));
+  if (!m) return null;
+  const due = new Date(now.getFullYear(), now.getMonth(), now.getDate(), Number(m[1]), Number(m[2]), 0, 0);
+  return isNaN(due.getTime()) ? null : due;
+}
+
+/* Sent by another device. Each device's page checks the schedules on its own,
+   and which ones were sent today (lastFired) goes to the PC but never comes
+   back from it -- the chats do. So the chat is what says a schedule was sent:
+   it holds the scheduled message, from its minute on. And before sending one,
+   a page that syncs makes sure it has the PC's copy of the chats from the
+   last half minute: a phone that slept through 9:00 while the PC sent it
+   wakes at 11:00, pulls, finds it, and does not send it again. */
+const SCHED_FRESH_MS = 30000;
+let _schedPulling = false;
+
+/** The chat already has today's run of this schedule. */
+function schedSentToday(s, thread, due) {
+  const want = String((s && s.prompt) || '').trim();
+  const from = due.getTime();
+  const stop = Math.max(0, thread.messages.length - 200);   // today's are near the end
+  for (let i = thread.messages.length - 1; i >= stop; i--) {
+    const m = thread.messages[i];
+    if (m && m.role === 'user' && m.scheduled && typeof m.timestamp === 'number' && m.timestamp >= from &&
+        String(m.content || '').trim() === want) return true;
+  }
+  return false;
+}
+
+/** Sent elsewhere: this device counts it as sent, as the sender did. */
+function schedMarkSent(s, today) {
+  s.lastFired = today;
+  if (s.recurring !== 'daily') state.schedules = state.schedules.filter(x => x.id !== s.id);
+  console.log('[sched] ' + s.time + ' was already sent today (its chat has it); not sending it again');
+  saveState();
+  if (typeof updateSchedCount === 'function') updateSchedCount();
+}
+
+/** Sync is on here and the last pull from the PC is older than half a minute. */
+function schedNeedsPull(nowMs) {
+  if (typeof syncEnabled !== 'function' || !syncEnabled() || typeof reconcileWithServer !== 'function') return false;
+  const at = (typeof stateSync !== 'undefined' && stateSync.lastReconcileAt) || 0;
+  return nowMs - at > SCHED_FRESH_MS;
+}
+
+/** Pull, then check again -- once, and only if the pull got through. A pull
+ *  that cannot (the PC unreachable, a reply being written) is asked for again
+ *  by the next 30-second check, not in a loop. */
+function schedPullThenCheck(threadId) {
+  if (_schedPulling) return;
+  _schedPulling = true;
+  const before = (typeof stateSync !== 'undefined' && stateSync.lastReconcileAt) || 0;
+  (async () => {
+    try { await reconcileWithServer({ reason: 'schedule', focus: threadId }); } catch (_) {}
+    // One already running (the wake's own) makes this one a no-op: wait it out.
+    for (let i = 0; i < 40 && typeof reconcileInFlight !== 'undefined' && reconcileInFlight; i++) {
+      await new Promise(r => setTimeout(r, 250));
+    }
+    _schedPulling = false;
+    if (((typeof stateSync !== 'undefined' && stateSync.lastReconcileAt) || 0) > before) checkSchedules();
+  })();
+}
+
+// Timer: checks every 30s if any schedule is due (and on every wake)
 function checkSchedules() {
   if (isGenerating || !serverConnected) return;
 
   const now = new Date();
-  const currentTime = now.getHours().toString().padStart(2, '0') + ':' + now.getMinutes().toString().padStart(2, '0');
   const today = now.toDateString();
+  for (const s of state.schedules) {
+    if (s && s.id && !_schedWatchFrom.has(s.id)) {
+      // At the first check: watched since the page started. Later: just arrived
+      // (made on another device), so watched from now.
+      _schedWatchFrom.set(s.id, _schedSeen ? now.getTime() : SCHED_PAGE_START);
+    }
+  }
+  _schedSeen = true;
 
   for (const s of state.schedules) {
-    if (s.time !== currentTime) continue;
     if (s.lastFired === today) continue;
+    const due = schedDueToday(s, now);
+    if (!due || due.getTime() > now.getTime()) continue;               // not yet
+    // Its minute came and went before this page was watching: not this page's
+    // to send. (Any part of the minute counts, as the old exact-minute check did.)
+    if (due.getTime() + 60000 <= (_schedWatchFrom.get(s.id) || now.getTime())) continue;
 
     // Time match and hasn't fired today — execute
     const thread = state.threads.find(t => t.id === s.threadId);
     if (!thread) continue;
+
+    // Sent already, on another device -- or here, before a reload (1.8.2).
+    if (schedSentToday(s, thread, due)) { schedMarkSent(s, today); continue; }
+    // Not without the PC's latest copy of the chats: pull, then decide.
+    if (schedNeedsPull(now.getTime())) { schedPullThenCheck(s.threadId); return; }
 
     s.lastFired = today;
 
@@ -191,14 +300,20 @@ function checkSchedules() {
       thread.name = s.prompt.slice(0, 50) + (s.prompt.length > 50 ? '...' : '');
     }
 
+    // The message and lastFired, committed together before anything slow
+    // (1.8.2): a page lost now neither loses the message nor sends it twice.
+    if (typeof saveNow === 'function') saveNow(thread, { meta: true });
     saveState();
     render();
     scrollToBottom();
+    if (now.getTime() - due.getTime() > 60000) {
+      console.log('[sched] ' + s.time + ' came due while the page was not running; sending it now, once');
+    }
 
     // Send to AI (with optional search)
     const schedRef = s;
     (async () => {
-      await regenerateFromThread({ withSearch: schedRef.useSearch });
+      await regenerateFromThread({ withSearch: schedRef.useSearch, kind: 'schedule' });
       // Remove one-time schedules after firing
       if (schedRef.recurring !== 'daily') {
         state.schedules = state.schedules.filter(x => x.id !== schedRef.id);

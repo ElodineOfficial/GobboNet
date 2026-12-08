@@ -195,8 +195,11 @@ console.log('\n=== F. UPDATE for a default character already added ===');
 console.log('\n=== G. stale notes in the page ===');
 {
   ok(!/Injected periodically/.test(HTML) && /Sent with every reply, near the top/.test(HTML), 'the Personality hint says what happens now (sent every reply)');
-  const tip = (HTML.match(/<div class="tip-body" id="tip-search-key" hidden>([\s\S]*?)<\/div>/) || [])[1] || '';
-  ok(tip && !/11435|search proxy/.test(tip), 'the search-key note no longer mentions the removed proxy on :11435');
+  // 1.8.2: the search key, and its note, went with Ollama. Web Search's note
+  // must not bring either back.
+  const tip = (HTML.match(/<div class="tip-body" id="tip-web-search" hidden>([\s\S]*?)<\/div>/) || [])[1] || '';
+  ok(tip && !/11435|proxy|ollama|API key/i.test(tip), 'the Web Search note mentions no proxy, no Ollama and no key');
+  ok(!/id="tip-search-key"|id="set-apikey"|ollama\.com/i.test(HTML), 'and the page asks for no Ollama key anywhere');
   ok(/only web search, model and mod lists, and update checks go online/.test(HTML), 'Privacy Status counts the endorsed mod list (and, since 1.8.0, the update check)');
 }
 

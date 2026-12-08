@@ -36,7 +36,8 @@ type Device struct {
 	Integrated bool   `json:"integrated"`
 }
 
-// From common_print_available_devices (common/arg.cpp:1139-1162 at b10456):
+// From common_print_available_devices (common/arg.cpp:1139-1162 at b10456; the
+// same format string at b12774, whose output was checked for 1.8.2):
 //
 //	Available devices:
 //	  CUDA0: NVIDIA GeForce RTX 3060 (12288 MiB, 11873 MiB free)

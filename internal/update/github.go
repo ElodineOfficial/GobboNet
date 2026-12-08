@@ -2,7 +2,6 @@ package update
 
 import (
 	"context"
-	"crypto/ed25519"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -10,6 +9,9 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"path"
+	"regexp"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -21,14 +23,27 @@ const DefaultReleasesURL = "https://api.github.com/repos/ElodineOfficial/gobbone
 // ReleasesPage is where a person downloads a release by hand.
 const ReleasesPage = "https://github.com/ElodineOfficial/gobbonet/releases"
 
-// maxCandidates is how many releases' update files one check reads, newest
-// first. A hotfix is a new release or a re-upload to the current one, so the
-// newest few always include it.
-const maxCandidates = 5
+// The only place an update comes from (1.8.2): this repository's releases on
+// GitHub. The release list must be its list, and every download one of its
+// files; GitHub's own address for a file is
+// https://github.com/<owner>/<repo>/releases/download/<tag>/<name>.
+const (
+	releasesPath = "/repos/elodineofficial/gobbonet/releases"
+	downloadPath = "/elodineofficial/gobbonet/releases/download/"
+)
 
 // maxReleaseListBytes caps the release list. Each release carries its notes,
 // which are the bulk of it.
 const maxReleaseListBytes = 8 << 20
+
+// Bounds on what is downloaded: an AppImage with the engine inside is the
+// largest asset, at a few hundred MB; the program file itself is about 20 MB.
+const (
+	maxAssetBytes  = 1 << 30
+	maxMemberBytes = 256 << 20
+)
+
+var sha256Re = regexp.MustCompile(`^[0-9a-f]{64}$`)
 
 // Release is the part of a GitHub release this uses.
 type Release struct {
@@ -46,28 +61,40 @@ type Asset struct {
 	Name string `json:"name"`
 	URL  string `json:"browser_download_url"`
 	Size int64  `json:"size"`
+	// Digest is "sha256:<hex>", which GitHub works out itself when a file is
+	// uploaded and lists with it.
+	Digest string `json:"digest"`
+	// State is "uploaded" once a file is complete; GitHub lists an upload
+	// that is still going, or that failed, as something else.
+	State string `json:"state"`
 }
 
-func (r Release) asset(name string) (Asset, bool) {
-	for _, a := range r.Assets {
-		if a.Name == name {
-			return a, true
-		}
+// SHA256 is the SHA-256 GitHub lists for the file, in hex, or "" when it
+// lists none.
+func (a Asset) SHA256() string {
+	d := strings.ToLower(strings.TrimSpace(a.Digest))
+	h, ok := strings.CutPrefix(d, "sha256:")
+	if !ok || !sha256Re.MatchString(h) {
+		return ""
 	}
-	return Asset{}, false
+	return h
 }
 
 // Offer is a release this build may update to.
 type Offer struct {
-	Manifest Manifest
-	// Release is the GitHub release the update file came from.
-	Tag     string
-	PageURL string
-	// TargetKey and Target are this platform's download, and Asset where it
-	// is; all empty when the release has nothing for this platform.
+	// Version is the release number its tag names: "1.8.3" for v1.8.3.
+	Version   string
+	Tag       string
+	Title     string
+	PageURL   string
+	Published string
+	// TargetKey, Asset and Member are this install's download: the file
+	// attached to the release, and the program's path inside it when it is a
+	// ZIP (empty for an AppImage, which is the program). All empty when the
+	// release has nothing this install can take.
 	TargetKey string
-	Target    Target
 	Asset     Asset
+	Member    string
 }
 
 // Result is one check.
@@ -75,21 +102,17 @@ type Result struct {
 	Current Build
 	// Offer is the release to update to, or nil when this build is current.
 	Offer *Offer
-	// Newest is the newest published release, whatever it carries. Only for
-	// a build that cannot verify anything (no trusted key), to say where to
-	// look; its tag is not checked by anything.
-	NewestTag  string
-	NewestPage string
-	// Notes are releases skipped and why, for the page to mention.
+	// Notes are newer releases that cannot be installed here, and why, for
+	// the page to mention.
 	Notes   []string
 	Checked time.Time
 }
 
-// Checker asks a release list for a newer build.
+// Checker asks GobboNet's release list for a newer release.
 type Checker struct {
-	// ReleasesURL is GitHub's release list, or one shaped like it.
+	// ReleasesURL is GitHub's release list (DefaultReleasesURL). A list on
+	// this machine is allowed too, which is what the tests use.
 	ReleasesURL string
-	Keys        []ed25519.PublicKey
 	// Client is replaced in tests; nil means one built by NewClient.
 	Client *http.Client
 }
@@ -97,10 +120,12 @@ type Checker struct {
 // ErrOff is a check with no release list to ask.
 var ErrOff = errors.New("update checks are switched off: update_releases_url is empty in config.toml")
 
-// Check asks for the release list and picks the best build this one may
-// update to. target is this install's platform key (Place.Target); offers
-// are made without one too, to say a release exists that cannot be
-// installed here.
+// Check asks for the release list and picks the release this build may
+// update to: the highest release number above this build's, from a release
+// that is published (not a draft or a pre-release). target is this install's
+// platform key (Place.Target). A newer release with nothing this install can
+// take is still offered -- the page links its release page -- unless another
+// newer one can be installed here.
 func (c *Checker) Check(ctx context.Context, cur Build, target string) (*Result, error) {
 	res := &Result{Current: cur, Checked: time.Now()}
 	if strings.TrimSpace(c.ReleasesURL) == "" {
@@ -113,73 +138,127 @@ func (c *Checker) Check(ctx context.Context, cur Build, target string) (*Result,
 			return res, err
 		}
 	}
+	if !cur.Updatable() {
+		return res, nil
+	}
 	releases, err := c.fetchReleases(ctx, client)
 	if err != nil {
 		return res, err
 	}
 
-	var published []Release
+	var best *Offer
+	var bestBase []int
 	for _, r := range releases {
 		if r.Draft || r.Prerelease {
 			continue
 		}
-		published = append(published, r)
-		if res.NewestTag == "" {
-			res.NewestTag, res.NewestPage = r.TagName, r.HTMLURL
-		}
-	}
-	if len(c.Keys) == 0 {
-		res.Notes = append(res.Notes, ErrNoTrustedKeys.Error())
-		return res, nil
-	}
-
-	var best *Offer
-	seen := 0
-	for _, r := range published {
-		if seen >= maxCandidates {
-			break
-		}
-		mAsset, ok1 := r.asset(ManifestName)
-		sAsset, ok2 := r.asset(SignatureName)
-		if !ok1 || !ok2 {
+		base, ok := ParseBase(r.TagName)
+		if !ok || !Newer(cur, Build{Version: JoinBase(base), Build: r.TagName}) {
 			continue
 		}
-		seen++
-		m, err := c.readManifest(ctx, client, mAsset, sAsset)
-		if err != nil {
-			res.Notes = append(res.Notes, fmt.Sprintf("%s: %v", r.TagName, err))
-			continue
+		offer := &Offer{Version: JoinBase(base), Tag: r.TagName, Title: r.Name, PageURL: r.HTMLURL, Published: r.PublishedAt}
+		if a, member, why := PickAsset(r, target); why != "" {
+			res.Notes = append(res.Notes, r.TagName+": "+why)
+		} else if err := allowedAsset(a.URL, c.ReleasesURL); err != nil {
+			res.Notes = append(res.Notes, fmt.Sprintf("%s: %s is not one of GobboNet's release files on GitHub (%v)", r.TagName, a.Name, err))
+		} else {
+			offer.TargetKey, offer.Asset, offer.Member = target, a, member
 		}
-		if !Newer(cur, m.Of()) {
-			continue
-		}
-		offer := &Offer{Manifest: m, Tag: r.TagName, PageURL: r.HTMLURL}
-		if t, ok := m.Targets[target]; ok && target != "" {
-			a, found := r.asset(t.Asset)
-			switch {
-			case !found:
-				res.Notes = append(res.Notes, fmt.Sprintf("%s: the update file names %s, which is not attached to the release", r.TagName, t.Asset))
-			case a.Size != t.Size:
-				res.Notes = append(res.Notes, fmt.Sprintf("%s: %s is %d bytes on GitHub but the update file says %d", r.TagName, t.Asset, a.Size, t.Size))
-			default:
-				offer.TargetKey, offer.Target, offer.Asset = target, t, a
-			}
-		}
-		// The best release that can be installed here beats a better one
-		// that cannot; between two alike, the later build.
+		// One that can be installed here beats a higher one that cannot;
+		// between two alike, the higher release number.
 		switch {
 		case best == nil:
-			best = offer
+			best, bestBase = offer, base
 		case (offer.TargetKey != "") != (best.TargetKey != ""):
 			if offer.TargetKey != "" {
-				best = offer
+				best, bestBase = offer, base
 			}
-		case Better(offer.Manifest.Of(), best.Manifest.Of()):
-			best = offer
+		case CompareBase(base, bestBase) > 0:
+			best, bestBase = offer, base
 		}
 	}
 	res.Offer = best
 	return res, nil
+}
+
+// The program's path inside a GobboNet ZIP, by platform: the layout
+// scripts/make-zip.sh writes.
+var zipMembers = map[string]string{
+	"windows-amd64": "GobboNet/gobbonet.exe",
+	"linux-amd64":   "GobboNet/linux-amd64/gobbonet",
+}
+
+// PickAsset finds what an install on target takes from a release: for a
+// program file, the GobboNet ZIP (the update ZIP when there is one: any ZIP
+// starting "GobboNet" with "update" in its name, so a renamed one is still
+// found) and the program's path in it; for an AppImage, the x86_64 AppImage.
+// Only a file GitHub lists as complete and with its SHA-256 is taken. why is
+// set when there is nothing to take.
+func PickAsset(r Release, target string) (a Asset, member, why string) {
+	var pick func(name string) (rank int, ok bool)
+	switch {
+	case zipMembers[target] != "":
+		member = zipMembers[target]
+		pick = func(name string) (int, bool) {
+			if !strings.HasPrefix(name, "gobbonet") || !strings.HasSuffix(name, ".zip") {
+				return 0, false
+			}
+			// scripts/build-release.sh's one-platform archives are laid out
+			// differently, with no GobboNet/ folder.
+			for _, p := range []string{"-windows-", "-linux-", "-darwin-"} {
+				if strings.Contains(name, p) {
+					return 0, false
+				}
+			}
+			if strings.Contains(name, "update") {
+				return 0, true
+			}
+			return 1, true // the full ZIP, with the engine: larger, same program
+		}
+	case target == "appimage-amd64":
+		pick = func(name string) (int, bool) {
+			return 0, strings.HasPrefix(name, "gobbonet") && strings.HasSuffix(name, ".appimage") &&
+				(strings.Contains(name, "x86_64") || strings.Contains(name, "amd64"))
+		}
+	case target == "":
+		return Asset{}, "", ""
+	default:
+		return Asset{}, "", "it has no download that updates this copy of GobboNet (" + target + ")"
+	}
+	found, bestRank := false, 0
+	unlisted := ""
+	for _, x := range r.Assets {
+		rank, ok := pick(strings.ToLower(x.Name))
+		if !ok || (x.State != "" && x.State != "uploaded") || x.Size <= 0 || x.Size > maxAssetBytes {
+			continue
+		}
+		if x.SHA256() == "" {
+			unlisted = x.Name
+			continue
+		}
+		if !found || rank < bestRank || (rank == bestRank && x.Size < a.Size) {
+			a, bestRank, found = x, rank, true
+		}
+	}
+	switch {
+	case found:
+		return a, member, ""
+	case unlisted != "":
+		return Asset{}, "", "GitHub lists no SHA-256 for " + unlisted + ", so it is not installed from here"
+	case target == "appimage-amd64":
+		return Asset{}, "", "it has no AppImage"
+	default:
+		return Asset{}, "", "it has no GobboNet ZIP"
+	}
+}
+
+// JoinBase writes a release number back out: [1 8 3] is "1.8.3".
+func JoinBase(b []int) string {
+	parts := make([]string, len(b))
+	for i, n := range b {
+		parts[i] = strconv.Itoa(n)
+	}
+	return strings.Join(parts, ".")
 }
 
 func (c *Checker) fetchReleases(ctx context.Context, client *http.Client) ([]Release, error) {
@@ -200,31 +279,6 @@ func (c *Checker) fetchReleases(ctx context.Context, client *http.Client) ([]Rel
 		return nil, errors.New("the release list is not in GitHub's format")
 	}
 	return releases, nil
-}
-
-func (c *Checker) readManifest(ctx context.Context, client *http.Client, mAsset, sAsset Asset) (Manifest, error) {
-	if mAsset.Size > maxManifestBytes || sAsset.Size > maxSignatureBytes {
-		return Manifest{}, errors.New("the update file is too large")
-	}
-	sig, status, err := get(ctx, client, sAsset.URL, maxSignatureBytes, "")
-	if err != nil || status != http.StatusOK {
-		return Manifest{}, fmt.Errorf("could not download %s (%s)", SignatureName, failure(status, err))
-	}
-	raw, status, err := get(ctx, client, mAsset.URL, maxManifestBytes, "")
-	if err != nil || status != http.StatusOK {
-		return Manifest{}, fmt.Errorf("could not download %s (%s)", ManifestName, failure(status, err))
-	}
-	if err := Verify(raw, sig, c.Keys); err != nil {
-		return Manifest{}, err
-	}
-	return ParseManifest(raw)
-}
-
-func failure(status int, err error) string {
-	if err != nil {
-		return err.Error()
-	}
-	return fmt.Sprintf("HTTP %d", status)
 }
 
 // get is one bounded GET. A body over max is an error rather than a cut.
@@ -292,9 +346,8 @@ func loopbackHost(host string) bool {
 }
 
 // allowedURL is where any request in a check or a download may go: GitHub,
-// over https, or the host of update_releases_url itself, so that a mirror of
-// the list works. Plain http only to this machine, which is what tests and a
-// local mirror use.
+// over https, or -- for a release list on this machine, which is what tests
+// use -- that machine over plain http.
 func allowedURL(raw, extraHost string) error {
 	u, err := url.Parse(raw)
 	if err != nil || u.Host == "" {
@@ -302,7 +355,7 @@ func allowedURL(raw, extraHost string) error {
 	}
 	host := strings.ToLower(u.Hostname())
 	if !hostAllowed(host, extraHost) {
-		return fmt.Errorf("%s is not GitHub or the host of update_releases_url, so nothing is fetched from it", host)
+		return fmt.Errorf("%s is not GitHub, so nothing is fetched from it", host)
 	}
 	switch u.Scheme {
 	case "https":
@@ -315,18 +368,68 @@ func allowedURL(raw, extraHost string) error {
 	return fmt.Errorf("%s is not an https address", redact(raw))
 }
 
-// NewClient is the client every check and download goes through. Each
-// request, and each redirect it is sent to, must pass allowedURL; the
-// timeouts bound the parts that should be quick, and the body of a download
-// is bounded by stallTimeout in install.go.
-func NewClient(releasesURL string) (*http.Client, error) {
-	extra := ""
-	if u, err := url.Parse(releasesURL); err == nil {
-		extra = strings.ToLower(u.Hostname())
+// AllowedReleasesURL holds update_releases_url to GobboNet's own release
+// list on GitHub (1.8.2): updates come from there or nowhere. A list on this
+// machine is the one exception, for tests; whoever can put one there can
+// already replace the program.
+func AllowedReleasesURL(raw string) error {
+	u, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil || u.Host == "" {
+		return fmt.Errorf("%q is not an address", redact(raw))
 	}
-	if err := allowedURL(releasesURL, extra); err != nil {
+	if loopbackHost(strings.ToLower(u.Hostname())) && (u.Scheme == "http" || u.Scheme == "https") {
+		return nil
+	}
+	if u.Scheme != "https" || !strings.EqualFold(u.Hostname(), "api.github.com") ||
+		!strings.EqualFold(strings.TrimSuffix(u.Path, "/"), releasesPath) {
+		return fmt.Errorf("it must be GobboNet's release list on GitHub, %s, or empty to switch the button off", DefaultReleasesURL)
+	}
+	return nil
+}
+
+// allowedAsset holds a download to GobboNet's own release files: GitHub's
+// address for a file attached to one of its releases, or a file on the same
+// machine as a test's release list.
+func allowedAsset(raw, releasesURL string) error {
+	u, err := url.Parse(raw)
+	if err != nil || u.Host == "" {
+		return errors.New("not an address")
+	}
+	if lu, err := url.Parse(releasesURL); err == nil && loopbackHost(strings.ToLower(lu.Hostname())) {
+		if strings.EqualFold(u.Host, lu.Host) && (u.Scheme == "http" || u.Scheme == "https") {
+			return nil
+		}
+		return errors.New("not on the same machine as the release list")
+	}
+	// <tag>/<name> after the prefix, and nothing that walks back out of it.
+	clean := path.Clean(u.Path)
+	rest, ok := strings.CutPrefix(strings.ToLower(clean), downloadPath)
+	if u.Scheme != "https" || !strings.EqualFold(u.Hostname(), "github.com") || u.Port() != "" ||
+		!ok || clean != u.Path || strings.Count(rest, "/") != 1 || strings.HasPrefix(rest, "/") || strings.HasSuffix(rest, "/") {
+		return errors.New("not https://github.com/ElodineOfficial/gobbonet/releases/download/<tag>/<file>")
+	}
+	return nil
+}
+
+// extraHost is the one host besides GitHub's that requests may go to: the
+// machine a test's release list is on.
+func extraHost(releasesURL string) string {
+	if u, err := url.Parse(releasesURL); err == nil && loopbackHost(strings.ToLower(u.Hostname())) {
+		return strings.ToLower(u.Hostname())
+	}
+	return ""
+}
+
+// NewClient is the client every check and download goes through. The release
+// list must be GobboNet's (AllowedReleasesURL); each request, and each
+// redirect it is sent to, must pass allowedURL; the timeouts bound the parts
+// that should be quick, and the body of a download is bounded by stallTimeout
+// in install.go.
+func NewClient(releasesURL string) (*http.Client, error) {
+	if err := AllowedReleasesURL(releasesURL); err != nil {
 		return nil, fmt.Errorf("update_releases_url: %v", err)
 	}
+	extra := extraHost(releasesURL)
 	return &http.Client{
 		Transport: &guardedTransport{extra: extra, next: &http.Transport{
 			Proxy:                 http.ProxyFromEnvironment,
@@ -347,10 +450,7 @@ func NewClient(releasesURL string) (*http.Client, error) {
 
 // GuardClient wraps a test server's client in the same rules.
 func GuardClient(c *http.Client, releasesURL string) *http.Client {
-	extra := ""
-	if u, err := url.Parse(releasesURL); err == nil {
-		extra = strings.ToLower(u.Hostname())
-	}
+	extra := extraHost(releasesURL)
 	next := c.Transport
 	if next == nil {
 		next = http.DefaultTransport

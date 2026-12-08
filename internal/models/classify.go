@@ -103,12 +103,17 @@ var (
 	reR7BShort      = regexp.MustCompile(`r7b|r[-_.]?7b`)
 	reThinkOrReason = regexp.MustCompile(`think|reason`)
 
-	reGLMFlash  = regexp.MustCompile(`flash`)
-	reGLMAir    = regexp.MustCompile(`air`)
-	reGLMZ132   = regexp.MustCompile(`z1[\-_.]?32|z1.+32b`)
-	reGLMZ1     = regexp.MustCompile(`z1`)
-	reGLM432B   = regexp.MustCompile(`glm[\-_.]?4[\-_.]?32b|glm4[\-_.]?32b`)
-	reGLMBigMoE = regexp.MustCompile(`glm[\-_.]?(?:4\.[5-9]|5(?:\.\d+)?)`)
+	// GLM-4.7-Flash (Jan 2026) is a 30B-A3B MoE, nothing like the 9B vision
+	// Flash models the generic rule below was written for, so it is told
+	// apart first (1.8.2). Its GGUF says deepseek2; the [gMASK] template
+	// still brings it here.
+	reGLM47Flash = regexp.MustCompile(`glm[\-_.]?4\.7[\-_.]?flash`)
+	reGLMFlash   = regexp.MustCompile(`flash`)
+	reGLMAir     = regexp.MustCompile(`air`)
+	reGLMZ132    = regexp.MustCompile(`z1[\-_.]?32|z1.+32b`)
+	reGLMZ1      = regexp.MustCompile(`z1`)
+	reGLM432B    = regexp.MustCompile(`glm[\-_.]?4[\-_.]?32b|glm4[\-_.]?32b`)
+	reGLMBigMoE  = regexp.MustCompile(`glm[\-_.]?(?:4\.[5-9]|5(?:\.\d+)?)`)
 )
 
 // TemplateHash is the SHA-256 of the trimmed template, lowercase hex.
@@ -130,6 +135,8 @@ func TemplateHash(template string) string {
 // MoE flagships can all share an arch string ('glm4' dense, 'glm4moe' MoE).
 func applyGLMVariant(rec *Record, nameLC string) {
 	switch {
+	case reGLM47Flash.MatchString(nameLC):
+		rec.ID, rec.ThinkingFormat = "glm-47-flash", "deepseek"
 	case reGLMFlash.MatchString(nameLC):
 		rec.ID, rec.ThinkingFormat = "glm-flash", "deepseek"
 	case reGLMAir.MatchString(nameLC):
@@ -255,8 +262,9 @@ func Classify(in ClassifyInput) Record {
 		// table on shipped builds and would be taken as literal template text.
 		// That was true once and is not now: the name landed between b5300 and
 		// b5600, and it is present in b8941 (the build the old comment named),
-		// b9294 (Windows' pin until 1.7.8, still on existing installs) and
-		// b10456 (the pin everywhere now). The same comment called the trailing
+		// b9294 (Windows' pin until 1.7.8, still on existing installs),
+		// b10456 and b12774 (the pin everywhere since 1.8.2: its built-in
+		// list is b10456's, all 54 names). The same comment called the trailing
 		// space "harmless for inference"; it is the bug.
 		//
 		// Prefer the model's own template. It is right by construction for a
@@ -361,7 +369,7 @@ func Classify(in ClassifyInput) Record {
 	if d, ok := hashDerivations[digest]; ok && digest != "" {
 		rec.Family, rec.ID, rec.UseJinja = d.family, d.id, d.jinja
 		rec.ChatTemplate, rec.ThinkingFormat = d.builtin, d.think
-		if d.family == "gemma" && in.ContextLength > 131072 {
+		if d.family == "gemma" && isGemma4(arch, template, in.ContextLength) {
 			rec.ID, rec.ThinkingFormat = "gemma4", "gemma"
 		}
 		return rec
@@ -374,6 +382,21 @@ func Classify(in ClassifyInput) Record {
 	case strings.Contains(template, "<|channel|>"),
 		strings.Contains(arch, "gpt-oss"), strings.Contains(arch, "gptoss"), strings.Contains(arch, "gpt_oss"):
 		rec.Family, rec.ID, rec.UseJinja, rec.ThinkingFormat = "gpt-oss", "gpt-oss", 1, "harmony"
+
+	case strings.HasPrefix(arch, "muse"), arch == "" && isMuseTemplate(template):
+		// Meta's Muse models (1.8.2; Muse Glimmer 30B in the catalogue). The
+		// template frames every message as "<|start|>assistant to=<who>
+		// <|message|>...", reasoning first, to=self. llama.cpp has a parser
+		// for exactly that and hands the reasoning back in reasoning_content,
+		// so the page needs no inline format of its own: "none". Jinja on --
+		// no built-in template name covers it. The family key is "muse"
+		// (familyFromArch), which the page reads to know it is talking to
+		// one; the supervisor starts it with reasoning_strength low.
+		rec.Family, rec.UseJinja, rec.ThinkingFormat = "muse", 1, "none"
+		rec.ID = "muse"
+		if arch != "" {
+			rec.ID = arch
+		}
 
 	case strings.Contains(template, "<|START_OF_TURN_TOKEN|>"), strings.HasPrefix(arch, "cohere"):
 		// Cohere's tokens are unambiguous — no other family uses
@@ -427,9 +450,10 @@ func Classify(in ClassifyInput) Record {
 			rec.ThinkingFormat = "deepseek"
 		}
 
-	case strings.Contains(template, "<start_of_turn>"), strings.HasPrefix(arch, "gemma"):
+	case strings.Contains(template, "<start_of_turn>"), strings.Contains(template, "<|turn>"),
+		strings.HasPrefix(arch, "gemma"):
 		rec.Family, rec.UseJinja = "gemma", 1
-		if in.ContextLength > 131072 {
+		if isGemma4(arch, template, in.ContextLength) {
 			rec.ID, rec.ThinkingFormat = "gemma4", "gemma"
 		} else {
 			rec.ID, rec.ThinkingFormat = "gemma3", "none"
@@ -453,6 +477,28 @@ func Classify(in ClassifyInput) Record {
 		rec.ThinkingFormat = "deepseek"
 	}
 	return rec
+}
+
+// isGemma4 tells Gemma 4 from Gemma 3.
+//
+// This used to be the context length alone: more than 128K was Gemma 4. That
+// holds for the 26B and 31B (256K) and for nothing smaller -- Gemma 4 E2B, E4B
+// and 12B all report 131072, exactly Gemma 3's figure, so all three were
+// labelled Gemma 3 and run as a model with no thinking (1.8.2). The GGUF's own
+// architecture, "gemma4", says so directly, and Gemma 4's template frames
+// turns with "<|turn>" where Gemma 3 has "<start_of_turn>"; either is enough.
+// The length rule stays for a remote server that reports neither.
+func isGemma4(arch, template string, ctx int) bool {
+	return strings.HasPrefix(arch, "gemma4") || strings.Contains(template, "<|turn>") || ctx > 131072
+}
+
+// isMuseTemplate recognises a Muse chat template when the architecture is not
+// known (a remote server whose /props leaves it out): messages start with
+// <|start|> and carry their text after <|message|>, like Harmony, but end with
+// <|eot|> and never use Harmony's <|channel|> -- which is checked first anyway.
+func isMuseTemplate(template string) bool {
+	return strings.Contains(template, "<|start|>") && strings.Contains(template, "<|message|>") &&
+		strings.Contains(template, "<|eot|>") && !strings.Contains(template, "<|channel|>")
 }
 
 // sanitiseArch clamps general.architecture to the shape a real one has.
@@ -522,6 +568,8 @@ func familyFromArch(arch string) string {
 		return "deepseek"
 	case strings.HasPrefix(arch, "mistral"), strings.HasPrefix(arch, "mixtral"):
 		return "mistral"
+	case strings.HasPrefix(arch, "muse"):
+		return "muse"
 	}
 	return arch
 }
@@ -546,7 +594,9 @@ var archFromName = []struct {
 	{regexp.MustCompile(`qwen`), "qwen2"},
 	{regexp.MustCompile(`deepseek`), "deepseek2"},
 	{regexp.MustCompile(`phi[-_.]?\d`), "phi3"},
+	{regexp.MustCompile(`gemma[-_.]?4`), "gemma4"},
 	{regexp.MustCompile(`gemma`), "gemma3"},
+	{regexp.MustCompile(`muse[-_.]?glimmer`), "muse-glimmer"},
 	{regexp.MustCompile(`llama|tulu|hermes`), "llama"},
 	{regexp.MustCompile(`cohere|command[-_.]?r|c4ai`), "cohere"},
 	{regexp.MustCompile(`glm|chatglm`), "glm4"},

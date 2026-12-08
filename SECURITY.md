@@ -59,7 +59,7 @@ For the record, here is the shape we present, weighted roughly the way an ML eng
 | `Marshal::SecureStringToBSTR` → plaintext | `launch.bat` | Compare a typed password to the local access secret | Credential dumper lifting secrets from memory |
 | `Net.WebClient.DownloadFile` + `-ExecutionPolicy Bypass` + TLS 1.2 | `launch.bat` | Fetch the llama.cpp release | Stage-two dropper |
 | Network listener + `netsh advfirewall add rule` (elevated) | `gobbonet.exe`, `setup-lan.bat` | Serve the UI to your own phone, subnet-scoped, behind your password | Backdoor install and listener |
-| HTTPS POST that forwards `Authorization` to an outside host | `gobbonet.exe` | Proxy a web search so the browser skips a CORS hop | C2 beacon |
+| HTTPS GET to an outside host with text the user typed | `gobbonet.exe` | Look a message up on Wikipedia, or on the user's own SearXNG, when web search is switched on | C2 beacon |
 | `Get-CimInstance Win32_Process` → `Stop-Process -Force` | `stop-gobbonet.bat` | Stop this install's own servers, and nothing else, on shutdown | Terminating the AV that's watching |
 | `Win32_VideoController` + `dxdiag /x` + registry GPU/CPU reads | `hardware-probe.ps1` | Measure your VRAM to recommend a model that fits | Host fingerprinting / sandbox detection |
 | `SHA256` + `RandomNumberGenerator` | `launch.bat` | Store a salted hash of the password you choose, never the password | Ransomware key setup |
@@ -100,7 +100,7 @@ Which is the uncomfortable structural truth underneath the whole quarantine: **t
 
 Here is where it stops being merely wrong and starts being backwards.
 
-GobboNet used to have a genuinely damning construct. The web search feature was once a separate PowerShell process, started with `-WindowStyle Hidden` and `-EncodedCommand`, carrying a **4,656-character base64 blob**, opening its own listener and relaying authenticated traffic to an external host. Committed to the repo: *"indistinguishable in shape from a command-and-control relay."* So we removed it. It became a plain function in the PowerShell server, and since 1.8 it is a route in `gobbonet.exe`, doing the same thing in readable code. Same destination, same request, same header — one fewer encoded process, and the single strongest malware signal in the project, gone.
+GobboNet used to have a genuinely damning construct. The web search feature was once a separate PowerShell process, started with `-WindowStyle Hidden` and `-EncodedCommand`, carrying a **4,656-character base64 blob**, opening its own listener and relaying authenticated traffic to an external host. Committed to the repo: *"indistinguishable in shape from a command-and-control relay."* So we removed it. It became a plain function in the PowerShell server, and since 1.8 it is a route in `gobbonet.exe`, doing the same thing in readable code. Same destination, same request, same header — one fewer encoded process, and the single strongest malware signal in the project, gone. (Since 1.8.2 even the header is gone: Ollama's search stopped being free, and `gobbonet.exe` now makes the search itself, a plain GET to Wikipedia or to the user's own SearXNG, with no key and nothing of the request it answers passed on.)
 
 Here is what we wrote next to that change:
 

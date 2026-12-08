@@ -1126,6 +1126,12 @@ function ragScrubWeightAnnotations(text, terms) {
 
 async function buildContextMessages(thread, card, opts) {
   opts = opts || {};
+  // A lore pass this device left unfinished in this conversation -- the page
+  // was frozen, reloaded or discarded while it ran -- is settled before a new
+  // one can start over the same messages (1.8.2, js/07-prompt.js).
+  if (!opts.diag && typeof loreSettleThread === 'function') {
+    try { await loreSettleThread(thread); } catch (e) { console.warn('[lore] settle:', e && e.message); }
+  }
   // Per-card, falling back to the model's detected context.
   const tokenLimit = resolveContextLimit(card);
   // The four fractions below are the character's own since roadmap 1.7.7
@@ -1284,11 +1290,17 @@ async function buildContextMessages(thread, card, opts) {
 
     // Walk oldest-first within the archivable range, marking messages
     // until we've freed enough — or run out of archivable candidates.
+    //
+    // HELD, not archived (1.8.2). They are archived only once the pass has
+    // stored an entry for them (or failed in a way that is the model's own);
+    // a pass that is interrupted lets them go and they stay in context. See
+    // LORE PASSES THAT OUTLIVE THE PAGE in js/07-prompt.js.
+    const _pass = (typeof loreNewPassId === 'function') ? loreNewPassId() : String(Date.now());
     const toArchive = [];
     let freed = 0;
     for (let i = 0; i < firstArchivable; i++) {
       const m = liveMsgs[i];
-      m.archived = true;
+      m.loreHold = _pass;
       toArchive.push(m);
       freed += liveCosts[i];
       if (freed >= tokensToFree) break;
@@ -1315,7 +1327,7 @@ async function buildContextMessages(thread, card, opts) {
     if (toArchive.length === 0 && (usedTokens + liveTokens) > budget && liveMsgs.length > 2) {
       for (let i = 0; i < liveMsgs.length - 2; i++) {
         const m = liveMsgs[i];
-        m.archived = true;
+        m.loreHold = _pass;
         toArchive.push(m);
         freed += liveCosts[i];
         if ((usedTokens + liveTokens - freed) <= budget) break;
@@ -1344,51 +1356,87 @@ async function buildContextMessages(thread, card, opts) {
       // as the no-room case rather than trusting this number.
       // A group chat's messages go to the summariser with their speakers
       // named, or it could only say "Assistant" for every member.
+      // The pass, as the lore code needs it to outlive this page (1.8.2):
+      // which conversation, the pass id its held messages carry, and the lore
+      // it started from. compressWithCardModel adds the model it borrowed.
+      const _run = { thread: thread, pass: _pass, before: _loreBefore, count: toArchive.length,
+                     cardId: (card && card.id) || null, startedAt: Date.now(), jobIds: [] };
       const _produced = await compressWithCardModel(summary,
-        groupCtx ? groupCtx.forLore(toArchive) : toArchive, _authored, tokenLimit, card);
-      // Not setThreadLore directly: the await above is seconds long on a local
-      // model, and the summary is hand-editable, so what is stored now may no
-      // longer be what this pass started from. See mergeLoreAfterPass.
-      const _merge = mergeLoreAfterPass(thread, _loreBefore, _produced);
-      summary = _merge.lore;
+        groupCtx ? groupCtx.forLore(toArchive) : toArchive, _authored, tokenLimit, card, _run);
+      const _kind = (typeof _loreLastKind !== 'undefined') ? _loreLastKind : 'ok';
+      const _jobId = _run.jobIds.length ? _run.jobIds[_run.jobIds.length - 1] : null;
 
-      // Record what this pass actually did. Without a before/after size you
-      // cannot tell a summary that is absorbing new events from one that is
-      // simply accreting — which is exactly how the repeated-location bug
-      // hid: every pass "worked", and only the growth curve showed it was
-      // appending rather than rewriting.
-      //
-      // Snapshots are capped at the last 6 passes so a long thread does not
-      // carry an unbounded audit trail around in state.
-      try {
-        if (!Array.isArray(thread.loreLog)) thread.loreLog = [];
-        thread.loreLog.push({
-          at: Date.now(),
-          folded: toArchive.length,
-          before: _loreBefore.length,
-          after: (summary || '').length,
-          summary: summary || '',
-          // null when the pass produced a summary; a reason string when it
-          // gave up. A row with before === after AND a reason is a failure
-          // wearing the same clothes as a no-op.
-          why: (typeof _loreLastOutcome !== 'undefined') ? _loreLastOutcome : null,
-          // The inspector used to infer failure from after === 0. That no
-          // longer holds: a failed pass now writes a gap marker, so
-          // `after` is non-zero and the row would read as a note rather
-          // than a fault. Record the verdict instead of deriving it.
-          // Absent on rows written before this change, which is why the
-          // inspector keeps the old check as a fallback.
-          failed: (typeof _loreLastKind !== 'undefined')
-                  && _loreLastKind !== 'ok' && _loreLastKind !== 'skip',
-          // Set when the summary was hand-edited while this pass was in
-          // flight. Recorded rather than left to be noticed: a row whose
-          // `after` does not follow from its `before` otherwise looks like
-          // the pass misbehaving.
-          editedDuringPass: _merge.merged || _merge.dropped || false,
-          beatDropped: _merge.dropped || false
-        });
-        while (thread.loreLog.length > 6) thread.loreLog.shift();
-      } catch (e) { /* telemetry must never break a turn */ }
+      if (_kind === 'interrupted') {
+        // Stopped, left, superseded, the server restarted: nothing of the
+        // model's doing. The hold is let go -- nothing archived, nothing
+        // written, no gap marker -- and the next turn tries again. The trim
+        // safety net below keeps this one turn inside its budget.
+        if (typeof loreReleaseHold === 'function') loreReleaseHold(thread, _pass);
+        summary = getThreadLore(thread);
+        const _now = (summary || '').length;
+        const _row = { at: Date.now(), folded: 0, before: _now, after: _now, summary: summary || '',
+                       why: (typeof _loreLastOutcome !== 'undefined') ? _loreLastOutcome : 'interrupted',
+                       failed: false, interrupted: true, job: _jobId };
+        if (typeof loreLogPush === 'function') loreLogPush(thread, _row);
+      } else {
+        // Stored -- or failed in a way that is the model's own, which writes
+        // the gap marker as it always has. Either way the held messages are
+        // now archived: the same messages, found by the pass's mark.
+        if (typeof loreArchiveHeld === 'function') loreArchiveHeld(thread, _pass);
+        else for (const m of toArchive) { m.archived = true; delete m.loreHold; }
+        // Not setThreadLore directly: the await above is seconds long on a local
+        // model, and the summary is hand-editable, so what is stored now may no
+        // longer be what this pass started from. See mergeLoreAfterPass.
+        const _merge = mergeLoreAfterPass(thread, _loreBefore, _produced);
+        summary = _merge.lore;
+
+        // Record what this pass actually did. Without a before/after size you
+        // cannot tell a summary that is absorbing new events from one that is
+        // simply accreting — which is exactly how the repeated-location bug
+        // hid: every pass "worked", and only the growth curve showed it was
+        // appending rather than rewriting.
+        //
+        // Snapshots are capped at the last 6 passes so a long thread does not
+        // carry an unbounded audit trail around in state.
+        try {
+          if (!Array.isArray(thread.loreLog)) thread.loreLog = [];
+          thread.loreLog.push({
+            at: Date.now(),
+            folded: toArchive.length,
+            before: _loreBefore.length,
+            after: (summary || '').length,
+            summary: summary || '',
+            // null when the pass produced a summary; a reason string when it
+            // gave up. A row with before === after AND a reason is a failure
+            // wearing the same clothes as a no-op.
+            why: (typeof _loreLastOutcome !== 'undefined') ? _loreLastOutcome : null,
+            // The inspector used to infer failure from after === 0. That no
+            // longer holds: a failed pass now writes a gap marker, so
+            // `after` is non-zero and the row would read as a note rather
+            // than a fault. Record the verdict instead of deriving it.
+            // Absent on rows written before this change, which is why the
+            // inspector keeps the old check as a fallback.
+            failed: (typeof _loreLastKind !== 'undefined')
+                    && _loreLastKind !== 'ok' && _loreLastKind !== 'skip',
+            // Set when the summary was hand-edited while this pass was in
+            // flight. Recorded rather than left to be noticed: a row whose
+            // `after` does not follow from its `before` otherwise looks like
+            // the pass misbehaving.
+            editedDuringPass: _merge.merged || _merge.dropped || false,
+            beatDropped: _merge.dropped || false,
+            // The job that wrote it (1.8.2), or null for a pass the page streamed.
+            job: _jobId
+          });
+          while (thread.loreLog.length > 6) thread.loreLog.shift();
+        } catch (e) { /* telemetry must never break a turn */ }
+      }
+
+      // Done with the pass: the breadcrumb goes in the same committed write as
+      // the conversation it describes, then the server forgets the jobs.
+      if (typeof loreCrumbFor === 'function' && loreCrumbFor(thread.id)) {
+        await loreCrumbDrop(thread.id, thread, _pass);
+      }
+      if (typeof ackJob === 'function') for (const id of _run.jobIds) ackJob(id);
 
       // Persistent marker so the user can see the compression event while
       // the post-compression COT streams in. summarizeForLore's transient
@@ -1403,7 +1451,6 @@ async function buildContextMessages(thread, card, opts) {
       // messages and then failed to summarise them. That is the most
       // misleading moment in the whole feature: the user is told their
       // history was preserved at the exact instant it was dropped.
-      const _kind = (typeof _loreLastKind !== 'undefined') ? _loreLastKind : 'ok';
       pendingLoreCompressionNote = {
         count: toArchive.length,
         threadId: thread.id,
@@ -1411,7 +1458,10 @@ async function buildContextMessages(thread, card, opts) {
         reason: (_kind === 'ok' || _kind === 'skip')
           ? null
           : ((typeof _loreLastOutcome !== 'undefined' && _loreLastOutcome)
-             || 'compression did not complete')
+             || 'compression did not complete'),
+        // Interrupted passes keep their messages (1.8.2): the banner says so
+        // rather than claiming they were dropped.
+        jobId: _jobId
       };
 
       // Recompute post-archive state. usedTokens now reflects the new

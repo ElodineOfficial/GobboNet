@@ -47,6 +47,17 @@
   text-transform: none;    /* it is prose, not a label */
   letter-spacing: 0.4px;
 }
+/* A pass that was interrupted (1.8.2): Stop, the page left, the server
+   restarted. Nothing was lost -- the messages stayed in the conversation and
+   the next turn tries again -- so it reads as a note, not the amber warning
+   above: the ordinary banner's colours, a dashed edge, prose rather than a
+   label. */
+.lore-banner-retry {
+  border-style: dashed;
+  max-width: 78%;
+  text-transform: none;
+  letter-spacing: 0.4px;
+}
 .lore-inspect-link {
   text-decoration: underline;
   opacity: 0.75;
@@ -56,6 +67,11 @@
 
 /* ---- modal body ---- */
 .modal.lore-inspect { max-width: 720px; }
+
+/* .btn sets display:inline-flex, which beats the hidden attribute, so the
+   editor's CANCEL and SAVE showed outside edit mode too (1.8.1). Found while
+   testing 1.8.2; scoped to this modal, whose buttons are toggled that way. */
+#lore-inspect-modal .btn[hidden] { display: none; }
 
 .lore-section-label {
   font-size: 11px;
@@ -159,6 +175,9 @@
    read identically to a genuine no-op, so the row itself has to say. */
 .lore-history tr.lore-failed td { color: rgba(232, 179, 74, 0.85); }
 .lore-history tr.lore-failed td:first-child::after { content: ' !'; font-weight: 700; }
+/* Interrupted and retried (1.8.2): muted, and marked with a return arrow. */
+.lore-history tr.lore-interrupted td { opacity: 0.6; }
+.lore-history tr.lore-interrupted td:first-child::after { content: ' \21BA'; }
 
 /* ========================================================
    LORE EDITOR
@@ -202,3 +221,17 @@
   .lore-edit-input { min-height: 200px; font-size: 11px; }
   .lore-edit-meter { text-align: left; }
 }
+
+/* A reply the page lost before it began (1.8.2, js/10-chat.js): the note and
+   its two buttons on one line, wrapping on a phone. */
+.turn-interrupted {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  max-width: 78%;
+  text-transform: none;
+  letter-spacing: 0.4px;
+}
+.turn-interrupted .btn { padding: 4px 12px; font-size: 11px; }

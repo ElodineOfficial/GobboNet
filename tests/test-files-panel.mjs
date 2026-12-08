@@ -381,7 +381,7 @@ console.log('\n=== the page ===');
   ok(HTML.indexOf('id="files-panel"') > HTML.indexOf('</main>') && HTML.indexOf('id="files-panel"') < HTML.indexOf('<!-- SETTINGS MODAL'), 'beside the chat, inside the app');
   ok(/<script src="js\/26-mcp\.js"><\/script>\n<script src="js\/27-files-panel\.js"><\/script>/.test(HTML) && /href="css\/20-files-panel\.css"/.test(HTML), 'its script and stylesheet load');
   ok(/@media \(max-width: 900px\)[\s\S]*#files-panel \{\s*position: fixed;\s*inset: 0;/.test(CSS), 'on a narrow screen it covers the chat instead');
-  const box = slice(HTML, 'id="files-panel-group"', '<label for="set-apikey">');
+  const box = slice(HTML, 'id="files-panel-group"', 'id="web-search-group"');
   ok(/id="set-files-auto-open"/.test(box) && /id="set-files-fold"/.test(box) && /id="set-files-run-scripts"/.test(box), 'CONFIG has its three settings');
   const hint = /<div class="form-hint"[^>]*>([^<]*(?:&#128196;[^<]*)?)<button type="button" class="tip-btn" aria-label="More about the Files panel"/.exec(box);
   ok(hint && hint[1].replace(/&#\d+;/g, '').split(/[.!?](\s|$)/).filter(x => x && x.trim()).length === 1, 'the line before "?" is one sentence', hint && hint[1]);

@@ -2,7 +2,7 @@
 
 Install the package with dnf:
 
-    sudo dnf install ./gobbonet-1.8.1-*.fedora.x86_64.rpm
+    sudo dnf install ./gobbonet-1.8.2-*.fedora.x86_64.rpm
 
 Then run `gobbonet` as yourself (not with sudo), or open GobboNet from the
 application menu. The first launch opens the setup wizard in your browser.
@@ -17,7 +17,7 @@ package, `openssl3-libs`, alongside GobboNet for that reason; there is nothing
 to do by hand. On Fedora 43 and 44 the system OpenSSL is version 3 already.
 
 The setup and launch flow matches the Debian package, and so do the Go server
-and the llama.cpp b10456 engine: same builds. Program files live under
+and the llama.cpp b12774 engine: same builds. Program files live under
 /usr/lib64/gobbonet. Your configuration, chats and models live in your own
 folders (~/.config/gobbonet and ~/.local/share/gobbonet, or the data folder you
 chose during setup).
@@ -45,7 +45,7 @@ first -- it asks about the models separately -- and then remove the package.
 `gobbonet uninstall` ends by naming that command.
 
 This is an unsigned local RPM for Fedora x86_64. Its dependency resolution,
-installation, upgrade from 1.7.9, removal, first-run setup and a chat answered
+installation, upgrade from 1.8.1, removal, first-run setup and a chat answered
 by the bundled engine were tested against Fedora 43, 44, 45 and Rawhide.
 SELinux on a real desktop and GPU inference on real hardware still need testing
 on Fedora hardware.

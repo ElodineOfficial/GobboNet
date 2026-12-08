@@ -119,7 +119,7 @@ server's own `.gobbonet-ui` stamp.
 `__provides_exclude_from` covers the whole private directory, so the package
 never advertises `libggml-base.so()(64bit)` and the rest system-wide, where an
 unrelated package could satisfy a dependency against a copy of llama.cpp that
-disappears when GobboNet is removed. `Provides: bundled(llama.cpp) = b10456` is
+disappears when GobboNet is removed. `Provides: bundled(llama.cpp) = b12774` is
 declared so a security response can find the bundled copy.
 
 **No stripping, no debuginfo.** `%global __os_install_post %{nil}` and
@@ -159,7 +159,7 @@ NOKEY before the import, installed after it.
 
 ## Engine
 
-Same pinned build as the deb — `b10456`, verified against `engine.sha256`,
+Same pinned build as the deb — `b12774`, verified against `engine.sha256`,
 which stays the single source for that build and its hashes. Three ways to
 supply it:
 
@@ -243,7 +243,7 @@ user, is what clears them.
 
 `gobbonet.spec` (but for its changelog entry), `build-rpm.sh`, `check-rpm.sh`
 and the engine are 1.7.9's. So the package is too: the same 72 requirements,
-4 recommends and `bundled(llama.cpp) = b10456`, the same scriptlets, and the
+4 recommends and `bundled(llama.cpp) = b12774`, the same scriptlets, and the
 same 79 files, folders and links, with the same modes and owners. What changed
 is in seven of the files it carries: the program, the launcher, the setup page
 (`gobbonet-setup.py` and `wizard.html`), the catalogue, `ENGINE.txt`'s
@@ -259,7 +259,7 @@ file, byte for byte:
 
 ```sh
 cd GobboNet/installer-fedora       # in the extracted ZIP, with rpm 4.19.1 first on PATH
-mkdir -p vendor && cp /path/to/llama-b10456-bin-ubuntu-vulkan-x64.tar.gz vendor/
+mkdir -p vendor && cp /path/to/llama-b12774-bin-ubuntu-vulkan-x64.tar.gz vendor/
 GOBBONET_BIN="$PWD/../linux-amd64/gobbonet" SKIP_ENGINE_FETCH=1 \
     SOURCE_DATE_EPOCH="$(git -C /path/to/the/repo log -1 --format=%ct v1.8.0)" \
     bash ./build-rpm.sh
@@ -282,3 +282,40 @@ config and model; first runs whose pages match 1.7.9's but for the location
 page and the model page's note; chats answered by the bundled engine; a first
 run stopped part way; `dnf remove`, which leaves the users' files alone; and
 `gobbonet uninstall`, which leaves nothing of GobboNet's.
+
+## 1.8.2: the same package, for the 1.8.2 payload
+
+`gobbonet.spec` (but for its 1.8.2-1 changelog entry), `build-rpm.sh` and
+`check-rpm.sh` are 1.8.1's. What the package carries changed in four files,
+the program, `models.ini`, `wizard.html` and `FEDORA.md`, and in the engine,
+llama.cpp b12774 in place of b10456: its libraries are `.so.1`, it adds
+`llama-connect` and drops two tools, and it asks for one requirement more,
+`libc.so.6(GLIBC_2.9)(64bit)`. The scriptlets, the recommends and every path
+outside the engine folder are 1.8.1's.
+
+**How it was built.** From the extracted 1.8.2 update ZIP, with rpm 4.19.1, as
+above. The ZIP was built from a copy of the tree without git: its programs say
+`1.8.2-go-nogit.20261204`, so the package is
+`gobbonet-1.8.2-1.go.nogit.20261204.fedora.x86_64.rpm`, and there is no
+commit time to take, so `SOURCE_DATE_EPOCH` is the start of that day:
+
+```sh
+cd GobboNet/installer-fedora       # in the extracted ZIP, with rpm 4.19.1 first on PATH
+mkdir -p vendor && cp /path/to/llama-b12774-bin-ubuntu-vulkan-x64.tar.gz vendor/
+GOBBONET_BIN="$PWD/../linux-amd64/gobbonet" SKIP_ENGINE_FETCH=1 \
+    SOURCE_DATE_EPOCH=1796342400 bash ./build-rpm.sh
+```
+
+The same toolchain rebuilds the official 1.8.1 package byte for byte, from
+`git archive` of the 1.8.1 commit on main (`2461fde`), its own program, the
+b10456 archive and `SOURCE_DATE_EPOCH=1794589088`.
+
+**How it was checked** (`docs/changelog/CHANGELOG-1.8.2-fedora-installer.md`
+has the details): `check-rpm.sh`; tag by tag and file by file against the
+official 1.8.1; rpmlint, which finds 1.8.1's findings but for the engine's
+tools; `test-in-fedora.sh` on Fedora 43, 44, 45 and Rawhide, upgrading from
+1.8.1; and, on Fedora 45, an ordinary user with headless Chromium as the
+browser: an upgrade from 1.8.1 with dnf that went straight into the chat with
+the same password and conversation; first runs whose pages match 1.8.1's but
+for the model page; chats answered by the bundled engine; `dnf remove`; and
+`gobbonet uninstall`.

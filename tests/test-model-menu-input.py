@@ -23,6 +23,12 @@ leaves the variable as it was (here: undefined, because the line before clears
 it). That is the property the existing ENTER-for-recommended default and the
 EOF cap both depend on.
 
+1.8.2 added O, which reprints the menu with its OLDER MODELS section. That is
+a goto out of the block, to :show_catalog; the interpreter records where it
+left for and stops there, as cmd would carry on from that label. The menu's
+own text is run through the same interpreter too, with and without the older
+section, so what each way prints is what launch.bat prints.
+
 Run: python3 tests/test-model-menu-input.py
 """
 import pathlib
@@ -116,6 +122,8 @@ class Cmd:
         self.inputs = list(inputs)   # None = end of input
         self.out = []
         self.prompts = 0
+        self.prompt_texts = []
+        self.left_for = None         # a label outside the block, when it went there
 
     def expand(self, s, loopvar=None):
         if loopvar:
@@ -153,6 +161,7 @@ class Cmd:
             return
         m = re.match(r'^set /p "(\w+)=(.*)"$', line)
         if m:
+            self.prompt_texts.append(m.group(2))
             self.prompts += 1
             if self.prompts > 50:
                 raise RuntimeError("runaway prompt loop")
@@ -204,7 +213,10 @@ class Cmd:
                 return
             except Goto as g:
                 if g.label not in labels:
-                    raise Unsupported("goto outside the block: " + g.label)
+                    # Leaving the block: cmd would carry on at that label,
+                    # somewhere this test does not run. Say where, and stop.
+                    self.left_for = g.label
+                    return
                 i = labels[g.label]
 
 
@@ -252,10 +264,35 @@ for good in ["12", "13", "14", "15", "16", "17"]:
     c = menu([good])
     ok(c.env.get("MODEL_CHOICE") == good and hints(c) == 0, f"{good!r} is taken first time")
 
-print("\n=== things that are not 1-17 ===")
-for bad in ["Y", "yes", "n", "0", "18", "3a", " 3", "3 ", "-1", "1.5", "ten", "11 "]:
+print("\n=== the eight added in 1.8.2 are answers too ===")
+for good in [str(n) for n in range(18, 26)]:
+    c = menu([good])
+    ok(c.env.get("MODEL_CHOICE") == good and hints(c) == 0, f"{good!r} is taken first time")
+
+print("\n=== things that are not 1-25 ===")
+for bad in ["Y", "yes", "n", "0", "26", "3a", " 3", "3 ", "-1", "1.5", "ten", "11 ", "OO", "older", " O"]:
     c = menu([bad, "7"])
     ok(c.env.get("MODEL_CHOICE") == "7" and hints(c) == 1, f"{bad!r} is asked again")
+
+print("\n=== O lists the older models (1.8.2) ===")
+for o in ["O", "o"]:
+    c = menu([o])
+    ok(c.left_for == "show_catalog", f"{o!r} goes back to the menu", repr(c.left_for))
+    ok(c.env.get("SHOW_OLDER") == "1", "with the OLDER MODELS section switched on")
+    ok(hints(c) == 0 and c.prompts == 1, "and is not counted as a wrong answer")
+c = menu(["O"], rec="5")
+ok(c.left_for == "show_catalog" and c.env.get("MODEL_CHOICE") != "5", "O is not taken as ENTER for the recommendation")
+c = menu(["3"])
+ok(c.env.get("MODEL_CHOICE") == "3" and c.left_for is None, "an older model's number works without O first")
+c = menu(["10"])
+ok(c.env.get("MODEL_CHOICE") == "10", "including a two-digit one")
+c = menu(["7"])
+ok(c.prompt_texts == ["  Your choice [1-25, or O for older models]: "], "the prompt offers O while the section is hidden",
+   repr(c.prompt_texts))
+c = Cmd({"REC": "0", "SHOW_OLDER": "1"}, ["7"])
+c.run(PROGRAM)
+ok(c.prompt_texts == ["  Your choice [1-25]: "], "and stops offering it once the section is shown", repr(c.prompt_texts))
+ok(c.env.get("MODEL_CHOICE") == "7", "where the numbers work as before")
 
 print("\n=== no console behind it (input at EOF) ===")
 c = menu([None] * 100, rec="0")
@@ -269,7 +306,7 @@ ok(c.env.get("MODEL_CHOICE") == "2", "four bad answers then a good one still get
 
 print("\n=== the block around it ===")
 src_block = "\r\n".join(lines[start:end])
-for i, n in enumerate(list(range(1, 11)) + list(range(12, 18)), 1):
+for i, n in enumerate(list(range(1, 11)) + list(range(12, 26)), 1):
     ok(re.search(r'^if "!MODEL_CHOICE!"=="%d" \(\r?$' % n, RAW, re.M) is not None,
        f"[{n}] still has its download branch")
 ok(re.search(r'^if "!MODEL_CHOICE!"=="11"', RAW, re.M) is None,
@@ -280,6 +317,36 @@ ok(all("(" not in l and ")" not in l for l in inside_blocks),
 ok(re.search(r"(?i)setlocal\s+enabledelayedexpansion", RAW) is not None,
    "delayed expansion is on, which the !VAR! reads inside the block rely on")
 ok(RAW.count("\n") == RAW.count("\r\n"), "launch.bat is still CRLF throughout")
+
+# --------------------------------------------------------------------------
+# The menu itself (1.8.2): the text from the SMALL heading to the MANUAL one,
+# run through the same interpreter, without and with the older section.
+# --------------------------------------------------------------------------
+print("\n=== the menu, without and with OLDER MODELS ===")
+m_start = next((i for i, l in enumerate(lines) if l.startswith("echo   -- SMALL")), None)
+m_end = next((i for i, l in enumerate(lines) if i > (m_start or 0) and l.startswith("echo   -- MANUAL")), None)
+MENU = parse([l for l in lines[m_start:m_end] if l.strip() and not l.strip().startswith("::")])
+OLDER = {3, 7, 9, 10, 14, 17}
+
+
+def shown(show_older):
+    env = {"SHOW_OLDER": "1"} if show_older else {}
+    c = Cmd(env, [])
+    c.run(MENU)
+    return c, {int(n) for n in re.findall(r"^\s*\[\s*(\d+)\]", "\n".join(c.out), re.M)}
+
+
+c, nums = shown(False)
+ok(nums == (set(range(1, 11)) | set(range(12, 26))) - OLDER,
+   "by default the menu lists the 18 current models", repr(sorted(nums)))
+ok(any("Type O to list them" in l for l in c.out), "and says how to see the other six")
+ok(c.left_for is None, "without leaving the menu text")
+c, nums = shown(True)
+ok(nums == set(range(1, 11)) | set(range(12, 26)), "after O it lists all 24", repr(sorted(nums)))
+ok(not any("Type O to list them" in l for l in c.out), "and no longer offers O")
+older_at = next(i for i, l in enumerate(c.out) if "OLDER MODELS" in l)
+ok({int(n) for n in re.findall(r"^\s*\[\s*(\d+)\]", "\n".join(c.out[older_at:]), re.M)} == OLDER,
+   "the six are under the OLDER MODELS heading, and nothing else is")
 
 print(f"\n{passed} passed, {failed} failed")
 sys.exit(1 if failed else 0)

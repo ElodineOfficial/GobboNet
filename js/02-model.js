@@ -47,8 +47,22 @@ async function loadActiveModel() {
     if (!r.ok) return;
     const data = await r.json();
     _currentModelFile = data.ggufFile || null;
-    // Prefer registry entry if we know this model, else build from JSON
-    activeModel = MODEL_REGISTRY[data.id] || {
+    // Prefer the registry's name and hint if we know this model, else build
+    // from JSON. Either way the numbers are the server's: maxCtx is the
+    // model's own (read from its file), defaultCtx is the context the engine
+    // was actually started with, and the family and thinking format come from
+    // its template. The registry's figures are a family-wide guess -- Gemma 4's
+    // says 256K and 16K for a whole line whose E2B takes 128K and runs at 32K
+    // -- and taking them over the server's let a card's Auto budget ask an
+    // engine started at 8K for 16K (1.8.2). A copy, so the shared registry
+    // entry is never written to.
+    const reg = MODEL_REGISTRY[data.id];
+    activeModel = reg ? Object.assign({}, reg, {
+      family: data.family || reg.family,
+      maxCtx: data.maxCtx || reg.maxCtx,
+      defaultCtx: data.defaultCtx || reg.defaultCtx,
+      thinkingFormat: data.thinkingFormat || reg.thinkingFormat,
+    }) : {
       name: data.name || data.ggufFile || 'Unknown Model',
       family: data.family || 'custom',
       maxCtx: data.maxCtx || 131072,
@@ -107,6 +121,9 @@ function identifyModelFromFilename(filename) {
   // gpt-oss — Harmony channel format
   if (/gpt[\-_.]?oss/.test(f))    return { id: 'gpt-oss',  family: 'gpt-oss',  thinkingFormat: 'harmony' };
 
+  // Muse (Meta, 1.8.2). The server splits its reasoning out, so 'none' here.
+  if (/muse[\-_.]?glimmer/.test(f)) return { id: 'muse-glimmer', family: 'muse', thinkingFormat: 'none' };
+
   // Gemma family — most specific first
   if (/gemma.?4/.test(f))         return { id: 'gemma4',   family: 'gemma',    thinkingFormat: 'gemma' };
   if (/gemma.?3/.test(f))         return { id: 'gemma3',   family: 'gemma',    thinkingFormat: 'none' };
@@ -127,6 +144,7 @@ function identifyModelFromFilename(filename) {
   // (ps1 emits id, chat.html displays it). Order: most specific first.
   //
   // Coverage:
+  //   glm-47-flash - GLM-4.7-Flash (30B-A3B MoE, thinking; 1.8.2)
   //   glm-flash   - GLM-4.5V-Flash / 4.6V-Flash (9B dense, thinking, vision)
   //   glm-air     - GLM-4.5-Air / 4.6-Air (106B MoE, workstation+)
   //   glm-z1-32b  - GLM-Z1-32B-0414 / Rumination-32B (reasoning, 24 GB)
@@ -134,6 +152,8 @@ function identifyModelFromFilename(filename) {
   //   glm-4-32b   - GLM-4-32B-0414 instruct (non-thinking, 24 GB)
   //   glm-big-moe - GLM-4.5/4.6/4.7/5/5.1 flagship MoE (multi-GPU)
   //   glm-4-9b    - GLM-4-9B-Chat 2024 original (non-thinking, 8 GB)
+  if (/glm[\-_.]?4\.7[\-_.]?flash/.test(f))
+                                  return { id: 'glm-47-flash', family: 'glm',  thinkingFormat: 'deepseek' };
   if (/glm[\-_.]?\d(?:\.\d)?v[\-_.]?flash|glm[\-_.]?v[\-_.]?flash|glm[\-_.]?flash/.test(f))
                                   return { id: 'glm-flash',   family: 'glm',   thinkingFormat: 'deepseek' };
   if (/glm[\-_.]?\d(?:\.\d)?[\-_.]?air|glm[\-_.]?air/.test(f))
@@ -178,7 +198,7 @@ function identifyModelFromFilename(filename) {
   // "Rocinante-12B", "Magnum-v4-12B"), so the plain mistral rule below would
   // miss them. The actual --jinja workaround lives in launch.bat; here we
   // just need the id to match MODEL_REGISTRY['mistral-nemo'] for display.
-  if (/mistral[\-_.]?nemo|(?:^|[\-_.])mn[\-_]|nemo/.test(f))
+  if (/mistral[\-_.]?nemo|(?:^|[\-_.])mn[\-_]|nemo|rocinante|violet[\-_]?lotus|magnum/.test(f))
                                   return { id: 'mistral-nemo', family: 'mistral', thinkingFormat: 'none' };
   // Mistral Small 24B finetunes (Cydonia v4+, Asmodeus) — none of these
   // carry "mistral" in the filename, so without an explicit rule they fall
@@ -187,6 +207,10 @@ function identifyModelFromFilename(filename) {
   // message normalizer, so no special launch.bat flags are needed here.
   if (/cydonia|asmodeus|mistral[\-_.]?small/.test(f))
                                   return { id: 'mistral-small', family: 'mistral', thinkingFormat: 'none' };
+  // The other Tekken-tokenizer models, which the server finds by their
+  // tokenizer: none of these names contains "mistral".
+  if (/ministral|magistral|devstral/.test(f))
+                                  return { id: 'mistral-tekken', family: 'mistral', thinkingFormat: 'none' };
   if (/mistral|mixtral/.test(f))  return { id: 'mistral',  family: 'mistral',  thinkingFormat: 'none' };
   if (/phi/.test(f))              return { id: 'phi',      family: 'phi',      thinkingFormat: 'none' };
 
@@ -779,10 +803,12 @@ function showModelSwitchToast(msg, kind, ms) {
   }
 }
 
-const SEARCH_PROXY_URL = IS_SERVED ? window.location.origin + '/search' : 'http://127.0.0.1:11435';
+// Web search (1.8.2): this server's own routes, not a proxy. There is nothing
+// to reach from a page opened as a file, which says so (js/11-search.js).
+const SEARCH_URL = IS_SERVED ? window.location.origin + '/search' : '';
 
-// Embedding service (Retriever A + semantic backstop). Mirrors LLAMA_URL /
-// SEARCH_PROXY_URL exactly: when served over http, the file server's /embed
+// Embedding service (Retriever A + semantic backstop). Mirrors LLAMA_URL
+// exactly: when served over http, the file server's /embed
 // reverse-proxy route reaches the loopback embed llama-server (and inherits
 // the session-cookie auth for free); on file:// it talks straight to loopback.
 // OPTIONAL INFRA: if this server is down or never installed, embedText()
@@ -1323,8 +1349,16 @@ async function loadModelCatalog() {
       bits.push('About ' + data.freeGB.toFixed(1) + ' GB free on this disk.');
     }
     if (data.source === 'bundled') {
-      bits.push('Showing the list that shipped with GobboNet \u2014 the online ' +
-                'catalogue could not be reached.');
+      // Three reasons, told apart (1.8.2): an online list that is switched off
+      // in config.toml was never asked, so "could not be reached" was wrong;
+      // and one made for an older GobboNet is set aside by the server, since
+      // the list this version shipped with is newer (internal/catalog).
+      const said = re => Array.isArray(data.notes) && data.notes.some(n => re.test(String(n)));
+      bits.push(said(/switched off/)
+        ? 'Showing the list that shipped with GobboNet \u2014 the online catalogue is switched off (model_catalog_remote in config.toml).'
+        : said(/shipped with this version is newer/)
+          ? 'Showing the list that shipped with this version of GobboNet \u2014 it is newer than the online catalogue.'
+          : 'Showing the list that shipped with GobboNet \u2014 the online catalogue could not be reached.');
     } else if (data.source === 'cache') {
       bits.push('Showing the last catalogue downloaded.');
     }
@@ -1360,6 +1394,11 @@ async function loadModelCatalog() {
    without a GPU it is roughly the system memory the model wants instead.
 
    The choice lasts while the page is open, and starts at ALL MODELS / ANY SIZE.
+
+   LIST (1.8.2) is CURRENT MODELS or OLDER MODELS. A model the catalogue marks
+   `legacy` -- one launch.bat's menu keeps under OLDER MODELS until O is typed --
+   is listed only under OLDER MODELS, and nothing else is. Both lists download
+   the same way. The row shows only when the catalogue has an older model.
 ================================================================ */
 const CATALOG_SIZE_CLASSES = [
   { key: 'light',  label: 'Light',  maxGB: 8 },
@@ -1367,7 +1406,13 @@ const CATALOG_SIZE_CLASSES = [
   { key: 'heavy',  label: 'Heavy',  maxGB: Infinity },
 ];
 let _catalogModels = [];
-let _catalogFilter = { type: 'all', size: 'any' };
+let _catalogFilter = { type: 'all', size: 'any', list: 'current' };
+
+/** True when the catalogue has at least one older model to put behind the
+ *  OLDER MODELS button. */
+function catalogHasOlder(models) {
+  return (models || []).some(m => m && m.legacy === true);
+}
 
 /** Light / Medium / Heavy for a model's GPU memory figure, or null when the
  *  catalogue gives none -- such a model shows under ANY SIZE only. */
@@ -1378,6 +1423,9 @@ function catalogSizeClass(minVRAM) {
 }
 
 function catalogModelMatches(m, f) {
+  // Older models are listed under OLDER MODELS and only there. A filter with
+  // no list (an older caller) means the current list.
+  if ((m.legacy === true) !== (f.list === 'older')) return false;
   if (f.type !== 'all' && !(Array.isArray(m.buckets) && m.buckets.indexOf(f.type) >= 0)) return false;
   if (f.size === 'moe') return catalogTier(m) === 'moe';
   if (f.size !== 'any') {
@@ -1424,6 +1472,12 @@ function catalogArmed(index) {
 function showCatalogFilters(on) {
   const el = document.getElementById('model-catalog-filters');
   if (el) el.style.display = on ? '' : 'none';
+  // The LIST row only means something when there is an older model to show.
+  // Without one, the current list is the whole list.
+  const older = on && catalogHasOlder(_catalogModels);
+  const row = document.getElementById('model-catalog-list-row');
+  if (row) row.style.display = older ? 'flex' : 'none';
+  if (!older) _catalogFilter.list = 'current';
   paintCatalogFilters();
 }
 
@@ -1440,7 +1494,7 @@ function paintCatalogFilters() {
 }
 
 function setCatalogFilter(kind, value) {
-  if (kind !== 'type' && kind !== 'size') return;
+  if (kind !== 'type' && kind !== 'size' && kind !== 'list') return;
   _catalogFilter[kind] = value;
   paintCatalogFilters();
   renderCatalogList();
@@ -1455,8 +1509,18 @@ function renderCatalogList() {
   if (!box) return;
   box.innerHTML = '';
   const shown = _catalogModels.filter(m => catalogModelMatches(m, _catalogFilter));
+  if (_catalogFilter.list === 'older') {
+    // Said once, above the older list: what these are and that they still work.
+    const why = document.createElement('div');
+    why.className = 'form-hint catalog-older-note';
+    why.textContent = 'Older models: kept for setups that already use them. They download, ' +
+      'check and run as they always have; CURRENT MODELS has the newer picks.';
+    box.appendChild(why);
+  }
   if (shown.length === 0) {
-    box.textContent = 'No models match. Choose ALL MODELS or ANY SIZE to see more.';
+    const none = document.createElement('div');
+    none.textContent = 'No models match. Choose ALL MODELS or ANY SIZE to see more.';
+    box.appendChild(none);
     return;
   }
   const order = CATALOG_TIERS.map(t => t.key);

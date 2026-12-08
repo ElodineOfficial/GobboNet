@@ -43,8 +43,10 @@ merged, however useful they are otherwise.
 - **No telemetry, analytics, crash reporting or automatic update checks.**
 - **Nothing leaves the machine unless the user asked for it.** Engine and
   model downloads happen when the user picks them. Web search is the model for
-  anything else: off by default, clearly labelled, and it sends only the
-  search and the user's own search key.
+  anything else: off by default, clearly labelled, made by the server to a
+  fixed address with nothing forwarded, and it sends only the search -- to a
+  free service that needs no account (Wikipedia) or one the user runs
+  (SearXNG). No feature may depend on a company's free tier or a key.
 - **Every download is pinned by SHA-256**: the engine (`engine.sha256`), the
   model catalogue, the embedding model and every file of an endorsed mod. A
   new download needs a pin.

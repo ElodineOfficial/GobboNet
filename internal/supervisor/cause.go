@@ -17,7 +17,8 @@ import (
 // comes with one plain sentence and one thing to do. The markers are
 // llama.cpp b10456's own wording, read from its source: gguf.cpp,
 // llama-model-loader.cpp, llama-model.cpp, ggml-vulkan.cpp, ggml-cuda.cu,
-// ggml-backend.cpp. A later engine that rewords them falls back to the generic
+// ggml-backend.cpp -- and every one is still in b12774's libraries, the pin
+// since 1.8.2. A later engine that rewords them falls back to the generic
 // scan, which no longer lets the sign-off win either.
 
 // The cause keys. Stable: /swap-status carries them as "cause".
@@ -59,6 +60,12 @@ var summaryLines = []string{
 	"exiting due to model loading error",
 	"failed to load model",
 	"error: failed to load",
+	// b12774 (1.8.2) signs a failed context off twice more on the way out:
+	// "common_init_: failed to create context with model '...'" and
+	// "load_model: failed to create_context with model '...'". Neither says
+	// why; the line above them does.
+	"failed to create context with model",
+	"failed to create_context with model",
 }
 
 func isSummaryLine(lower string) bool {
@@ -144,8 +151,12 @@ func (r *ringBuffer) failure() *LoadError {
 // name follows it.
 const logRunMarker = "=== GobboNet: starting llama-server for "
 
-// listeningMarkers are llama-server's words for a load that worked.
-var listeningMarkers = []string{"server is listening on", "main: model loaded"}
+// listeningMarkers are llama-server's words for a load that worked, in every
+// build GobboNet has pinned. b10456 says "llama_server: model loaded" and
+// "server is listening on http://..."; b12774 (1.8.2) says "server_run_i:
+// model loaded" and "server_on_li: listening on http://...". Older ones said
+// "main: model loaded". Matched in lower case, as substrings.
+var listeningMarkers = []string{"server is listening on", ": model loaded", ": listening on http"}
 
 // LastRun is what llama-server.log says about the most recent engine run.
 type LastRun struct {

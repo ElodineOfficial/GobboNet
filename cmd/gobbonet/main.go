@@ -236,8 +236,8 @@ func usage() {
   gobbonet config keys
   gobbonet keyring init|list|set-recovery|recover [--config PATH]
   gobbonet decrypt [--config PATH] [--yes]
-  gobbonet update check [--config PATH]    (what ABOUT > CHECK FOR UPDATES finds)
-  gobbonet update keygen|manifest|sign|verify  (publishing a release; docs/UPDATES.md)
+  gobbonet update check [--config PATH] [--as VERSION] [--download]
+                                           (what ABOUT > CHECK FOR UPDATES finds; docs/UPDATES.md)
   gobbonet version [--json]
 `)
 }
@@ -523,6 +523,7 @@ func cmdServe(argv []string) error {
 	// After the chat model, so it is fitted to the GPU first (embed.go).
 	startEmbedding(os.Stdout, cfg, srv, sup)
 	reportMCPStartup(os.Stdout, cfg)
+	reportWebSearch(os.Stdout, cfg)
 
 	// Bind before the banner. A port that is already taken is the single most
 	// common startup failure and it used to print underneath "[OK] serving on

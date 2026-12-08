@@ -69,6 +69,7 @@ func TestShippedMoEModelsCarryASaneAllowance(t *testing.T) {
 		"Qwen_Qwen3.6-35B-A3B-Q4_K_M.gguf":         true,
 		"gpt-oss-20b-MXFP4.gguf":                   true,
 		"Qwen3-Coder-30B-A3B-Instruct-Q4_K_M.gguf": true,
+		"zai-org_GLM-4.7-Flash-Q4_K_M.gguf":        true,
 	}
 	got := 0
 	for _, e := range c.Entries {
@@ -143,6 +144,8 @@ func TestTheLiveListBorrowsTheMoEAllowance(t *testing.T) {
 func TestFetchFillsTheMoEAllowanceFromTheBundledList(t *testing.T) {
 	dir := t.TempDir()
 	body, _ := os.ReadFile(filepath.Join("testdata", "live-catalog.json"))
+	// Stamped for the client: a list older than it would be set aside whole.
+	body = stamp(t, body, "1.7.7")
 	cache, _ := json.Marshal(cacheFile{FetchedAt: time.Now(), Body: string(body)})
 	if err := os.WriteFile(filepath.Join(dir, cacheName), cache, 0o600); err != nil {
 		t.Fatal(err)

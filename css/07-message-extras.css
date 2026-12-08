@@ -67,6 +67,60 @@ a.search-entry-title:hover {
   word-break: break-all;
 }
 
+/* 1.8.2: whole articles. A line under the header says how much went to the
+   model; each result shows its first paragraph and opens to show the rest of
+   what went in; the exact text sent opens at the bottom. Opened, a result
+   scrolls in a box of its own and the list stops capping its height, so the
+   article is not read through two scroll bars. */
+.search-results-summary {
+  padding: 6px 14px;
+  font-size: 11px;
+  color: var(--cyan-mid);
+  border-bottom: 1px solid rgba(0, 243, 255, 0.08);
+}
+.search-entry-note {
+  font-size: 11px;
+  color: var(--cyan-dim);
+  margin-bottom: 3px;
+}
+.search-entry-more > summary,
+.search-raw > summary {
+  cursor: pointer;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--magenta);
+  margin: 3px 0;
+}
+.search-entry-more > summary:hover,
+.search-raw > summary:hover { color: var(--white); }
+.search-entry-full,
+.search-raw-text {
+  overflow-wrap: anywhere;
+  max-height: 60vh;
+  overflow-y: auto;
+  margin: 4px 0 6px;
+  padding: 6px 10px;
+  border-left: 2px solid var(--cyan-dim);
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--cyan-mid);
+}
+.search-entry-full p { margin: 0 0 6px; }
+.search-raw-text {
+  white-space: pre-wrap;
+  font-family: inherit;
+  font-size: 11px;
+  background: rgba(0, 0, 0, 0.25);
+}
+.search-entry-h {
+  margin: 10px 0 4px;
+  font-weight: 800;
+  color: var(--white);
+}
+.search-entry-h3, .search-entry-h4, .search-entry-h5, .search-entry-h6 { font-weight: 700; color: var(--cyan-bright); }
+.search-raw { padding: 2px 14px 8px; border-top: 1px solid rgba(0, 243, 255, 0.08); }
+.search-results-body:has(details[open]) { max-height: none; }
+
 /* ========================================================
    FILE BLOCKS — downloadable code output
 ======================================================== */

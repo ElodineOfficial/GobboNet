@@ -58,7 +58,10 @@ ok(!/<input[^>]*type="(text|search|email)"/.test(unlock), 'and no text box a pas
 console.log('\n=== every other password field is not a sign-in ===');
 const outside = markup.replace(unlock, '');
 const others = [...outside.matchAll(/<input\b[^>]*type="password"[^>]*>/g)].map(m => m[0]);
-ok(others.length >= 1, 'the Search API Key field is still a password field', String(others.length));
+// 1.8.2: the Search API Key field (#set-apikey) went with Ollama's search, so
+// the sign-in box is now the page's only password field and a saved password
+// has nowhere else to go. Any password field added later is held to the rule.
+ok(!/id="set-apikey"/.test(markup), 'the Search API Key field is gone (1.8.2): no second password field to fill');
 for (const f of others) {
   const id = (f.match(/id="([^"]+)"/) || [])[1];
   ok(/autocomplete="new-password"/.test(f), `#${id} is marked new-password, so a saved sign-in is never filled into it`, f);

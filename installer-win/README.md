@@ -224,6 +224,26 @@ matches 1.7.9's and 1.8.0's but for the version marks and the install's size;
 a fresh install, an upgrade over 1.7.9 and over 1.8.0, and an uninstall after
 an update. `docs/changelog/CHANGELOG-1.8.1-version-bump.md` has the details.
 
+## 1.8.2: the same installer, for the 1.8.2 payload
+
+1.8.1's script with the version moved: `APPVER` 1.8.2, `OutFile`
+`GobboNetSetup-1_8_2.exe` and `VIProductVersion` 1.8.2.0. Nothing else in the
+script, the pages or the art changed. Built the same way, from the extracted
+1.8.2 update ZIP, with the stub and plugins carrying the link times the
+official 1.8.1 installer's carry; its 67 files and their list are 1.8.1's, 31
+of the files changed.
+
+How it was checked: the same toolchain first rebuilt the official
+`GobboNetSetup-1_8_1-f212b3c.exe` byte for byte from the 1.8.1 script and that
+installer's own payload. Then, for 1.8.2: the payload is the ZIP's byte for
+byte; the compiled script lines up with 1.8.1's instruction for instruction,
+and differs in the title, `DisplayVersion` and an offset; under Wine 9.0 each
+page matches 1.8.1's but for the version marks and the install's size; a
+fresh install, an upgrade over 1.8.1, an uninstall after an update, and UPDATE
+NOW on the installed copy, from 1.8.2 to a 1.8.3 test build.
+`docs/changelog/CHANGELOG-1.8.2-windows-installer.md` has the details,
+including why it was built twice (the OpenSSL pin in `engine.sha256` moved).
+
 ## Not to be confused with `installer/`
 
 `installer/gobbonet.nsi` is a different, unreleased script for a Go-server

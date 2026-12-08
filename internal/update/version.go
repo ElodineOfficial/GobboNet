@@ -1,23 +1,30 @@
-// Package update finds a newer GobboNet on GitHub and installs it (1.8.0):
-// the CHECK FOR UPDATES and UPDATE NOW buttons in ABOUT.
+// Package update finds a newer GobboNet on GitHub and installs it: the CHECK
+// FOR UPDATES and UPDATE NOW buttons in ABOUT (1.8.0; 1.8.2 as below).
 //
-// WHAT IT TRUSTS. A release is only ever installed from a signed update file,
-// gobbonet-update.json, attached to a GitHub release beside its
-// signature, gobbonet-update.json.sig. The signature is ed25519 and the public
-// keys that may make one are built into this program (trusted-keys.txt). The
-// update file names the archive to fetch and pins its SHA-256 and size, and the
-// SHA-256 and size of the program file inside it; nothing that fails any of
-// those checks is kept. So getting a program onto someone's PC through this
-// takes the maintainer's private key, not just the GitHub account: an upload
-// to the releases page by anyone else is refused, and so is a file changed on
-// the way.
+// WHERE IT COMES FROM. GobboNet's own releases on GitHub, ElodineOfficial/
+// gobbonet, and nowhere else (1.8.2). The release list must be that
+// repository's (AllowedReleasesURL), and a download must be GitHub's address
+// for a file attached to one of its releases, over https; every redirect
+// stays on GitHub's hosts. Drafts and pre-releases are never offered.
 //
-// NEVER BACKWARDS. A build may only be replaced by one with a later release
-// number, or by a later build of the same release (a hotfix: same number, a
-// later commit). "Later" for the second is the commit time stamped into each
-// build (version.Serial), because the short sha in "1.8.0-go-abc1234" does not
-// sort. An older release is never offered, whatever its date, and neither is
-// the build already running.
+// WHAT IS CHECKED. GitHub works out a SHA-256 for every file uploaded to a
+// release and lists it with the file; the download must be exactly that file,
+// its size and its SHA-256, or it is thrown away. The program taken from it
+// must then start on this machine and report the release number the
+// release's tag names, newer than the one running; only then is it put in
+// place. So what is installed is what the maintainer uploaded to GobboNet's
+// releases. Getting something else onto a PC through this means getting into
+// that GitHub account, which two-factor sign-in guards.
+//
+// (Up to 1.8.1 a release also needed an update file signed with a key built
+// into the program. A lost key meant no install could ever update itself, and
+// no release ever carried one, so the button never offered anything. Those
+// builds still want it; they are updated to 1.8.2 by hand, once.)
+//
+// NEVER BACKWARDS. Only a release with a higher number than the running one
+// is offered: a fix is a new number (1.8.3), not the same number again. An
+// older release is never offered, whatever its date, and neither is the
+// build already running.
 //
 // NOTHING HAPPENS ON ITS OWN. The release list is asked for only when someone
 // presses CHECK FOR UPDATES, as a plain GET that carries nothing about the
@@ -123,42 +130,17 @@ func (b Build) Updatable() bool {
 	return ok
 }
 
-// Newer is the rule the request for this feature set: cand may replace cur
-// only if it is a later release, or the same release built from a later
-// commit. Never an older release, never the same build again.
+// Newer is the rule: cand may replace cur only if its release number is
+// higher. Never an older release, and never the same release again: a fix is
+// a new number (1.8.2). Up to 1.8.1 the same number from a later commit was a
+// hotfix, which took the signed update file's serial to tell apart; without
+// the update file nothing says which of two builds of one release is later
+// before it is downloaded.
 func Newer(cur, cand Build) bool {
 	cb, ok := ParseBase(cur.Version)
 	if !ok || !cur.Updatable() {
 		return false
 	}
 	nb, ok := ParseBase(cand.Version)
-	if !ok || cand.Build == "" {
-		return false
-	}
-	switch CompareBase(nb, cb) {
-	case 1:
-		return true
-	case -1:
-		return false
-	}
-	// The same release: only a hotfix, which is a later commit. A serial of 0
-	// is "unknown" and is never later than anything.
-	return cand.Serial > 0 && cand.Serial > cur.Serial && cand.Build != cur.Build
-}
-
-// Better orders two candidates: the later release, then the later serial.
-func Better(a, b Build) bool {
-	ab, _ := ParseBase(a.Version)
-	bb, _ := ParseBase(b.Version)
-	if c := CompareBase(ab, bb); c != 0 {
-		return c > 0
-	}
-	return a.Serial > b.Serial
-}
-
-// Hotfix reports whether cand is a later build of cur's own release.
-func Hotfix(cur, cand Build) bool {
-	cb, ok1 := ParseBase(cur.Version)
-	nb, ok2 := ParseBase(cand.Version)
-	return ok1 && ok2 && CompareBase(cb, nb) == 0
+	return ok && cand.Build != "" && CompareBase(nb, cb) > 0
 }

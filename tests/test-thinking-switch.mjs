@@ -3,7 +3,7 @@
  *
  * A checkbox on each character card. Off sends
  *     chat_template_kwargs: { enable_thinking: false }
- * with that character's requests; llama-server (pinned b10456) hands it to the
+ * with that character's requests; llama-server (pinned b12774) hands it to the
  * model's chat template, and a template that supports it answers without its
  * reasoning step.
  *

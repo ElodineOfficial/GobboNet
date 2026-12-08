@@ -185,12 +185,12 @@ console.log('\n=== C. the catalogue and its tools ===');
      'the found section sits above the catalogue filters');
   ok(/openModelCatalog\(\) \{[\s\S]*?loadModelCatalog\(\);\n  loadLocalModels\(\);/.test(MODEL_JS), 'it is read when the window opens, not before');
   const ini = read('catalog/models.ini');
-  ok((ini.match(/^\[\d+\]/gm) || []).length === 16, 'the bundled catalogue has 16 models');
+  ok((ini.match(/^\[\d+\]/gm) || []).length === 24, 'the bundled catalogue has 24 models (16 until 1.8.2)');
   ok((ini.match(/^sha256=[0-9a-f]{64}\r?$/gm) || []).length >= 2, 'and carries the pinned hashes through');
   ok(fs.existsSync(`${ROOT}/catalog/pin-hashes.py`) && fs.existsSync(`${ROOT}/catalog/gen-remote-catalog.py`), 'pin-hashes.py and gen-remote-catalog.py are shipped');
   const live = JSON.parse(read('catalog/gobbonet_model_list.json'));
-  ok(live.schema_version === 1 && live.models.length === 16 && live.models.every(m => ['small', 'mid', 'large', 'moe'].includes(m.tier)),
-     'the live list to upload has all 16, each with a tier');
+  ok(live.schema_version === 1 && live.models.length === 24 && live.models.every(m => ['small', 'mid', 'large', 'moe'].includes(m.tier)),
+     'the live list to upload has all 24, each with a tier');
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);

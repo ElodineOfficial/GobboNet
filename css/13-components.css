@@ -775,6 +775,9 @@ input[type="range"]::-moz-range-thumb {
   letter-spacing: 0;
   color: rgba(255, 255, 255, 0.45);
 }
+/* 1.8.2: the line above the OLDER MODELS list, saying what those are. */
+.catalog-older-note { margin: 0 0 12px; }
+.catalog-older-note + .catalog-tier { margin-top: 0; }
 
 .dl-bar {
   height: 9px;

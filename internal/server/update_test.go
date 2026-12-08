@@ -6,7 +6,6 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -17,19 +16,20 @@ import (
 
 // The update button (1.8.0): who may check, install and restart, and the
 // rule that nothing older is ever installed. The releases come from a fake
-// GitHub on this machine (internal/update/updatetest), signed with a key made
-// for the test.
+// GitHub on this machine (internal/update/updatetest): since 1.8.2 a release
+// is its files, each with the SHA-256 GitHub lists for it, and nothing signed.
 
-var running180 = update.Build{Version: "1.8.0", Build: "1.8.0-go-aaaaaaa", Serial: 1000}
+var running181 = update.Build{Version: "1.8.1", Build: "1.8.1-go-aaaaaaa", Serial: 1000}
 
-func fakeRelease(tag, build string, serial int64) updatetest.Release {
-	prog := []byte("program " + build)
-	z := updatetest.Zip(map[string][]byte{"GobboNet/linux-amd64/gobbonet": prog})
-	name := "GobboNet-" + tag + "-update.zip"
-	return updatetest.Release{Tag: tag,
-		Manifest: updatetest.Manifest(build, serial, "linux-amd64", updatetest.ZipTarget(name, z, "GobboNet/linux-amd64/gobbonet", prog)),
-		Assets:   map[string][]byte{name: z}}
+func fakeRelease(tag, build string) updatetest.Release {
+	v := strings.TrimPrefix(tag, "v")
+	return updatetest.Release{Tag: tag, Assets: map[string][]byte{
+		"GobboNet-" + strings.ReplaceAll(v, ".", "_") + "-update.zip": updatetest.UpdateZip([]byte("program " + build)),
+		"GobboNetSetup-" + strings.ReplaceAll(v, ".", "_") + ".exe":   []byte("installer"),
+	}}
 }
+
+const install182 = `{"version":"1.8.2","tag":"v1.8.2"}`
 
 // updateServer is a Server whose update button asks gh and installs over a
 // program file in a temporary folder.
@@ -42,7 +42,7 @@ func updateServer(t *testing.T, gh *updatetest.Server) (*Server, string) {
 		t.Fatal(err)
 	}
 	s.upd.place = update.Place{Kind: update.KindFile, Path: exe, Target: "linux-amd64"}
-	s.upd.current = func() update.Build { return running180 }
+	s.upd.current = func() update.Build { return running181 }
 	s.upd.newChecker = gh.Checker
 	s.upd.newInstaller = func() *update.Installer {
 		return &update.Installer{Client: gh.GuardedClient(), WorkDir: filepath.Join(cfg.DataDir, "update"),
@@ -53,11 +53,8 @@ func updateServer(t *testing.T, gh *updatetest.Server) (*Server, string) {
 					return update.Stamp{}, err
 				}
 				build := strings.TrimPrefix(string(b), "program ")
-				serial := int64(0)
-				if build == "1.8.1-go-bbbbbbb" {
-					serial = 2000
-				}
-				return update.Stamp{Build: build, Serial: serial, GOOS: runtime.GOOS, GOARCH: runtime.GOARCH}, nil
+				v, _, _ := strings.Cut(build, "-go-")
+				return update.Stamp{Version: v, Build: build, Serial: 2000, GOOS: runtime.GOOS, GOARCH: runtime.GOARCH}, nil
 			}}
 	}
 	return s, exe
@@ -77,18 +74,24 @@ func checkBody(t *testing.T, s *Server, req cfReq) map[string]any {
 }
 
 func TestUpdateCheckOffersANewerRelease(t *testing.T) {
-	gh := updatetest.New(t, fakeRelease("v1.7.9", "1.7.9-go-ooooooo", 99999), fakeRelease("v1.8.1", "1.8.1-go-bbbbbbb", 2000))
+	gh := updatetest.New(t, fakeRelease("v1.8.1", "1.8.1-go-ooooooo"), fakeRelease("v1.8.2", "1.8.2-go-bbbbbbb"))
 	s, _ := updateServer(t, gh)
 	body := checkBody(t, s, fromPC("GET", "/update/check", ""))
 	if body["status"] != "available" {
 		t.Fatalf("status = %v, want available: %v", body["status"], body)
 	}
 	offer, _ := body["offer"].(map[string]any)
-	if offer["build"] != "1.8.1-go-bbbbbbb" || offer["installable"] != true || offer["hotfix"] != false {
+	if offer["version"] != "1.8.2" || offer["tag"] != "v1.8.2" || offer["installable"] != true || offer["asset"] != "GobboNet-1_8_2-update.zip" {
 		t.Errorf("offer = %v", offer)
 	}
 	if offer["size"] == nil {
 		t.Error("the offer does not say how big the download is")
+	}
+	if body["source"] != "github.com/ElodineOfficial/gobbonet" {
+		t.Errorf("source = %v", body["source"])
+	}
+	if _, ok := body["signing_key"]; ok {
+		t.Error("the answer still talks about a signing key")
 	}
 
 	// A phone may check, and is told where to install.
@@ -103,26 +106,26 @@ func TestUpdateCheckOffersANewerRelease(t *testing.T) {
 }
 
 func TestUpdateCheckStates(t *testing.T) {
-	gh := updatetest.New(t, fakeRelease("v1.7.9", "1.7.9-go-ooooooo", 99999))
+	gh := updatetest.New(t, fakeRelease("v1.8.1", "1.8.1-go-ooooooo"), fakeRelease("v1.8", "1.8.0-go-zzzzzzz"))
 	s, _ := updateServer(t, gh)
 	if got := checkBody(t, s, fromPC("GET", "/update/check", ""))["status"]; got != "current" {
-		t.Errorf("only an older release on GitHub: status %v, want current", got)
+		t.Errorf("only this release and older on GitHub: status %v, want current", got)
 	}
 
-	// A build made without the signing key finds the release but cannot
-	// check it, so it points at the release page instead of offering it.
-	s.upd.newChecker = func() *update.Checker { c := gh.Checker(); c.Keys = nil; return c }
+	// A newer release with nothing this install can take is shown, with its
+	// page, and cannot be installed.
 	s.upd.lastAt = time.Time{}
-	gh.SetReleases(fakeRelease("v1.8.1", "1.8.1-go-bbbbbbb", 2000))
+	gh.SetReleases(updatetest.Release{Tag: "v1.8.2", Assets: map[string][]byte{"GobboNetSetup-1_8_2.exe": []byte("installer")}})
 	body := checkBody(t, s, fromPC("GET", "/update/check", ""))
-	if body["status"] != "unverifiable" || body["signing_key"] != false || body["offer"] != nil {
-		t.Errorf("no signing key: status %v, signing_key %v, offer %v", body["status"], body["signing_key"], body["offer"])
+	offer, _ := body["offer"].(map[string]any)
+	if body["status"] != "manual" || offer["version"] != "1.8.2" || offer["installable"] != false {
+		t.Errorf("nothing to take: status %v, offer %v", body["status"], offer)
 	}
-	if newest, _ := body["newest"].(map[string]any); newest["tag"] != "v1.8.1" {
-		t.Errorf("no signing key: newest = %v, want the release to point at", body["newest"])
+	if notes, _ := body["notes"].([]any); len(notes) == 0 {
+		t.Error("the answer does not say why it cannot be installed")
 	}
-	if w := fromPC("POST", "/update/install", `{"build":"1.8.1-go-bbbbbbb","serial":2000}`).do(s); w.Code != 409 {
-		t.Errorf("install with no signing key: %d, want 409", w.Code)
+	if w := fromPC("POST", "/update/install", install182).do(s); w.Code != 409 {
+		t.Errorf("install with nothing to take: %d, want 409", w.Code)
 	}
 
 	s.upd.current = func() update.Build { return update.Build{Version: "dev", Build: "dev"} }
@@ -141,23 +144,23 @@ func TestUpdateCheckStates(t *testing.T) {
 }
 
 func TestUpdateCheckOnAPackageInstallPointsAtTheRelease(t *testing.T) {
-	gh := updatetest.New(t, fakeRelease("v1.8.1", "1.8.1-go-bbbbbbb", 2000))
+	gh := updatetest.New(t, fakeRelease("v1.8.2", "1.8.2-go-bbbbbbb"))
 	s, exe := updateServer(t, gh)
 	s.upd.place = update.Place{Kind: update.KindPackage, Path: exe, Target: "linux-amd64", Reason: "installed from a package"}
 	body := checkBody(t, s, fromPC("GET", "/update/check", ""))
 	if body["status"] != "manual" || body["reason"] != "installed from a package" {
 		t.Errorf("status %v reason %v", body["status"], body["reason"])
 	}
-	w := fromPC("POST", "/update/install", `{"build":"1.8.1-go-bbbbbbb","serial":2000}`).do(s)
+	w := fromPC("POST", "/update/install", install182).do(s)
 	if w.Code != 409 {
 		t.Errorf("install on a package install: %d, want 409", w.Code)
 	}
 }
 
 func TestUpdateRoutesWhoMay(t *testing.T) {
-	gh := updatetest.New(t, fakeRelease("v1.8.1", "1.8.1-go-bbbbbbb", 2000))
+	gh := updatetest.New(t, fakeRelease("v1.8.2", "1.8.2-go-bbbbbbb"))
 	s, exe := updateServer(t, gh)
-	install := `{"build":"1.8.1-go-bbbbbbb","serial":2000}`
+	install := install182
 
 	crossSite := fromPC("GET", "/update/check", "")
 	crossSite.origin, crossSite.fetchSite = "https://evil.example", "cross-site"
@@ -186,21 +189,23 @@ func TestUpdateRoutesWhoMay(t *testing.T) {
 	if b, _ := os.ReadFile(exe); string(b) != "old program" {
 		t.Error("a refused request changed the program")
 	}
-	if gh.Hits("/download/v1.8.1/GobboNet-v1.8.1-update.zip") != 0 {
+	if gh.Hits("/download/v1.8.2/GobboNet-1_8_2-update.zip") != 0 {
 		t.Error("a refused request downloaded something")
 	}
 }
 
 func TestUpdateInstallOnlyWhatWasOffered(t *testing.T) {
-	gh := updatetest.New(t, fakeRelease("v1.8.1", "1.8.1-go-bbbbbbb", 2000))
+	gh := updatetest.New(t, fakeRelease("v1.8.2", "1.8.2-go-bbbbbbb"), fakeRelease("v1.8.1", "1.8.1-go-ooooooo"))
 	s, exe := updateServer(t, gh)
 	for _, body := range []string{
-		`{"build":"1.8.1-go-other","serial":2000}`,
-		`{"build":"1.8.1-go-bbbbbbb","serial":1999}`,
-		`{"build":"1.7.9-go-ooooooo","serial":99999}`,
+		`{"version":"1.8.3","tag":"v1.8.2"}`,
+		`{"version":"1.8.2","tag":"v1.8.3"}`,
+		`{"version":"1.8.1","tag":"v1.8.1"}`,
+		`{"version":"1.8.2"}`,
+		`{"build":"1.8.2-go-bbbbbbb","serial":2000}`,
 	} {
-		if w := fromPC("POST", "/update/install", body).do(s); w.Code != 409 {
-			t.Errorf("install %s: %d, want 409", body, w.Code)
+		if w := fromPC("POST", "/update/install", body).do(s); w.Code != 409 && w.Code != 400 {
+			t.Errorf("install %s: %d, want 409 or 400", body, w.Code)
 		}
 	}
 	if b, _ := os.ReadFile(exe); string(b) != "old program" {
@@ -224,7 +229,7 @@ func waitInstalled(t *testing.T, s *Server) map[string]any {
 }
 
 func TestUpdateInstallAndRestart(t *testing.T) {
-	gh := updatetest.New(t, fakeRelease("v1.8.1", "1.8.1-go-bbbbbbb", 2000))
+	gh := updatetest.New(t, fakeRelease("v1.8.2", "1.8.2-go-bbbbbbb"))
 	s, exe := updateServer(t, gh)
 	restarted := make(chan struct{}, 1)
 
@@ -234,15 +239,15 @@ func TestUpdateInstallAndRestart(t *testing.T) {
 		t.Errorf("restart with nothing installed: %d, want 409", w.Code)
 	}
 
-	w := fromPC("POST", "/update/install", `{"build":"1.8.1-go-bbbbbbb","serial":2000}`).do(s)
+	w := fromPC("POST", "/update/install", install182).do(s)
 	if w.Code != 202 {
 		t.Fatalf("install: %d %s", w.Code, w.Body)
 	}
 	st := waitInstalled(t, s)
-	if st["state"] != "installed" || st["build"] != "1.8.1-go-bbbbbbb" || st["can_restart"] != true {
+	if st["state"] != "installed" || st["build"] != "1.8.2-go-bbbbbbb" || st["can_restart"] != true {
 		t.Fatalf("status = %v", st)
 	}
-	if b, _ := os.ReadFile(exe); string(b) != "program 1.8.1-go-bbbbbbb" {
+	if b, _ := os.ReadFile(exe); string(b) != "program 1.8.2-go-bbbbbbb" {
 		t.Errorf("the program is %q", b)
 	}
 	if _, err := os.Stat(exe + ".old"); err != nil {
@@ -250,7 +255,7 @@ func TestUpdateInstallAndRestart(t *testing.T) {
 	}
 
 	// A second install is refused until the restart.
-	if w := fromPC("POST", "/update/install", `{"build":"1.8.1-go-bbbbbbb","serial":2000}`).do(s); w.Code != 409 {
+	if w := fromPC("POST", "/update/install", install182).do(s); w.Code != 409 {
 		t.Errorf("a second install: %d, want 409", w.Code)
 	}
 
@@ -265,9 +270,9 @@ func TestUpdateInstallAndRestart(t *testing.T) {
 }
 
 func TestUpdateRestartWithoutARestarter(t *testing.T) {
-	gh := updatetest.New(t, fakeRelease("v1.8.1", "1.8.1-go-bbbbbbb", 2000))
+	gh := updatetest.New(t, fakeRelease("v1.8.2", "1.8.2-go-bbbbbbb"))
 	s, _ := updateServer(t, gh)
-	fromPC("POST", "/update/install", `{"build":"1.8.1-go-bbbbbbb","serial":2000}`).do(s)
+	fromPC("POST", "/update/install", install182).do(s)
 	if st := waitInstalled(t, s); st["can_restart"] != false {
 		t.Errorf("can_restart = %v with no way to restart", st["can_restart"])
 	}
@@ -278,24 +283,42 @@ func TestUpdateRestartWithoutARestarter(t *testing.T) {
 }
 
 func TestUpdateInstallFailureKeepsTheProgram(t *testing.T) {
-	r := fakeRelease("v1.8.1", "1.8.1-go-bbbbbbb", 2000)
-	// The signed file pins a program other than the one in the ZIP.
-	tgt := r.Manifest.Targets["linux-amd64"]
-	tgt.MemberSHA256 = strings.Repeat("0", 64)
-	r.Manifest.Targets["linux-amd64"] = tgt
+	r := fakeRelease("v1.8.2", "1.8.2-go-bbbbbbb")
+	// GitHub lists one SHA-256 and the download is another file.
+	r.Digest = map[string]string{"GobboNet-1_8_2-update.zip": "sha256:" + strings.Repeat("0", 64)}
 	gh := updatetest.New(t, r)
 	s, exe := updateServer(t, gh)
-	fromPC("POST", "/update/install", `{"build":"1.8.1-go-bbbbbbb","serial":`+strconv.Itoa(2000)+`}`).do(s)
+	fromPC("POST", "/update/install", install182).do(s)
 	st := waitInstalled(t, s)
-	if st["state"] != "failed" || !strings.Contains(st["error"].(string), "does not match") {
+	if st["state"] != "failed" || !strings.Contains(st["error"].(string), "does not match the SHA-256 GitHub lists") {
 		t.Errorf("status = %v", st)
 	}
 	if b, _ := os.ReadFile(exe); string(b) != "old program" {
 		t.Error("a failed install changed the program")
 	}
 	// After a failure the button can be pressed again.
-	if w := fromPC("POST", "/update/install", `{"build":"1.8.1-go-bbbbbbb","serial":2000}`).do(s); w.Code != 202 {
+	gh.SetReleases(fakeRelease("v1.8.2", "1.8.2-go-bbbbbbb"))
+	s.upd.lastAt = time.Time{}
+	if w := fromPC("POST", "/update/install", install182).do(s); w.Code != 202 {
 		t.Errorf("retry after a failure: %d", w.Code)
 	}
-	waitInstalled(t, s)
+	if st := waitInstalled(t, s); st["state"] != "installed" {
+		t.Errorf("retry: %v", st)
+	}
+}
+
+// A release whose program is not the release its tag names is refused once
+// downloaded: the tag says 1.8.2 and the program in it is 1.8.1.
+func TestUpdateInstallRefusesAProgramThatIsNotTheRelease(t *testing.T) {
+	r := fakeRelease("v1.8.2", "1.8.1-go-ooooooo")
+	gh := updatetest.New(t, r)
+	s, exe := updateServer(t, gh)
+	fromPC("POST", "/update/install", install182).do(s)
+	st := waitInstalled(t, s)
+	if st["state"] != "failed" || !strings.Contains(st["error"].(string), "not 1.8.2") {
+		t.Errorf("status = %v", st)
+	}
+	if b, _ := os.ReadFile(exe); string(b) != "old program" {
+		t.Error("the program changed")
+	}
 }
