@@ -1,0 +1,84 @@
+# Files GobboNet's releases took out of the source (1.8.3).
+#
+# A ZIP extracted over an older folder or checkout adds and replaces files but
+# cannot delete any, so every file a release removed may still be there. 1.8.2
+# removed five, and an old copy of them stopped GobboNet building from source
+# (CHANGELOG-1.8.3-stale-files.md). This list is what keeps a leftover from
+# ever doing that again. Each line is one kind of removal:
+#
+#   stub  The path stays in the source, emptied, so that a ZIP replaces the old
+#         copy rather than leaving it behind. For anything an old copy could
+#         break: Go code (two files declaring the same name stop the build), a
+#         file the build or a program reads, a script someone may still run.
+#   gone  The path is gone from the source, and an old copy is clutter: the
+#         tests leave it alone, make-zip.sh keeps it out of every ZIP, and
+#         `bash scripts/remove-stale-files.sh` deletes it.
+#
+# Taking a file out in a release: Go code, or anything the build or a program
+# reads, is emptied and listed as `stub`; anything else is deleted and listed
+# as `gone`. tests/test-removed-files.py holds every line to this.
+#
+# kind  since   path
+
+# 1.8.2: update signing, replaced by GitHub's own release listing.
+stub    1.8.2   internal/update/manifest.go
+stub    1.8.2   internal/update/stamp.go
+stub    1.8.2   internal/update/stamp_test.go
+stub    1.8.2   internal/update/trusted-keys.txt
+stub    1.8.2   scripts/make-update-manifest.sh
+
+# 1.8.1: early drafts of its changelogs and console checks, which 1.8.1
+# shipped under 1.8.1-* names.
+gone    1.8.1   docs/changelog/CHANGELOG-1.8.0-files-button.md
+gone    1.8.1   docs/changelog/CHANGELOG-1.8.0-lore-short-entries.md
+gone    1.8.1   docs/changelog/CHANGELOG-1.8.0-openssl3.md
+gone    1.8.1   docs/changelog/CHANGELOG-1.8.0-search-switch.md
+gone    1.8.1   docs/changelog/CHANGELOG-1.8.0-setup-port.md
+gone    1.8.1   docs/changelog/CHANGELOG-1.8.0-setup-program-files.md
+gone    1.8.1   tests/console/1.8.0-files-button.js
+gone    1.8.1   tests/console/1.8.0-linux-setup-openssl.js
+gone    1.8.1   tests/console/1.8.0-search-and-lore.js
+gone    1.8.1   tests/console/1.8.0-setup-port.js
+
+# 1.8.0: the PowerShell file server (installs remove a copy themselves).
+gone    1.8.0   fileserver.ps1
+
+# 1.7.9: notes moved to docs/archive/, build scripts moved to scripts/, the
+# old Windows installer (now installer-win/), and release files that had
+# been committed by mistake.
+gone    1.7.9   docs/GO_CONFIG_SPLIT.md
+gone    1.7.9   docs/GO_MIGRATION_INVENTORY.md
+gone    1.7.9   docs/INVESTIGATION-cmd-visuals.md
+gone    1.7.9   docs/INVESTIGATION-fedora-1.7.4.md
+gone    1.7.9   docs/INVESTIGATION-in-app-downloads.md
+gone    1.7.9   docs/INVESTIGATION-share-export-format.md
+gone    1.7.9   docs/INVESTIGATION-standdown-forward-compat.md
+gone    1.7.9   docs/ROADMAP-1.7.4.md
+gone    1.7.9   docs/ROADMAP-1.7.7.md
+gone    1.7.9   docs/patches/0001-item-1-in-house-LaTeX-rendering-scoped-to-fenced-blo.patch
+gone    1.7.9   docs/patches/0002-changelog-patch-for-item-1.patch
+gone    1.7.9   docs/patches/0003-item-1-fixes-case-insensitive-fence-tags-and-decline.patch
+gone    1.7.9   docs/patches/0004-regenerate-patches.patch
+gone    1.7.9   docs/validation/application-js-tests.json
+gone    1.7.9   build-release.sh
+gone    1.7.9   make-zip.sh
+gone    1.7.9   stage-web.sh
+gone    1.7.9   verify-payload.sh
+gone    1.7.9   payload.manifest
+gone    1.7.9   installer/README.md
+gone    1.7.9   installer/art/gobbonet.ico
+gone    1.7.9   installer/art/modern-header.bmp
+gone    1.7.9   installer/art/modern-wizard.bmp
+gone    1.7.9   installer/build-installer.sh
+gone    1.7.9   installer/gen-catalog.py
+gone    1.7.9   installer/gobbonet.nsi
+gone    1.7.9   installer/models.ini
+gone    1.7.9   installer/plugins/x86-unicode/INetC.dll
+gone    1.7.9   SHA256SUMS.txt
+gone    1.7.9   START-HERE.md
+
+# 1.7.6 and 1.7.5: stray files, and the engine pin's old place.
+gone    1.7.6   j3.txt
+gone    1.7.6   jar2.txt
+gone    1.7.5   docs/BUILDING-1.7.3.md
+gone    1.7.5   installer-linux/engine.sha256

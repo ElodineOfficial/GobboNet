@@ -12,6 +12,7 @@ nothing can clear.
 |---|---|---|
 | Browser storage on this PC | every thread, character, group, persona, macro, plus cached embeddings and retrieval telemetry | **Data → PURGE ALL** in the app |
 | `state.json` in GobboNet's data folder, plus `state-<name>.json` device-sync backups | the server's mirror of the above, so a reload never loses a thread; encrypted if you turned encryption on | `gobbonet uninstall` (the Windows uninstaller runs it) |
+| `recovery\` in the same folder (1.8.3) | chats deleted in the last 7 days, and a copy of each mirror as it stood on each of the last 3 days it changed, so a chat lost by mistake can be put back (**Data → RECOVER**); encrypted with the mirror | **Data → RECOVER → EMPTY** for the deleted chats; `gobbonet uninstall` for all of it |
 | `.gobbonet-state.json` and `.jobs\` in the install folder | the same mirror and generation spool from before 1.7; 1.7 reads the mirror in once and leaves the file | the Windows uninstaller |
 | Browser storage on a **phone or tablet** that connected | a full copy, held by that device | only that device |
 
@@ -43,8 +44,11 @@ blocks deletion.
 > place, so history could reappear on reload. If you purged on an earlier
 > version, purge again on 1.5.9 or clear site data as below.
 
-PURGE ALL clears **this browser only**. It does not touch the server-side
-mirror or any other device.
+PURGE ALL clears **this browser**. With DEVICE SYNC on, the chats it deletes
+are deleted from the server's mirror too, like any delete, so your other
+devices drop them as well -- and the server keeps them for 7 days under
+**Data → RECOVER**, where EMPTY deletes them for good. To clear the server
+itself, see below.
 
 ### 2. The server-side mirror
 
@@ -68,11 +72,13 @@ delete the mirror from the data folder:
 ```powershell
 $data = "$env:USERPROFILE\.local\share\gobbonet"
 Remove-Item "$data\state.json", "$data\state.json.bak", "$data\state-*.json*" -Force
+Remove-Item "$data\recovery" -Recurse -Force
 ```
 
 ```sh
 rm -f ~/.local/share/gobbonet/state.json ~/.local/share/gobbonet/state.json.bak \
       ~/.local/share/gobbonet/state-*.json*
+rm -rf ~/.local/share/gobbonet/recovery
 ```
 
 Use the folder `gobbonet doctor` shows if yours differs. If you turned on

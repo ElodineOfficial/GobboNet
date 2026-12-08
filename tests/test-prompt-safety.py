@@ -31,6 +31,10 @@ import re
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+# Files a release took out of the source (scripts/removed-files.txt, 1.8.3): a
+# leftover copy in a folder a ZIP was extracted over is not the source.
+GONE = {f[2] for f in (l.split() for l in open(os.path.join(ROOT, "scripts", "removed-files.txt")).read().splitlines())
+        if len(f) == 3 and f[0] == "gone"}
 LAUNCH = os.path.join(ROOT, "launch.bat")
 IDENTIFY = os.path.join(ROOT, "identify-model.ps1")
 failures = []
@@ -147,7 +151,7 @@ def main():
     # The PowerShell server this was first learned on was removed in 1.8.0;
     # identify-model.ps1 is the copy of the lesson that still ships.
     check("  the PowerShell server it was learned on is gone (1.8.0)",
-          not os.path.exists(os.path.join(ROOT, "fileserver.ps1")))
+          not os.path.exists(os.path.join(ROOT, "fileserver.ps1")) or "fileserver.ps1" in GONE)
 
     print()
     if failures:

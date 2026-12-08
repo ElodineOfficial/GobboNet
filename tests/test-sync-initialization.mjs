@@ -39,6 +39,7 @@ function harness({ remote={threads:[thread('a'),thread('other-device')]}, indexE
  };
  context.redactedSyncJson=()=>JSON.stringify(context.state);
  vm.createContext(context); vm.runInContext(code,context);
+ vm.runInContext('settleSyncBoot();',context);   // boot has loaded the page's own state (1.8.3)
  return {ctx:context,calls,get:expression=>vm.runInContext(expression,context),remote:()=>server};
 }
 let h=harness({infoError:true});

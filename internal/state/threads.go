@@ -246,6 +246,11 @@ func serveIndex(w http.ResponseWriter, r *http.Request, t target) {
 		"meta":          etagOf(metaBytes(d)),
 		"mtime":         mtime,
 		"size":          info.Size(),
+		// The chats a device DELETED (1.8.3): ids and when, no content. A
+		// device drops its copy of a chat missing from "threads" only when it
+		// is listed here; any other missing chat was lost, and it puts it back.
+		// Always present, so an empty list is told apart from an older server.
+		"deleted": deletedList(t),
 	})
 }
 
@@ -348,7 +353,11 @@ func putThread(w http.ResponseWriter, r *http.Request, t target, id string) {
 		d.threads = append(d.threads, json.RawMessage(body))
 		d.hadThreads = true
 	}
-	writeAndReport(w, r, t, d, etagOf(json.RawMessage(body)), messageCount(body))
+	if writeAndReport(w, r, t, d, etagOf(json.RawMessage(body)), messageCount(body)) && i < 0 {
+		// Created: on the server again, so no longer a deleted chat (1.8.3) --
+		// a device that kept changes to it has just put it back.
+		forgetDeleted(t, []string{id})
+	}
 }
 
 func deleteThread(w http.ResponseWriter, r *http.Request, t target, id string) {
@@ -384,6 +393,15 @@ func deleteThread(w http.ResponseWriter, r *http.Request, t target, id string) {
 		return
 	}
 
+	// Kept before it is removed (1.8.3): in recently deleted for TrashDays,
+	// and on the record of deletes, which is what tells the other devices to
+	// drop their copies. A chat that cannot be kept is not deleted -- the
+	// device's note of the delete stays, and it asks again.
+	if err := keepThreads(t, []json.RawMessage{d.threads[i]}, whyDeleted, true); err != nil {
+		httpx.ErrorDetail(w, r, http.StatusInternalServerError,
+			"could not keep a copy of the chat, so it was not deleted", err.Error())
+		return
+	}
 	d.threads = append(d.threads[:i], d.threads[i+1:]...)
 	writeAndReport(w, r, t, d, "", -1)
 }
@@ -519,11 +537,12 @@ func putMeta(w http.ResponseWriter, r *http.Request, t target) {
 }
 
 // writeAndReport saves the patched document and answers with the new version.
-func writeAndReport(w http.ResponseWriter, r *http.Request, t target, d *document, etag string, count int) {
+// Reports whether it was saved.
+func writeAndReport(w http.ResponseWriter, r *http.Request, t target, d *document, etag string, count int) bool {
 	mtime, err := saveDocument(t, d)
 	if err != nil {
 		httpx.ErrorDetail(w, r, http.StatusInternalServerError, "write failed", err.Error())
-		return
+		return false
 	}
 	out := map[string]any{"status": "ok", "mtime": mtime}
 	if etag != "" {
@@ -535,4 +554,5 @@ func writeAndReport(w http.ResponseWriter, r *http.Request, t target, d *documen
 	}
 	w.Header().Set("X-State-Mtime", strconv.FormatInt(mtime, 10))
 	httpx.WriteJSON(w, r, http.StatusOK, out)
+	return true
 }

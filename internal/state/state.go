@@ -150,6 +150,8 @@ func resolve(w http.ResponseWriter, r *http.Request, def target) (target, bool) 
 // key is the unlocked keyring, or nil on an install that stores plaintext.
 func Handle(w http.ResponseWriter, r *http.Request, statePath string, key *keyring.Keyring) {
 	w.Header().Set("X-State-Protocol", "2")
+	// Deleted chats are kept 7 days and no longer (1.8.3, recovery.go).
+	maybeSweep(statePath)
 	def := target{path: statePath, key: key}
 	switch r.URL.Path {
 	case "/state":
@@ -194,6 +196,26 @@ func Handle(w http.ResponseWriter, r *http.Request, statePath string, key *keyri
 		}
 		handleMeta(w, r, t)
 
+	// RECOVER (1.8.3): recently deleted chats and the daily copies. See
+	// recovery.go and recovery_routes.go.
+	case "/state/trash":
+		t, ok := resolve(w, r, def)
+		if !ok {
+			return
+		}
+		handleTrash(w, r, t)
+
+	case "/state/copies":
+		if r.Method != http.MethodGet && r.Method != http.MethodHead {
+			httpx.Error(w, r, http.StatusMethodNotAllowed, "method not allowed")
+			return
+		}
+		t, ok := resolve(w, r, def)
+		if !ok {
+			return
+		}
+		serveCopies(w, r, t)
+
 	default:
 		if id, sub, ok := threadRoute(r.URL.Path); ok {
 			t, resolved := resolve(w, r, def)
@@ -201,6 +223,22 @@ func Handle(w http.ResponseWriter, r *http.Request, statePath string, key *keyri
 				return
 			}
 			handleThread(w, r, t, id, sub)
+			return
+		}
+		if key, sub, ok := trashItemRoute(r.URL.Path); ok {
+			t, resolved := resolve(w, r, def)
+			if !resolved {
+				return
+			}
+			handleTrashItem(w, r, t, key, sub)
+			return
+		}
+		if day, sub, ok := copyRoute(r.URL.Path); ok {
+			t, resolved := resolve(w, r, def)
+			if !resolved {
+				return
+			}
+			handleCopy(w, r, t, day, sub)
 			return
 		}
 		httpx.Error(w, r, http.StatusNotFound, "no such state route")
@@ -292,10 +330,34 @@ func serveProfiles(w http.ResponseWriter, r *http.Request, defaultPath string) {
 
 // remove deletes a stored snapshot. Deleting one that is not there is a
 // success, not a 404: the caller asked for it to be gone, and it is.
+//
+// Its chats go to recently deleted first (1.8.3), so a backup deleted by
+// mistake can still be put back, chat by chat. Its daily copies go with it,
+// and so does its record of deletes: that described a history that no longer
+// exists, and kept, it would tell devices syncing with a new file of the same
+// name to drop chats nobody deleted from it.
 func remove(w http.ResponseWriter, r *http.Request, t target) {
 	mu := lockFor(t.path)
 	mu.Lock()
 	defer mu.Unlock()
+	d, _, exists, err := loadDocument(t)
+	if err != nil {
+		httpx.ErrorDetail(w, r, http.StatusInternalServerError,
+			"the backup could not be read, so it was not deleted (gobbonet doctor says why)", err.Error())
+		return
+	}
+	if exists {
+		if err := keepThreads(t, d.threads, whyBackupDeleted, false); err != nil {
+			httpx.ErrorDetail(w, r, http.StatusInternalServerError,
+				"could not keep a copy of its chats, so the backup was not deleted", err.Error())
+			return
+		}
+		if idx, err := loadTrash(t); err == nil && len(idx.Deleted) > 0 {
+			idx.Deleted = nil
+			_ = saveTrash(t, idx)
+		}
+		removeCopies(t.path)
+	}
 	if err := os.Remove(t.path); err != nil && !os.IsNotExist(err) {
 		httpx.ErrorDetail(w, r, http.StatusInternalServerError, "delete failed", err.Error())
 		return
@@ -373,10 +435,26 @@ func store(w http.ResponseWriter, r *http.Request, t target) {
 		httpx.Error(w, r, http.StatusBadRequest, "body is not valid JSON")
 		return
 	}
+	// A whole-history upload replaces every chat at once (1.8.3). Any chat the
+	// server holds that the upload leaves out goes to recently deleted first --
+	// kept, but not recorded as deleted: nobody deleted it, and a device that
+	// still has it puts it back. The chats the upload does hold are on the
+	// server again, so none of them is on the record of deletes any more.
+	left, uploaded, err := leftOut(t, body)
+	if err != nil {
+		httpx.ErrorDetail(w, r, http.StatusInternalServerError, "read failed", err.Error())
+		return
+	}
+	if err := keepThreads(t, left, whyLeftOut, false); err != nil {
+		httpx.ErrorDetail(w, r, http.StatusInternalServerError,
+			"could not keep a copy of the chats this upload leaves out, so nothing was replaced", err.Error())
+		return
+	}
 	if err := t.write(body); err != nil {
 		httpx.ErrorDetail(w, r, http.StatusInternalServerError, "write failed", err.Error())
 		return
 	}
+	forgetDeleted(t, uploaded)
 
 	info, err := os.Stat(t.path)
 	if err != nil {
@@ -389,6 +467,35 @@ func store(w http.ResponseWriter, r *http.Request, t target) {
 		"status": "ok",
 		"mtime":  mtime,
 	})
+}
+
+// leftOut compares a whole-history upload with what the server holds: the
+// chats the server has that the upload does not (by id, and any that has no
+// usable id), and the ids the upload carries. A body that is not a state
+// object at all carries no chats, so everything on the server is left out.
+func leftOut(t target, body []byte) (left []json.RawMessage, uploaded []string, err error) {
+	old, _, exists, err := loadDocument(t)
+	if err != nil {
+		return nil, nil, err
+	}
+	incoming := map[string]bool{}
+	if d, perr := parseDocument(body); perr == nil {
+		for _, raw := range d.threads {
+			if id, ok := threadID(raw); ok {
+				incoming[id] = true
+				uploaded = append(uploaded, id)
+			}
+		}
+	}
+	if !exists {
+		return nil, uploaded, nil
+	}
+	for _, raw := range old.threads {
+		if id, ok := threadID(raw); !ok || !incoming[id] {
+			left = append(left, raw)
+		}
+	}
+	return left, uploaded, nil
 }
 
 // writeAtomic writes via a temp file in the same directory, then renames. A

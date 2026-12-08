@@ -387,6 +387,10 @@ function deleteThread(id, event) {
   const at = state.threads.findIndex(t => t.id === id);
   if (at < 0) return;
   const wasActive = state.activeThreadId === id;
+  // Said, not inferred (1.8.3): sync deletes on the server only the chats
+  // noted here, never one that is merely missing from memory. See DELETES ARE
+  // SAID, NOT INFERRED in js/06-state-sync.js.
+  if (typeof noteChatsDeleted === 'function') noteChatsDeleted([doomed]);
   state.threads = state.threads.filter(t => t.id !== id);
   if (wasActive) {
     state.activeThreadId = state.threads.length > 0 ? state.threads[0].id : null;
@@ -404,6 +408,7 @@ function deleteThread(id, event) {
     label: 'Deleted chat "' + String(doomed.name || 'Untitled').slice(0, 40) + '"',
     undo: () => {
       if (!state.threads.some(t => t.id === id)) state.threads.splice(Math.min(at, state.threads.length), 0, doomed);
+      if (typeof forgetChatsDeleted === 'function') forgetChatsDeleted([id]);
       if (wasActive) state.activeThreadId = id;
       render();
     },

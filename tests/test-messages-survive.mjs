@@ -251,12 +251,36 @@ console.log('\n=== A. committed writes ===');
 }
 
 /* ============================================================================ */
+console.log('\n=== A2. nothing is saved while the history is still being read (1.8.3) ===');
+for (const backend of ['idb', 'localstorage']) {
+  // While loadState() reads this device's history back, what is in memory is
+  // the empty built-in state. A hide or a freeze in that window must not write
+  // it over the real history -- on localStorage, the whole history at once.
+  const p = persistence({ backend });
+  p.local.set('state', JSON.stringify({ threads: [chat('kept')] }));
+  p.run('stateLoading = true');
+  p.c.state.threads = [];
+  p.c.flushNow(); p.c.saveState(); p.c.saveState({ skipServerSchedule: true });
+  await settle(); p.w.runTimers(); await settle();
+  ok(p.w.log.length === 0 && JSON.parse(p.local.get('state')).threads.length === 1 && p.pushes.length === 0,
+     backend + ': nothing is written, and nothing is scheduled, while the history is being read');
+  p.run('stateLoading = false');
+  p.c.state.threads = [chat('kept')];
+  p.c.saveState(); p.w.runTimers(); await settle();
+  ok(backend === 'idb' ? p.w.disk.threads.has('kept') : JSON.parse(p.local.get('state')).threads.length === 1,
+     backend + ': and saving works again once it has been read');
+}
+ok(/stateLoading = true;\s*try \{ await loadStateFromStorage\(\); \}\s*finally \{ stateLoading = false; \}/.test(PERSIST),
+   'loadState sets that for the length of the read, whatever happens in it');
+
+/* ============================================================================ */
 console.log('\n=== B. the hide flush ===');
 {
   const exitSrc = between(SYNC, 'function flushBeforeExit(opts)', '\n/**', 'js/06-state-sync.js');
-  const run = ({ beacon = false, push = false, pending = false, transient = false, inFlight = false } = {}) => {
+  const run = ({ beacon = false, push = false, pending = false, transient = false, inFlight = false, loading = false } = {}) => {
     const calls = [];
     const c = {
+      syncBootSettled: !loading,   // 1.8.3: false until boot has loaded the page's own state
       flushNow: () => calls.push('flushNow'),
       syncEnabled: () => true,
       stateSyncWouldBeTransient: () => transient,
@@ -276,6 +300,9 @@ console.log('\n=== B. the hide flush ===');
   eq(run({ push: true, pending: true, transient: true }), ['flushNow'], 'but not while a reply is still being written');
   eq(run({ push: true, pending: true, inFlight: true }), ['flushNow'], 'nor on top of a push already in flight');
   eq(run({ beacon: true }), ['commitUndo', 'flushNow', 'push:{"keepalive":true}'], 'pagehide is as before: final UNDO, flush, keepalive push');
+  eq(run({ beacon: true, loading: true }), ['commitUndo', 'flushNow'],
+     'a page still loading its history sends nothing on pagehide (1.8.3; flushNow itself waits for the load)');
+  eq(run({ push: true, pending: true, loading: true }), ['flushNow'], 'nor on a hide');
   ok(/visibilityState === 'hidden'\) flushBeforeExit\(\{ beacon: false, push: true \}\)/.test(BOOT) &&
      !/hidden' && isGenerating\) flushBeforeExit/.test(BOOT),
      'js/24-boot.js flushes on every hide, not only while a reply streams');

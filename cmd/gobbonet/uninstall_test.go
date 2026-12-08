@@ -42,6 +42,9 @@ func TestUninstallRemovesEveryConversationFileAndKeepsModels(t *testing.T) {
 		"update/GobboNet-1_8_1-update.zip.part", "launch.log", "engine-choice",
 		// The setup log a first run that never finished left (mktemp's shape).
 		"setup.a1B2c3",
+		// 1.8.3: recently deleted chats and the daily copies.
+		"recovery/state.trash/index.json", "recovery/state.trash/1796746259126-0badc0de.json",
+		"recovery/state.2026-12-08.json", "recovery/state-phone.2026-12-08.json",
 	}
 	for _, name := range gone {
 		write(filepath.Join(dataDir, name))
@@ -63,7 +66,7 @@ func TestUninstallRemovesEveryConversationFileAndKeepsModels(t *testing.T) {
 		t.Fatalf("uninstall: %v", err)
 	}
 
-	for _, name := range append(gone, ".jobs", "update") {
+	for _, name := range append(gone, ".jobs", "update", "recovery") {
 		if _, err := os.Stat(filepath.Join(dataDir, name)); err == nil {
 			t.Errorf("left behind: %s", name)
 		}

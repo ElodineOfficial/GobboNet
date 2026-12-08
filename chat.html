@@ -1894,6 +1894,20 @@ gobbo.tool(&#39;roll_dice&#39;, {
       </div>
     </div>
 
+    <!-- RECOVER (1.8.3) -->
+    <div class="data-section" id="recover-section">
+      <div class="data-section-header">&#9851; RECOVER</div>
+      <div class="data-section-body">
+        <div class="form-hint" style="margin-bottom:10px;">The PC keeps deleted chats for <strong>7 days</strong>, and a copy of the whole history from each of the last <strong>3 days</strong> it changed.<button type="button" class="tip-btn" aria-label="More about recovering chats" aria-describedby="tip-recover" aria-expanded="false">?</button></div>
+        <div class="tip-body" id="tip-recover" hidden>Whatever deleted a chat &mdash; you, on any device that syncs with this history, or a mistake &mdash; it waits here for 7 days. Putting one back puts it back on the PC, and every device picks it up the next time it looks. A chat you have again under the same ID comes back beside it as a copy, never in its place. DELETE FOREVER and EMPTY remove kept chats for good; daily copies are replaced as the days go by. All of it is encrypted when your history is, and stays on the PC.</div>
+        <div class="data-section-subhead">Recently deleted</div>
+        <div id="recover-trash" class="recover-list"><div class="form-hint">Loading&hellip;</div></div>
+        <div class="data-section-subhead">Daily copies</div>
+        <div id="recover-copies" class="recover-list"><div class="form-hint">Loading&hellip;</div></div>
+        <div id="recover-status" class="sync-target-status" role="status" aria-live="polite"></div>
+      </div>
+    </div>
+
     <!-- PURGE -->
     <div class="data-section data-section-danger">
       <div class="data-section-header" style="color:var(--red-neon);border-color:rgba(255,0,60,0.2);background:rgba(255,0,60,0.04);">&#128465; PURGE</div>

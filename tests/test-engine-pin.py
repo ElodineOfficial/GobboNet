@@ -17,6 +17,21 @@ Run: python3 tests/test-engine-pin.py
 import pathlib, re, sys
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
+
+
+def gone_or_leftover(rel):
+    """rel is not in the tree, or only as a leftover of a file a release took
+    out (scripts/removed-files.txt, 1.8.3). A ZIP extracted over an older folder
+    cannot delete it, and it is not the source -- make-zip.sh leaves it out of
+    every ZIP -- so it must not fail the tests."""
+    gone = {f[2] for f in (l.split() for l in (ROOT / 'scripts' / 'removed-files.txt').read_text().splitlines())
+            if len(f) == 3 and f[0] == 'gone'}
+    p = ROOT / rel
+    if not p.exists():
+        return True
+    if p.is_dir():
+        return all(x.relative_to(ROOT).as_posix() in gone for x in p.rglob('*') if x.is_file())
+    return rel in gone
 passed = failed = 0
 
 
@@ -97,7 +112,7 @@ la = re.search(r'set "LLAMA_ASSET=llama-!LLAMA_PIN_TAG!(-bin-win-vulkan-x64\.zip
 go = (ROOT / "internal" / "engine" / "engine.go").read_text()
 ok(la and f"llama-{BUILD}{la.group(1)}" == want, f"launch.bat downloads {want}")
 ok('"llama-"+build+"-bin-win-vulkan-x64.zip", "WIN_GPU_SHA256"' in go, "gobbonet engine install fetches the same asset with the same key")
-ok(not (ROOT / "installer").exists(), "the retired installer/ design is gone (1.7.9), so it cannot name a different asset")
+ok(gone_or_leftover("installer"), "the retired installer/ design is gone (1.7.9), so it cannot name a different asset")
 
 print("\n=== every reader agrees on the Linux asset (1.8.2) ===")
 # Upstream publishes Linux builds only as .tar.gz. gobbonet engine install asked

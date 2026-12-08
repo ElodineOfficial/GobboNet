@@ -715,13 +715,34 @@ func reportStorage(w io.Writer, cfg config.Config) {
 	}
 
 	var strays []string
+	// recovery/ (1.8.3): recently deleted chats and the daily copies. One line
+	// for all of them -- a week of deletes is a file per chat -- and each file
+	// that should be sealed and is not is still named below.
+	recoveryRoot := filepath.Join(filepath.Dir(cfg.StatePath()), "recovery") + string(filepath.Separator)
+	recN, recBytes, recPlain, recBad := 0, 0, 0, 0
 	for _, f := range files {
+		inRecovery := strings.HasPrefix(f, recoveryRoot)
 		raw, err := os.ReadFile(f)
 		if err != nil {
+			if inRecovery {
+				recBad++
+				continue
+			}
 			fmt.Fprintf(w, "  %-12s unreadable: %v\n", filepath.Base(f)+":", err)
 			continue
 		}
 		sealed := keyring.IsSealed(raw)
+		if inRecovery {
+			recN++
+			recBytes += len(raw)
+			if !sealed {
+				recPlain++
+				if encrypted {
+					strays = append(strays, f)
+				}
+			}
+			continue
+		}
 		switch {
 		case sealed:
 			fmt.Fprintf(w, "  %-12s encrypted, %s\n", filepath.Base(f)+":", byteSize(len(raw)))
@@ -730,6 +751,20 @@ func reportStorage(w io.Writer, cfg config.Config) {
 			strays = append(strays, f)
 		default:
 			fmt.Fprintf(w, "  %-12s plain JSON, %s\n", filepath.Base(f)+":", byteSize(len(raw)))
+		}
+	}
+	if recN > 0 || recBad > 0 {
+		how := "encrypted"
+		switch {
+		case recPlain > 0 && encrypted:
+			how = fmt.Sprintf("%d PLAINTEXT", recPlain)
+		case recPlain > 0:
+			how = "plain JSON"
+		}
+		fmt.Fprintf(w, "  %-12s %d file(s), %s, %s -- recently deleted chats and daily copies\n",
+			"recovery:", recN, byteSize(recBytes), how)
+		if recBad > 0 {
+			fmt.Fprintf(w, "               [!] %d file(s) there could not be read\n", recBad)
 		}
 	}
 

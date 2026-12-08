@@ -337,6 +337,7 @@ function syncCtx() {
   };
   vm.createContext(ctx);
   vm.runInContext(read('06-state-sync.js'), ctx);
+  vm.runInContext('settleSyncBoot();', ctx);   // boot has loaded the page's own state (1.8.3)
   return ctx;
 }
 await check('copies that differ only in placement relate as the same conversation', () => {

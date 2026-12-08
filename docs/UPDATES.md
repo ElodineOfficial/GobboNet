@@ -28,7 +28,7 @@ does for every release.
   it put in place.
 - **Never backwards.** Only a higher version than the one you have is ever
   offered or installed. The same version again is not: a fix comes as a new
-  number (1.8.3).
+  number (1.8.4).
 - **Your things are left alone.** Only the `gobbonet` program file is
   replaced (`gobbonet.exe` on Windows). The chat page is built into it, so the
   page updates too. Chats, characters, models, settings and your password are
@@ -68,26 +68,26 @@ keep two-factor sign-in on for it.
 
 1. Set `VERSION` and build as usual (docs/BUILDING.md):
    `bash ./scripts/make-zip.sh --no-engine` makes
-   `dist/GobboNet-1_8_2-update.zip`.
-2. Publish a release on GitHub with a tag that names the version, `v1.8.2`,
+   `dist/GobboNet-1_8_3-update.zip`.
+2. Publish a release on GitHub with a tag that names the version, `v1.8.3`,
    and attach:
    - the update ZIP. The button finds it by its name: a `.zip` starting
-     `GobboNet` with `update` in it, so `GobboNet-1_8_2-update.zip` or a
-     renamed `GobboNet-1_8_2-update-2.zip` both work. Without one it takes
-     the full ZIP (`GobboNet-1_8_2.zip`) instead.
+     `GobboNet` with `update` in it, so `GobboNet-1_8_3-update.zip` or a
+     renamed `GobboNet-1_8_3-update-2.zip` both work. Without one it takes
+     the full ZIP (`GobboNet-1_8_3.zip`) instead.
    - the AppImage (`GobboNet-...-x86_64.AppImage`), which AppImage copies
      update from.
    - the installer and the packages, for people downloading by hand.
 3. Publish it as a normal release: not a draft, and not a pre-release.
 4. Check it from any GobboNet, on the PC:
-   `gobbonet update check --as 1.8.1 --download` (the release before) should
+   `gobbonet update check --as 1.8.2 --download` (the release before) should
    end with "UPDATE NOW would install it".
 
 The tag has to name the version the programs in the release say they are: a
-release tagged `v1.8.3` that holds a 1.8.2 program is refused when it is
+release tagged `v1.8.4` that holds a 1.8.3 program is refused when it is
 downloaded, and nothing is changed.
 
-**A fix** is a new version number (1.8.3), released the same way. A file
+**A fix** is a new version number (1.8.4), released the same way. A file
 replaced on an existing release is not offered again to a copy that already
 has that version.
 

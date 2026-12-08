@@ -253,6 +253,10 @@ func New(cfg config.Config, mode config.Mode, sup *supervisor.Supervisor) (*Serv
 	// supervisor is a no-op inside it.
 	s.startStandDownWatch()
 
+	// Deleted chats are kept 7 days and no longer (1.8.3): what expired while
+	// the server was off goes now, before anyone asks.
+	state.SweepRecovery(cfg.StatePath())
+
 	return s, nil
 }
 

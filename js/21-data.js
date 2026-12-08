@@ -520,6 +520,11 @@ function importData(fileInput, type) {
         return;
       }
       if (!confirm('Full backup import will REPLACE all your current threads, characters, personas, settings, and schedules. Continue?')) return;
+      // The chats this replaces are deleted on purpose, so say so (1.8.3): a
+      // delete is never worked out from what is missing. See DELETES ARE
+      // SAID, NOT INFERRED in js/06-state-sync.js.
+      const keptIds = new Set((data.threads || []).map(t => t && t.id));
+      if (typeof noteChatsDeleted === 'function') noteChatsDeleted(state.threads.filter(t => !keptIds.has(t.id)));
       state.threads        = data.threads        || [];
       state.activeThreadId = data.activeThreadId || null;
       state.settings       = { ...DEFAULT_SETTINGS, ...(data.settings || {}) };
@@ -613,6 +618,9 @@ async function purgeData(type) {
   if (type === 'threads') {
     if (!confirm(`Delete ALL ${state.threads.length} thread(s)? UNDO is offered for 10 seconds afterwards.`)) return;
     const snap = _purgeSnapshot(['threads', 'activeThreadId']);
+    // Said, not inferred (1.8.3): see DELETES ARE SAID, NOT INFERRED in
+    // js/06-state-sync.js. UNDO takes it back.
+    if (typeof noteChatsDeleted === 'function') noteChatsDeleted(snap.threads);
     state.threads = [];
     state.activeThreadId = null;
     // Destroy first, then write the clean baseline. Saving an empty array does
@@ -620,7 +628,9 @@ async function purgeData(type) {
     // thread survives. See wipeLocalStorageAll.
     try { await idbClearStore('threads'); } catch (e) { console.warn('[purge] threads', e); }
     saveState(); render();
-    _offerPurgeUndo('Purged ' + snap.threads.length + ' thread(s)', snap);
+    _offerPurgeUndo('Purged ' + snap.threads.length + ' thread(s)', snap, {
+      undo: () => { if (typeof forgetChatsDeleted === 'function') forgetChatsDeleted(snap.threads.map(t => t.id)); }
+    });
   } else if (type === 'cards') {
     const _groupCount = (state.groups || []).length;
     if (!confirm('Reset all character cards to the built-in default?' +
@@ -648,6 +658,8 @@ async function purgeData(type) {
     for (const k of ['gobbonet_chat_state', 'gemma4_chat_state', 'gobbonet_sync_meta', 'gobbonet_before_upgrade_recovery']) {
       try { const v = localStorage.getItem(k); if (v !== null) kept.ls[k] = v; } catch (_) {}
     }
+    // Said, not inferred (1.8.3), as for PURGE THREADS above.
+    if (typeof noteChatsDeleted === 'function') noteChatsDeleted(snap.threads);
     state.threads        = [];
     state.activeThreadId = null;
     state.settings       = { ...DEFAULT_SETTINGS };
@@ -719,6 +731,7 @@ async function purgeData(type) {
         for (const k of Object.keys(kept.ls)) { try { localStorage.setItem(k, kept.ls[k]); } catch (_) {} }
         legacyBrowserRecovery = kept.recovery;
         storageRecoveryMessage = kept.recoveryMsg;
+        if (typeof forgetChatsDeleted === 'function') forgetChatsDeleted(snap.threads.map(t => t.id));
       },
     });
   }
@@ -735,6 +748,8 @@ function openDataManager() {
   if (statusEl) statusEl.style.display = 'none';
   renderServerPresetPanel();
   renderSyncTargetPanel();
+  _recoverStatus('');
+  renderRecoverPanel();
   document.getElementById('data-modal').classList.add('open');
 }
 
@@ -1052,6 +1067,264 @@ async function onDeleteSyncProfile(name, label, isCurrent) {
       refreshSyncProfileList();
     },
   });
+}
+
+/* ================================================================
+   RECOVER (1.8.3)
+
+   What the PC keeps of this history (internal/state/recovery.go): every chat
+   deleted from it, for 7 days, whatever deleted it; and a copy of the whole
+   history from each of the last 3 days it changed. Putting a chat back puts it
+   back on the PC; this device then reconciles, and every other device picks
+   it up the next time it looks, as with any chat that is new to it.
+
+   This is the rescue that 2026-12-08 did not have. Then, getting lost chats
+   back meant switching sync off from the sign-in page's console, exporting
+   from a device that still held them, and overwriting the backup with it.
+================================================================ */
+function _recoverStatus(msg, tone) {
+  const el = document.getElementById('recover-status');
+  if (!el) return;
+  el.textContent = msg || '';
+  if (tone) el.dataset.tone = tone; else delete el.dataset.tone;
+}
+
+function _recoverWhy(why) {
+  if (why === 'left out') return 'left out of a whole-history upload';
+  if (why === 'backup deleted') return 'its backup was deleted';
+  return 'deleted';
+}
+
+function _recoverDay(day) {
+  const d = new Date(day + 'T12:00:00');
+  return isNaN(d) ? day : d.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
+}
+
+// A row: the chat's name over what is known about it, buttons beside them.
+// Built with textContent throughout -- a chat's name is whatever someone typed.
+function _recoverRow(name, meta, buttons) {
+  const row = document.createElement('div');
+  row.className = 'recover-item';
+  const text = document.createElement('div');
+  text.className = 'ri-text';
+  const n = document.createElement('div');
+  n.className = 'ri-name';
+  n.textContent = name;
+  n.title = name;
+  text.appendChild(n);
+  const m = document.createElement('div');
+  m.className = 'ri-meta';
+  m.textContent = meta;
+  text.appendChild(m);
+  row.appendChild(text);
+  if (buttons.length) {
+    const bar = document.createElement('div');
+    bar.className = 'ri-buttons';
+    for (const b of buttons) {
+      const el = document.createElement('button');
+      el.className = 'btn btn-sm' + (b.danger ? ' btn-danger' : '');
+      el.textContent = b.label;
+      if (b.title) el.title = b.title;
+      el.addEventListener('click', b.onClick);
+      bar.appendChild(el);
+    }
+    row.appendChild(bar);
+  }
+  return row;
+}
+
+function _recoverButtons(buttons) {
+  const bar = document.createElement('div');
+  bar.className = 'recover-actions';
+  for (const b of buttons) {
+    const el = document.createElement('button');
+    el.className = 'btn btn-sm' + (b.danger ? ' btn-danger' : '');
+    el.textContent = b.label;
+    el.addEventListener('click', b.onClick);
+    bar.appendChild(el);
+  }
+  return bar;
+}
+
+function _recoverHint(el, text) {
+  el.innerHTML = '';
+  const hint = document.createElement('div');
+  hint.className = 'form-hint';
+  hint.textContent = text;
+  el.appendChild(hint);
+}
+
+async function _recoverFetch(path, opts) {
+  const resp = await fetch(stateSyncUrl(path), Object.assign({ cache: 'no-store' }, opts || {}));
+  const body = await resp.json().catch(() => ({}));
+  if (!resp.ok) throw serverError(resp, (body && body.error) || ('HTTP ' + resp.status));
+  return body;
+}
+
+/** Bring what was just put back onto this device, then repaint. */
+async function _recoverPull() {
+  try { if (typeof reconcileWithServer === 'function') await reconcileWithServer({ reason: 'recover' }); }
+  catch (_) {}
+  if (typeof render === 'function') render();
+}
+
+async function renderRecoverPanel() {
+  const trash = document.getElementById('recover-trash');
+  const copies = document.getElementById('recover-copies');
+  if (!trash || !copies) return;
+  if (!STATE_SYNC_AVAILABLE) {
+    const text = 'Opened from a file rather than the GobboNet server, so there is nothing kept to recover.';
+    _recoverHint(trash, text); copies.innerHTML = '';
+    return;
+  }
+  if (syncIsOff()) {
+    const text = 'DEVICE SYNC is off on this device, so this device keeps no history on the PC. Turn it on above to see what the PC kept.';
+    _recoverHint(trash, text); copies.innerHTML = '';
+    return;
+  }
+  await Promise.all([_renderRecoverTrash(trash), _renderRecoverCopies(copies)]);
+}
+
+async function _renderRecoverTrash(el) {
+  let data;
+  try { data = await _recoverFetch('/trash'); }
+  catch (e) { _recoverHint(el, 'Could not ask the PC: ' + e.message); return; }
+  const items = Array.isArray(data.items) ? data.items : [];
+  if (!items.length) {
+    _recoverHint(el, 'Nothing deleted from this history in the last ' + (data.keepDays || 7) + ' days.');
+    return;
+  }
+  el.innerHTML = '';
+  for (const it of items) {
+    const name = it.name || 'Untitled';
+    const meta = (it.messages >= 0 ? it.messages + ' msg · ' : '') + _recoverWhy(it.why) + ' ' + _syncAgo(it.at) +
+                 (it.live ? ' · you have it again' : '');
+    el.appendChild(_recoverRow(name, meta, [
+      { label: 'PUT BACK', title: it.live ? 'You have a chat with this ID now; this one comes back beside it, as a copy'
+                                          : 'Put this chat back on the PC and on your devices',
+        onClick: () => restoreDeletedChat(it.key, name) },
+      { label: 'DELETE FOREVER', danger: true, onClick: () => forgetDeletedChat(it.key, name) },
+    ]));
+  }
+  el.appendChild(_recoverButtons([
+    { label: 'PUT ALL BACK', onClick: () => restoreAllDeletedChats(items) },
+    { label: 'EMPTY', danger: true, onClick: () => emptyDeletedChats(items.length) },
+  ]));
+}
+
+async function _renderRecoverCopies(el) {
+  let data;
+  try { data = await _recoverFetch('/copies'); }
+  catch (e) { _recoverHint(el, 'Could not ask the PC: ' + e.message); return; }
+  const copies = Array.isArray(data.copies) ? data.copies : [];
+  if (!copies.length) {
+    _recoverHint(el, 'None yet: the first is kept the first time this history changes on a new day.');
+    return;
+  }
+  el.innerHTML = '';
+  for (const c of copies) {
+    const meta = c.error ? 'could not be read' :
+      c.threads + ' chat' + (c.threads === 1 ? '' : 's') + ' · ' + Math.max(1, Math.round((c.size || 0) / 1024)) + ' KB';
+    const diff = document.createElement('div');
+    diff.className = 'recover-diff';
+    el.appendChild(_recoverRow(_recoverDay(c.day), meta, c.error ? [] : [
+      { label: 'LOOK FOR MISSING CHATS', onClick: () => showCopyDifferences(c.day, diff) },
+    ]));
+    el.appendChild(diff);
+  }
+}
+
+async function showCopyDifferences(day, el) {
+  _recoverHint(el, 'Comparing with your history…');
+  let data;
+  try { data = await _recoverFetch('/copies/' + encodeURIComponent(day)); }
+  catch (e) { _recoverHint(el, 'Could not read that copy: ' + e.message); return; }
+  const missing = Array.isArray(data.missing) ? data.missing : [];
+  const longer = Array.isArray(data.longer) ? data.longer : [];
+  if (!missing.length && !longer.length) {
+    _recoverHint(el, 'Nothing in this copy is missing from your history now.');
+    return;
+  }
+  el.innerHTML = '';
+  for (const m of missing) {
+    el.appendChild(_recoverRow(m.name || 'Untitled', m.messages + ' msg · not in your history now', [
+      { label: 'PUT BACK', onClick: () => restoreFromCopy(day, [m.id], el) },
+    ]));
+  }
+  for (const m of longer) {
+    el.appendChild(_recoverRow(m.name || 'Untitled', m.messages + ' msg then, ' + m.now + ' now', [
+      { label: 'PUT BACK AS A COPY', title: 'The chat you have stays as it is; this one comes back beside it',
+        onClick: () => restoreFromCopy(day, [m.id], el) },
+    ]));
+  }
+  if (missing.length > 1) {
+    el.appendChild(_recoverButtons([
+      { label: 'PUT BACK ALL ' + missing.length + ' MISSING', onClick: () => restoreFromCopy(day, missing.map(m => m.id), el) },
+    ]));
+  }
+}
+
+async function restoreDeletedChat(key, name) {
+  try {
+    const r = await _recoverFetch('/trash/' + encodeURIComponent(key) + '/restore', { method: 'POST' });
+    _recoverStatus('Put back “' + (r.name || name) + '”' + (r.copy ? ', beside the chat you have with its ID.' : '.'), 'ok');
+  } catch (e) {
+    _recoverStatus('Could not put “' + name + '” back: ' + e.message, 'err');
+  }
+  await _recoverPull();
+  renderRecoverPanel();
+}
+
+async function restoreAllDeletedChats(items) {
+  if (!confirm('Put back all ' + items.length + ' recently deleted chat' + (items.length === 1 ? '' : 's') + '?')) return;
+  let ok = 0, failed = 0;
+  for (const it of items) {
+    try { await _recoverFetch('/trash/' + encodeURIComponent(it.key) + '/restore', { method: 'POST' }); ok++; }
+    catch (_) { failed++; }
+  }
+  _recoverStatus('Put back ' + ok + ' chat' + (ok === 1 ? '' : 's') + '.' +
+                 (failed ? ' ' + failed + ' could not be put back.' : ''), failed ? 'err' : 'ok');
+  await _recoverPull();
+  renderRecoverPanel();
+}
+
+async function forgetDeletedChat(key, name) {
+  if (!confirm('Delete “' + name + '” for good? It cannot be put back after this.')) return;
+  try {
+    await _recoverFetch('/trash/' + encodeURIComponent(key), { method: 'DELETE' });
+    _recoverStatus('Deleted “' + name + '” for good.', 'ok');
+  } catch (e) {
+    _recoverStatus('Could not delete it: ' + e.message, 'err');
+  }
+  renderRecoverPanel();
+}
+
+async function emptyDeletedChats(count) {
+  if (!confirm('Delete all ' + count + ' recently deleted chat' + (count === 1 ? '' : 's') +
+               ' for good? They cannot be put back after this.')) return;
+  try {
+    await _recoverFetch('/trash', { method: 'DELETE' });
+    _recoverStatus('Recently deleted is empty.', 'ok');
+  } catch (e) {
+    _recoverStatus('Could not empty it: ' + e.message, 'err');
+  }
+  renderRecoverPanel();
+}
+
+async function restoreFromCopy(day, ids, el) {
+  try {
+    const r = await _recoverFetch('/copies/' + encodeURIComponent(day) + '/restore', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ids })
+    });
+    const done = Array.isArray(r.restored) ? r.restored : [];
+    const copies = done.filter(x => x.copy).length;
+    _recoverStatus('Put back ' + done.length + ' chat' + (done.length === 1 ? '' : 's') + ' from ' + _recoverDay(day) +
+                   (copies ? ' (' + copies + ' as a copy beside the one you have)' : '') + '.', 'ok');
+  } catch (e) {
+    _recoverStatus('Could not put that back: ' + e.message, 'err');
+  }
+  await _recoverPull();
+  if (el) showCopyDifferences(day, el);
 }
 
 function closeDataManager() {

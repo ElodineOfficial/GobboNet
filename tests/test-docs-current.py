@@ -17,6 +17,21 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 
 
+def gone_or_leftover(rel):
+    """rel is not in the tree, or only as a leftover of a file a release took
+    out (scripts/removed-files.txt, 1.8.3). A ZIP extracted over an older folder
+    cannot delete it, and it is not the source -- make-zip.sh leaves it out of
+    every ZIP -- so it must not fail the tests."""
+    gone = {f[2] for f in (l.split() for l in (ROOT / 'scripts' / 'removed-files.txt').read_text().splitlines())
+            if len(f) == 3 and f[0] == 'gone'}
+    p = ROOT / rel
+    if not p.exists():
+        return True
+    if p.is_dir():
+        return all(x.relative_to(ROOT).as_posix() in gone for x in p.rglob('*') if x.is_file())
+    return rel in gone
+
+
 def read(rel):
     return (ROOT / rel).read_text(encoding='utf-8')
 
@@ -74,7 +89,7 @@ class Troubleshooting(Docs):
         self.assertIn('Since 1.8 it is the only server', flat)
         self.assertIn('`fileserver.ps1` from 1.7 may still be in the install folder', flat)
         self.assertAbsent('GOBBONET_LEGACY_SERVER', TROUBLE, 'TROUBLESHOOTING.md')
-        self.assertFalse((ROOT / 'fileserver.ps1').exists(), 'the file the page calls a leftover is not shipped')
+        self.assertTrue(gone_or_leftover('fileserver.ps1'), 'the file the page calls a leftover is not shipped')
 
     def test_linux_is_supported(self):
         linux = section(TROUBLE, '## Linux')

@@ -31,6 +31,10 @@ window.GobboNet.ready = (async function boot() {
   // Resolve server state before extensions, first paint or startup saves can
   // observe the temporary default Assistant. No reload/storage handshake.
   await checkServerStateOnBoot();
+  // This page holds its own chats and settings now, and the server check has
+  // settled: from here sync may write, and not before (1.8.3). See NOTHING
+  // GOES TO THE SERVER BEFORE THE PAGE HAS LOADED in js/06-state-sync.js.
+  if (typeof settleSyncBoot === 'function') settleSyncBoot();
   const initialStateError = stateSync.status === 'error' ? stateSync.lastError : null;
   // Pending replies still resume in the background; readiness concerns the
   // initial state and UI, not completion of a possibly long generation.

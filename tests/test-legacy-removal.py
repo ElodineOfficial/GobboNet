@@ -30,6 +30,14 @@ import subprocess
 import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
+
+# Files a release took out of the source (scripts/removed-files.txt, 1.8.3). A
+# ZIP extracted over an older folder cannot delete them, so a leftover copy may
+# still be here -- fileserver.ps1 itself, or an old note that names it. It is
+# not the source (make-zip.sh leaves it out of every ZIP), so it is reported,
+# not failed: a leftover must not stop anyone running the tests.
+GONE = {f[2] for f in (l.split() for l in (ROOT / "scripts" / "removed-files.txt").read_text().splitlines())
+        if len(f) == 3 and f[0] == "gone"}
 failures = []
 
 
@@ -56,6 +64,7 @@ ALLOWED = {
         "AGENTS.md": "says what the name means now, and points here",
         "docs/GO_SERVER.md": "what the Go server replaced",
         "scripts/PATCH-README.txt": "release notes; roadmap #6 rewrites them for 1.8.0 with the ZIP note",
+        "scripts/removed-files.txt": "lists it, so a copy left in a source folder is kept out of the ZIPs (1.8.3)",
     },
     "GOBBONET_LEGACY_SERVER": {
         "launch.bat": "says the switch is ignored, for anyone who still sets it",
@@ -88,9 +97,11 @@ def shipped_files():
 
 def main():
     files = [f for f in shipped_files() if (ROOT / f).is_file()]
+    leftovers = sorted(f for f in files if f in GONE)
+    files = [f for f in files if f not in GONE]
 
     print("the file itself")
-    check("fileserver.ps1 is not in the tree", not (ROOT / "fileserver.ps1").exists())
+    check("fileserver.ps1 is not in the tree", not (ROOT / "fileserver.ps1").exists() or "fileserver.ps1" in GONE)
     mz = (ROOT / "scripts" / "make-zip.sh").read_text()
     check("the ZIP neither requires nor copies it", "fileserver" not in mz)
     nsi = (ROOT / "installer-win" / "gobbonet.nsi").read_text()
@@ -147,6 +158,12 @@ def main():
     # test-standdown-panel.mjs, test-lan-panel.mjs and test-version-stamp.mjs.
     check("the page's three notices name stop-gobbonet.bat, the fix",
           js.count("stop-gobbonet.bat") >= 3)
+
+    if leftovers:
+        print("\nNOTE  leftovers from older releases, not part of the source (kept out of every ZIP):")
+        for rel in leftovers:
+            print("        " + rel)
+        print("      bash scripts/remove-stale-files.sh deletes them.")
 
     print()
     if failures:

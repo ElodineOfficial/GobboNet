@@ -328,6 +328,36 @@ fi
 find "$TOP" -name '*.staging.*' -prune -exec rm -rf {} + 2>/dev/null || true
 find "$TOP" -name '.gobbonet-*' -delete 2>/dev/null || true
 
+# Files a release took out of the source (scripts/removed-files.txt, 1.8.3).
+# A leftover in the tree this builds from -- an older ZIP extracted over it --
+# must not travel in the new ZIP. The emptied stand-ins must: they are what
+# replaces an old copy in a folder this ZIP is extracted over, which is the
+# only way a ZIP can stop an old file breaking the build.
+REMOVED=scripts/removed-files.txt
+[ -f "$REMOVED" ] || { echo "ERROR: $REMOVED is missing" >&2; exit 1; }
+while IFS= read -r line || [ -n "$line" ]; do
+    line="${line%$'\r'}"
+    read -r kind since path rest <<< "$line" || true
+    case "${kind:-}" in ""|\#*) continue ;; esac
+    if [ -n "${rest:-}" ] || [ -z "${path:-}" ] || ! [[ "$path" =~ ^[A-Za-z0-9._+-]+(/[A-Za-z0-9._+-]+)*$ ]] ||
+       [[ "/$path/" == */../* ]] || [[ "/$path/" == */./* ]]; then
+        echo "ERROR: $REMOVED has a line that is not 'kind since path': $line" >&2; exit 1
+    fi
+    case "$kind" in
+        gone)
+            if [ -e "$TOP/$path" ] || [ -L "$TOP/$path" ]; then
+                echo "WARNING: $path is a leftover from an older release (gone since $since); left out of the ZIP." >&2
+                rm -f -- "$TOP/$path"
+                d="$(dirname "$path")"
+                while [ "$d" != "." ] && rmdir -- "$TOP/$d" 2>/dev/null; do d="$(dirname "$d")"; done
+            fi ;;
+        stub)
+            [ -f "$TOP/$path" ] || { echo "ERROR: $path is missing; the ZIP must carry its emptied stand-in ($REMOVED)." >&2; exit 1; } ;;
+        *)
+            echo "ERROR: $REMOVED: unknown kind '$kind' for $path" >&2; exit 1 ;;
+    esac
+done < "$REMOVED"
+
 #-----------------------------------------------------------------------------
 # Check the staged tree against the manifest BEFORE zipping it. This is the
 # whole point of the file: the last archive shipped without a Windows server and

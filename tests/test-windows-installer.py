@@ -30,6 +30,21 @@ import re
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
+
+
+def gone_or_leftover(rel):
+    """rel is not in the tree, or only as a leftover of a file a release took
+    out (scripts/removed-files.txt, 1.8.3). A ZIP extracted over an older folder
+    cannot delete it, and it is not the source -- make-zip.sh leaves it out of
+    every ZIP -- so it must not fail the tests."""
+    gone = {f[2] for f in (l.split() for l in (ROOT / 'scripts' / 'removed-files.txt').read_text().splitlines())
+            if len(f) == 3 and f[0] == 'gone'}
+    p = ROOT / rel
+    if not p.exists():
+        return True
+    if p.is_dir():
+        return all(x.relative_to(ROOT).as_posix() in gone for x in p.rglob('*') if x.is_file())
+    return rel in gone
 NSI = (ROOT / 'installer-win' / 'gobbonet.nsi').read_text(encoding='utf-8', errors='replace')
 LAUNCH = (ROOT / 'launch.bat').read_text(encoding='utf-8', errors='replace')
 BUILDING = (ROOT / 'docs' / 'BUILDING.md').read_text(encoding='utf-8')
@@ -206,7 +221,7 @@ class TheBuildGuide(unittest.TestCase):
     def test_retired_installer_design_is_gone(self):
         # 1.7.9: installer/ was an unreleased design that said "do not ship" on
         # its first line. It is removed; its catalogue moved to catalog/.
-        self.assertFalse((ROOT / 'installer').exists(), 'installer/ was retired in 1.7.9')
+        self.assertTrue(gone_or_leftover('installer'), 'installer/ was retired in 1.7.9')
 
 
 if __name__ == '__main__':

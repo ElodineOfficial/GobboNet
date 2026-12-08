@@ -10,7 +10,8 @@ const ctx={console, state:{threads:[active,background],activeThreadId:'active'},
  getActiveThread:()=>active,idbPut:async(store,value)=>writes.push({store,value}),
  buildStateBlob:()=>{fullBuilds++;return {threads:[active,background]};},
  saveFullToIdb:blob=>writes.push({store:'full',value:blob}),scheduleStateSync(){},
- STORAGE_KEY:'state',localStorage:{setItem:(key,value)=>writes.push({store:'local',value})},storageLoadFailed:false, storageQuotaHit:false};
+ STORAGE_KEY:'state',localStorage:{setItem:(key,value)=>writes.push({store:'local',value})},storageLoadFailed:false, storageQuotaHit:false,
+ stateLoading:false};
 vm.createContext(ctx);
 vm.runInContext(p.slice(p.indexOf('const RUNTIME_MESSAGE_FIELDS'),p.indexOf('// In-memory `state`'))+'\n'+p.slice(p.indexOf('function saveState(opts)'),p.indexOf('function getActiveCard()')),ctx);
 ctx.saveState({skipServerSchedule:true});
@@ -67,7 +68,8 @@ for(const scenario of ['normal','generating','target']){
  syncEnabled:()=>true,ensureSyncLedger:async()=>true,currentLedger:()=>ledger,
  setTimeout:resolve=>{if(scenario==='target')ledger={threads:{}};resolve();},
  stateSyncWouldBeTransient:()=>scenario==='generating',scheduleStateSync:()=>scheduled++,
- isAddressableThreadId:()=>true,pushOneThread:async()=>{pushed++;return 'unchanged';},pushMeta:async()=> 'unchanged',syncTargetLabel:()=> 'shared'};
+ isAddressableThreadId:()=>true,pushOneThread:async()=>{pushed++;return 'unchanged';},pushMeta:async()=> 'unchanged',syncTargetLabel:()=> 'shared',
+ syncBootSettled:true,sendNotedDeletes:async()=>({sent:0,conflicts:0})};
  vm.createContext(syncCtx);vm.runInContext(sync.slice(sync.indexOf('async function pushChangedConversations(opts)'),sync.indexOf('/* -- Comparing')),syncCtx);
  await syncCtx.pushChangedConversations();
  assert.equal(pushed,scenario==='normal'?1:0);

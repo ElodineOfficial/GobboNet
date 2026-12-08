@@ -112,6 +112,9 @@ func cmdUninstall(argv []string) error {
 		// .part files, but once made it stays, and kept the data folder from
 		// being removed below.
 		filepath.Join(dataDir, "update"),
+		// Recently deleted chats and the daily copies of each history (1.8.3,
+		// internal/state/recovery.go): conversations like the rest.
+		filepath.Join(dataDir, "recovery"),
 	}
 	if profiles, err := filepath.Glob(filepath.Join(dataDir, "state-*.json*")); err == nil {
 		paths = append(paths, profiles...)

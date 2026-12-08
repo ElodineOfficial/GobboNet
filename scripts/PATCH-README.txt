@@ -1,11 +1,42 @@
-GobboNet 1.8.2
+GobboNet 1.8.3
 
-1.8.2 is 1.8.1 with the changes below. Coming from 1.8.0 or earlier,
-everything under GOBBONET 1.8.1 and GOBBONET 1.8.0 further down is new to
-you as well. Details for each change are in
+1.8.3 is 1.8.2 with the changes below. Coming from 1.8.1 or earlier,
+everything under GOBBONET 1.8.2, GOBBONET 1.8.1 and GOBBONET 1.8.0 further
+down is new to you as well. Details for each change are in
+docs/changelog/CHANGELOG-1.8.3-*.md, and 1.8.2's in
 docs/changelog/CHANGELOG-1.8.2-*.md.
 
-NEW IN 1.8.2
+NEW IN 1.8.3
+- DATA > RECOVER. The PC keeps every chat deleted from a history for 7
+  days, whatever deleted it, and a copy of the whole history from each of
+  the last 3 days it changed. PUT BACK returns a chat to the PC and to
+  every device; LOOK FOR MISSING CHATS finds what a daily copy has that the
+  history lost. A chat you have again comes back beside it, never in its
+  place. DELETE FOREVER and EMPTY remove kept chats for good. Kept chats
+  are encrypted with your history, and gobbonet uninstall removes them.
+
+FIXED IN 1.8.3
+- Chats could vanish from every device at once. A page left before it had
+  read its chats back from the browser -- a big history on a phone takes
+  seconds -- told the PC to delete every chat it remembered syncing, and
+  each device then dropped its own copy. A page now sends nothing until it
+  has loaded; only a chat you delete is ever deleted, never one that is
+  merely missing; and a device drops a chat only when the PC says somebody
+  deleted it -- any other missing chat it puts back.
+- A file an older release left behind can no longer stop GobboNet building.
+  Extracting a zip over a folder or checkout cannot delete anything, so the
+  five update-signing files 1.8.2 removed stayed in GitHub's tree, and
+  go build stopped on them there. They come back as empty files that replace
+  an old copy; scripts/removed-files.txt lists every file a release took
+  out; the tests pass over a leftover and make-zip.sh leaves it out of the
+  zip; and bash scripts/remove-stale-files.sh deletes the ones still around.
+- The version is 1.8.3 everywhere: the page, the program, ABOUT, the
+  installer and the packages. The Gobbonet Informant knows 1.8.3 and DATA >
+  RECOVER; if you added it before, its tile on the home screen says UPDATE.
+
+GOBBONET 1.8.2
+
+NEW
 - Web search without Ollama. The magnifier by the message box looks things
   up on Wikipedia, with no key and no account, or on the whole web through
   a SearXNG of your own (docs/SEARXNG.md sets one up in a few minutes).
@@ -36,7 +67,7 @@ NEW IN 1.8.2
   update of 26 November 2026, in place of 1.8.1's .30, which Ubuntu no
   longer serves.
 
-FIXED IN 1.8.2
+FIXED
 - Lore System stopped when you switched tabs or apps, locked the phone or
   Chrome put the tab to sleep, and the messages it was summarising were
   dropped without a summary. The summary now runs on the PC, as a reply
@@ -72,9 +103,6 @@ FIXED IN 1.8.2
   higher than yours. Only a higher version is ever offered; a fix comes as a
   new number. 1.8.0 and 1.8.1 still look for the signed file, so update them
   to 1.8.2 by hand once; from then on the button works.
-- The version is 1.8.2 everywhere: the page, the program, ABOUT, the
-  installer and the packages. The Gobbonet Informant knows 1.8.2; if you
-  added it before, its tile on the home screen says UPDATE.
 
 GOBBONET 1.8.1
 
@@ -112,6 +140,7 @@ FIXED
   program files in /usr/lib/gobbonet" on its Install location step. It
   says where their program files really are now: inside the AppImage
   file, or in the folder the ZIP was unpacked into. Since 1.7.9.
+
 GOBBONET 1.8.0
 
 NEW
@@ -240,8 +269,8 @@ CHANGED
   and every documented build command works without the executable bit.
 
 WINDOWS UPDATE
-With the installer: close GobboNet and run GobboNetSetup-1_8_2.exe. It
-installs over your current copy (1.8.1 or older), keeps your models,
+With the installer: close GobboNet and run GobboNetSetup-1_8_3.exe. It
+installs over your current copy (1.8.2 or older), keeps your models,
 conversations and password, and deletes 1.7's old fileserver.ps1.
 With the zip: close GobboNet first (Windows cannot replace gobbonet.exe
 while it runs), then extract this complete update over the GobboNet
@@ -261,8 +290,8 @@ engine.sha256.
 
 LINUX UPDATE
 With the .deb or the .rpm: close GobboNet and install the new package over
-the old one, sudo apt install ./gobbonet_1.8.2*_amd64.deb or
-sudo dnf install ./gobbonet-1.8.2-*.fedora.x86_64.rpm, from the folder you
+the old one, sudo apt install ./gobbonet_1.8.3*_amd64.deb or
+sudo dnf install ./gobbonet-1.8.3-*.fedora.x86_64.rpm, from the folder you
 downloaded it to. Your settings, models and conversations are not part of the
 package, and stay. The packages and the AppImage carry b12774 themselves.
 With the zip: close GobboNet, replace the linux-amd64 folder with the one
@@ -278,18 +307,16 @@ it replaces only the program, so on Fedora 45 or later extract a zip once to
 get openssl3 (the AppImage is replaced whole and has it).
 
 FOR THE GIT REPOSITORY
-1.8.2 deletes the five files of the update signing it drops, and extracting
-a zip cannot delete files. Left in place they stop GobboNet building, so in a
-1.8.1 or 1.8.0 checkout, or any copy you build from, run
-  git rm -q --ignore-unmatch internal/update/manifest.go
-  git rm -q --ignore-unmatch internal/update/stamp.go
-  git rm -q --ignore-unmatch internal/update/stamp_test.go
-  git rm -q --ignore-unmatch internal/update/trusted-keys.txt
-  git rm -q --ignore-unmatch scripts/make-update-manifest.sh
-first (outside git, delete the same five files), then extract this zip over
-it and git add -A. In a 1.7.9 checkout run
-  git rm fileserver.ps1
-first.
+Extracting a zip cannot delete files, so a checkout updated that way keeps
+every file a release took out. None of them can stop GobboNet building or
+its tests passing any more: the ones that could, 1.8.2's five
+update-signing files, are in this zip as empty files that replace the old
+ones, and the rest are only clutter. To clear it, extract this zip over the
+checkout, then run this before committing:
+  bash scripts/remove-stale-files.sh
+It deletes exactly the files scripts/removed-files.txt lists as gone, with
+git rm where git tracks them, names each one, and touches nothing else
+(--dry-run only lists them). Check git status, then commit.
 
 CHECKING IT
 With the chat page open and signed in, paste these into the browser console
@@ -322,7 +349,11 @@ top; the ones that make throwaway chats or characters remove them.
                                       Informant, the 1.8.1 fixes a page shows,
                                       and with GN_UPDATE_CHECK the update
                                       key; asks GitHub only then)
-1.8.2's checks are separate files, not in this zip: 1.8.2-search.js,
+1.8.3's checks are separate files, not in this zip: 1.8.3-stale-files.js
+(the program built from this tree, and its update code), 1.8.3-chat-rescue.js
+(a replay of the chat wipe against the page code the PC serves, and
+RECOVER's routes on a throwaway sync profile) and 1.8.3-version.js.
+1.8.2's are too: 1.8.2-search.js,
 1.8.2-lore.js, 1.8.2-messages.js, 1.8.2-models.js, 1.8.2-updates.js and
 1.8.2-version.js, and for the installer and the packages
 1.8.2-windows-setup.js, 1.8.2-linux-packages.js (the .deb and the .rpm)
@@ -332,10 +363,18 @@ update parts of 1.8.0-update-button.js and 1.8.1-version.js: those expect
 
 VALIDATION (run on Linux x64, Go 1.27.4, engine b12774)
 - Go: the 26 packages with tests pass; internal/version's check against the
-  release tag passes once v1.8.2 is tagged (docs/BUILDING.md). go vet clean
+  release tag passes once v1.8.3 is tagged (docs/BUILDING.md). go vet clean
   for linux and windows.
-- JavaScript: 78 of 78 suites. Python: 44 of 44 (the PowerShell parts run
-  only where PowerShell is installed, which it is not here).
+- JavaScript: 80 of 80 suites. Python: 45 of 45 (the PowerShell parts run
+  only where PowerShell is installed, which it is not here). The same on a
+  copy of GitHub's 1.8.2 commit with this zip extracted over it, every file
+  1.8.2 left there still there.
+- 1.8.3's console checks and browser runs, each in its changelog: the chat
+  wipe reproduced in Chromium against the 1.8.2 server (the server and the
+  PC went from three chats to none) and not happening on this zip's
+  program; RECOVER putting chats back on a PC and a phone; an update from
+  1.8.2 keeping two devices' synced chats, with the same browser profiles.
+For 1.8.2, whose changes are all in this zip too:
 - Each change's console check and live browser checks ran when it was built
   (each changelog has them): web search against stand-ins that answer as
   Wikipedia and SearXNG document; lore and messages in Chromium against the
@@ -354,8 +393,9 @@ VALIDATION (run on Linux x64, Go 1.27.4, engine b12774)
   downloaded from github.com matched the SHA-256 GitHub lists for it and
   the program in it said 1.8.1-go-f212b3c; a wrong SHA-256, and the same
   version again, were refused.
-1.8.2's Windows installer and Linux packages, built from this zip one at a
-time, with the engine pinned now (b12774); the programs in them are this
+1.8.3's installer and packages are built from this zip next. Until then,
+1.8.2's Windows installer and Linux packages, built from 1.8.2's zip one at
+a time, with the engine pinned now (b12774); the programs in them were that
 zip's, stamped 1.8.2-go-nogit.20261204:
 - The Windows installer, GobboNetSetup-1_8_2.exe (NSIS 3.12, large strings,
   built from the v312 source with MinGW-w64 GCC):
@@ -425,6 +465,9 @@ chat model answering in a group chat or through card tools. On Linux: a
 desktop (the .deb, .rpm and AppImage were installed and run in a container
 and in Fedora root filesystems, with the browser driven headless), and
 SELinux.
+For 1.8.3: Windows and a real phone (Chromium with its storage slowed stood
+in for one), and an encrypted install through a browser (Go's tests seal and
+open every file RECOVER keeps).
 For 1.8.2: the real Wikipedia and a real SearXNG (stand-ins here; the
 1.8.2-search.js check runs against the real ones); Android, iOS and
 chrome://discards itself (a renderer crash and a frozen page stood in);

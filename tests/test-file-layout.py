@@ -9,12 +9,56 @@
 - The Windows runtime files stay at the root. Users update by extracting over
   their install, and shortcuts and launch.bat's %~dp0 paths point there.
 """
+import os
 import pathlib
 import subprocess
 import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 failures = 0
+
+# Files a release took out of the source (scripts/removed-files.txt, 1.8.3). A
+# ZIP extracted over an older folder cannot delete them, so one may still be
+# here. It is not the source -- make-zip.sh leaves it out of every ZIP -- so it
+# is reported below, not failed: a leftover must not stop anyone running the
+# tests. Anything else in a retired place still fails.
+GONE = {f[2] for f in (l.split() for l in (ROOT / 'scripts' / 'removed-files.txt').read_text().splitlines())
+        if len(f) == 3 and f[0] == 'gone'}
+leftovers = set()
+extracted = set()
+
+
+def extracted_copy(rel):
+    """A release file make-zip.sh writes at the archive root, in a git checkout
+    the ZIP was extracted over: .gitignore keeps it out of git, so it is not the
+    source and is reported, not failed (1.8.3)."""
+    if not (ROOT / '.git').exists():
+        return False
+    ignored = subprocess.run(['git', '-C', str(ROOT), 'check-ignore', '-q', '--', rel]).returncode == 0
+    tracked = subprocess.run(['git', '-C', str(ROOT), 'ls-files', '--error-unmatch', '--', rel],
+                             capture_output=True).returncode == 0
+    if ignored and not tracked:
+        extracted.add(rel)
+        return True
+    return False
+
+
+def absent(rel):
+    """rel is not in the tree, or only as leftovers listed as gone (a folder
+    of them, an empty folder they left)."""
+    p = ROOT / rel
+    if not p.exists():
+        return True
+    if p.is_dir():
+        files = [str(x.relative_to(ROOT)).replace(os.sep, '/') for x in p.rglob('*') if x.is_file()]
+        if all(f in GONE for f in files):
+            leftovers.update(files or [rel + '/'])
+            return True
+        return False
+    if rel in GONE:
+        leftovers.add(rel)
+        return True
+    return False
 
 
 def check(name, ok, detail=''):
@@ -35,7 +79,7 @@ print('retired and removed' + (' (checked inside a release archive)' if ARCHIVE 
 for rel in ('installer', 'docs/patches', 'docs/validation', 'SHA256SUMS.txt', 'START-HERE.md') + RELEASE_ONLY:
     if ARCHIVE and rel in RELEASE_ONLY:
         continue
-    check(f'{rel} is not in the source tree', not (ROOT / rel).exists())
+    check(f'{rel} is not in the source tree', absent(rel) or (rel in RELEASE_ONLY and extracted_copy(rel)))
 if ARCHIVE:
     check('the archive root carries the release notes, a copy of scripts/PATCH-README.txt',
           (ROOT / 'PATCH-README.txt').read_bytes() == (ROOT / 'scripts' / 'PATCH-README.txt').read_bytes())
@@ -53,7 +97,7 @@ SCRIPTS = ('stage-web.sh', 'make-zip.sh', 'build-release.sh', 'verify-payload.sh
 for name in SCRIPTS + ('payload.manifest', 'PATCH-README.txt'):
     at_root_ok = ARCHIVE and name in RELEASE_ONLY
     check(f'scripts/{name} exists' + ('' if at_root_ok else ', and not at the root'),
-          (ROOT / 'scripts' / name).is_file() and (at_root_ok or not (ROOT / name).exists()))
+          (ROOT / 'scripts' / name).is_file() and (at_root_ok or absent(name) or (name in RELEASE_ONLY and extracted_copy(name))))
 for name in SCRIPTS:
     src = (ROOT / 'scripts' / name).read_text()
     check(f'scripts/{name} runs from the repo root',
@@ -79,10 +123,11 @@ for rel in ('/NO-ENGINE-IN-THIS-ZIP.txt', '/SHA256SUMS.txt', '/START-HERE.md'):
 print('docs/archive/')
 arch = ROOT / 'docs' / 'archive'
 check('investigations and roadmaps are archived', len(list(arch.glob('INVESTIGATION-*.md'))) >= 5 and len(list(arch.glob('ROADMAP-*.md'))) >= 2)
-check('none left at docs/', not list((ROOT / 'docs').glob('INVESTIGATION-*.md')) and not list((ROOT / 'docs').glob('ROADMAP-*.md')))
+check('none left at docs/', all(absent(str(p.relative_to(ROOT)).replace(os.sep, '/'))
+                                 for g in ('INVESTIGATION-*.md', 'ROADMAP-*.md') for p in (ROOT / 'docs').glob(g)))
 
 print('legacy server (removed in 1.8.0; tests/test-legacy-removal.py has the rest)')
-check('fileserver.ps1 is gone from the tree', not (ROOT / 'fileserver.ps1').exists())
+check('fileserver.ps1 is gone from the tree', absent('fileserver.ps1'))
 check('make-zip.sh neither requires nor copies it', 'fileserver' not in mz)
 
 print('gitignore')
@@ -100,10 +145,19 @@ if (ROOT / '.git').exists() and subprocess.run(['git', '--version'], capture_out
     # Generated or scratch on purpose: the staged page, build output, caches.
     meant = ('internal/webui/assets/', 'dist/', 'linux-amd64/web/', 'installer-linux/vendor/', 'installer-linux/stage',
              'installer-linux/dist/', 'installer-fedora/rpmbuild/', 'installer-fedora/dist/', 'installer-win/payload/')
-    hidden = [f for f in out.stdout.splitlines() if f and not f.startswith(meant) and '/__pycache__/' not in f and not f.startswith('tmp')]
+    hidden = [f for f in out.stdout.splitlines() if f and not f.startswith(meant) and '/__pycache__/' not in f and not f.startswith('tmp')
+              and not absent(f)]
     check('no source file in the tree is hidden by .gitignore', out.returncode == 0 and not hidden, ', '.join(hidden[:10]))
 else:
     print('  SKIP    no git checkout here, so nothing for .gitignore to hide')
+
+if extracted:
+    print('\nNOTE    the ZIP\'s own root files, from extracting it here (git ignores them): ' + ', '.join(sorted(extracted)))
+if leftovers:
+    print('\nNOTE    leftovers from older releases, not part of the source (kept out of every ZIP):')
+    for rel in sorted(leftovers):
+        print('          ' + rel)
+    print('        bash scripts/remove-stale-files.sh deletes them.')
 
 print('\n%s' % ('all passed' if not failures else '%d FAILED' % failures))
 sys.exit(1 if failures else 0)

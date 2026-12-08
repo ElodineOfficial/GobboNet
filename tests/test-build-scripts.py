@@ -45,11 +45,22 @@ DIRECT_CALL = re.compile(_CMD_START + r'\s*' + _PATH)
 BIT_TEST = re.compile(r'\[\s+-x\s+"?[^\]]*\.(?:sh|py)"?\s+\]')
 
 
+# Files a release took out of the source (scripts/removed-files.txt, 1.8.3). A
+# ZIP extracted over an older folder cannot delete them, so an old build script
+# or note may still be here, written the old way. It is not the source
+# (make-zip.sh leaves it out of every ZIP), so the checks below pass over it:
+# a leftover must not stop anyone running the tests.
+GONE = {f[2] for f in (l.split() for l in (ROOT / 'scripts' / 'removed-files.txt').read_text().splitlines())
+        if len(f) == 3 and f[0] == 'gone'}
+
+
 def build_scripts():
     out = []
     for p in sorted(ROOT.rglob('*.sh')):
         rel = p.relative_to(ROOT)
         if SKIP_DIRS.intersection(rel.parts[:-1]):
+            continue
+        if rel.as_posix() in GONE:
             continue
         if rel.parts[:3] == ('internal', 'webui', 'assets'):
             continue
@@ -81,6 +92,8 @@ def doc_files():
             if rel.parts[:3] == ('internal', 'webui', 'assets'):
                 continue
             if any(rel.parts[:len(s)] == s for s in DOC_SKIP) and rel != Path('tests', 'README.md'):
+                continue
+            if rel.as_posix() in GONE:
                 continue
             out.append(p)
     return sorted(set(out))

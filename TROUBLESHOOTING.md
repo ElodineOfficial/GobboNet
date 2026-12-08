@@ -162,6 +162,30 @@ single run, `set GOBBONET_LISTEN_PORT=8420` before launching wins over both.
 
 ---
 
+## Chats disappeared from my devices
+
+Open **DATA > RECOVER** (1.8.3), on any device that syncs with the history
+they were in. **Recently deleted** lists every chat deleted from it in the
+last 7 days, however it was deleted -- on purpose on another device, by
+PURGE, or by a mistake -- and **PUT BACK** returns it to the PC and to every
+device. If a chat is not there, **Daily copies** holds the whole history as
+it stood on each of the last 3 days it changed: **LOOK FOR MISSING CHATS**
+lists what one has that you lack, and the chats that had more messages
+then. A chat you have again comes back beside it, as a copy, never over it.
+
+Up to 1.8.2 a page closed before it had finished loading its chats could
+delete every chat on the PC, and every device then dropped its copy
+(`docs/changelog/CHANGELOG-1.8.3-chat-rescue.md`). That cannot happen in
+1.8.3, and a device that still holds a chat the PC lost puts it back the
+next time it looks. RECOVER did not exist before 1.8.3, so it holds nothing
+deleted earlier.
+
+RECOVER shows the history this device syncs with (DATA > DEVICE SYNC); with
+sync off it has nothing to show. The files are in `recovery/` in the data
+folder `gobbonet doctor` names, and `docs/PURGE.md` says how to remove them.
+
+---
+
 ## The chat page will not load (nothing on :9066)
 
 **Read the window first.** `gobbonet.exe` prints the reason it stopped in the

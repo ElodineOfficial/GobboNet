@@ -141,6 +141,31 @@ const stateSync = {
   lastReconcileAt: 0
 };
 
+/* ---------------------------------------------------------------------------
+   NOTHING GOES TO THE SERVER BEFORE THE PAGE HAS LOADED (1.8.3)
+
+   Until boot has read this browser's chats and settings back from its storage
+   and settled the server check (js/24-boot.js), what is in memory is the
+   built-in empty state, not this device's. Anything pushed from it describes
+   nothing -- and on 2026-12-08 it described "every chat deleted". A phone left
+   the page while its history was still being read; the exit push found an
+   empty list beside a ledger naming every chat, and deleted them all on the
+   server, from where every device, the phone included, dropped its own copy.
+
+   Deletes no longer work that way (DELETES ARE SAID, NOT INFERRED, below), but
+   the rule is wider than deletes: settings pushed from that state would be the
+   defaults, written over everyone's. So nothing is written to the server -- no
+   conversation, no delete, no settings, no seed -- and nothing is folded into
+   the page from it, until settleSyncBoot() says the page holds its own state.
+   A save made before then is not lost: pendingPush keeps it, and it goes then.
+--------------------------------------------------------------------------- */
+let syncBootSettled = false;
+function settleSyncBoot() {
+  if (syncBootSettled) return;
+  syncBootSettled = true;
+  if (stateSync.pendingPush) scheduleStateSync();
+}
+
 
 /* ---------------------------------------------------------------------------
    THE SERVER RESTARTED
@@ -434,6 +459,8 @@ function scheduleStateSync() {
 
 async function flushStateSync(opts) {
   if (!syncEnabled()) return;
+  // Still loading: pendingPush stays set, and settleSyncBoot() sends it.
+  if (!syncBootSettled) return;
   // opts.keepalive (1.8.2): the page is being hidden, and may be frozen or
   // discarded before a plain fetch completes. Same push, sent so that it
   // outlives the page.
@@ -562,6 +589,9 @@ function flushBeforeExit(opts) {
     // would never fire; the keepalive push below is the real one.
     if (typeof flushNow === 'function') flushNow();
     else { saveState({ skipServerSchedule: true }); flushPendingIdbSave(); }
+    // A page still loading has nothing of its own to send (1.8.3): see
+    // NOTHING GOES TO THE SERVER BEFORE THE PAGE HAS LOADED, above.
+    if (!syncBootSettled) return;
     if (beacon && syncEnabled() && !stateSyncWouldBeTransient()) {
       pushChangedConversations({ keepalive: true }).catch(() => {});
     } else if (push && syncEnabled() && stateSync.pendingPush && !stateSync.inFlight &&
@@ -1854,7 +1884,10 @@ async function applySyncTarget(mode, profileName) {
 let stateSyncReloading = false;
 
 const SYNC_LEDGER_KEY = 'gobbonet_sync_ledger';
-// { "<target label>": { seeded, meta, metaHash, threads: { id: {etag,n,hash} } } }
+// { "<target label>": { seeded, meta, metaHash, threads: { id: {etag,n,hash} },
+//                       deleted: { id: {at,etag,fp} } } }
+// `deleted` (1.8.3) is the chats deleted here and not yet deleted on the
+// server: see DELETES ARE SAID, NOT INFERRED. A 1.8.2 ledger has none.
 let syncLedger = {};
 try {
   const savedLedger = JSON.parse(localStorage.getItem(SYNC_LEDGER_KEY) || 'null');
@@ -1871,10 +1904,11 @@ try {
 function ledgerFor(label) {
   let L = syncLedger[label];
   if (!L || typeof L !== 'object') {
-    L = { seeded: false, meta: '', metaHash: '', threads: {} };
+    L = { seeded: false, meta: '', metaHash: '', threads: {}, deleted: {} };
     syncLedger[label] = L;
   }
   if (!L.threads || typeof L.threads !== 'object') L.threads = {};
+  if (!L.deleted || typeof L.deleted !== 'object') L.deleted = {};
   return L;
 }
 
@@ -1900,8 +1934,72 @@ function invalidateLedger(label, overwrite = false) {
   const key = label || syncTargetLabel();
   if (overwrite) overwriteSyncTargets.add(key);
   else overwriteSyncTargets.delete(key);
-  syncLedger[key] = { seeded: false, meta: '', metaHash: '', threads: {} };
+  // What was deleted here stays deleted (1.8.3). Forgetting the versions the
+  // server held is not forgetting that the person deleted a chat: each note
+  // carries the version it was deleted at, and a chat that has come back
+  // since is simply not deleted (the push drops the note).
+  const kept = (syncLedger[key] && syncLedger[key].deleted) || {};
+  syncLedger[key] = { seeded: false, meta: '', metaHash: '', threads: {}, deleted: kept };
   persistSyncLedger();
+}
+
+/* -- DELETES ARE SAID, NOT INFERRED (1.8.3) ----------------------
+   Up to 1.8.2 a delete was worked out at push time: a chat in the ledger and
+   not in memory had been deleted here, so it was deleted on the server. Every
+   way a chat can be missing from memory without anybody deleting it -- a page
+   that has not read its history back yet, storage the browser evicted, a read
+   that failed over to an older copy -- was therefore a delete, of that chat,
+   on every device. That is how one page closing too early wiped a history.
+
+   Now the code that deletes a chat says so, here, at the moment it happens:
+   deleteThread, PURGE and a full-backup import (js/09-threads.js,
+   js/21-data.js), and UNDO takes it back. The push deletes exactly those
+   chats on the server and nothing else. A chat missing for any other reason
+   is not deleted -- reconcileWithServer brings it back from the server.
+
+   A note records the version this device last knew the chat at (etag) and a
+   fingerprint of the copy it deleted (fp), so that a delete made before this
+   device knew the server's version can still be checked against what the
+   server holds before anything is removed (see reconcileWithServer). */
+function noteChatsDeleted(chats) {
+  // No server, or this device does not use it: there is nobody to tell.
+  if (!STATE_SYNC_AVAILABLE || syncIsOff()) return;
+  const L = currentLedger();
+  const at = Date.now();
+  for (const c of chats || []) {
+    const id = (c && typeof c === 'object') ? c.id : c;
+    if (typeof id !== 'string' || !id) continue;
+    const known = L.threads[id];
+    let fp = '';
+    if (c && typeof c === 'object') { try { fp = threadFingerprint(comparableThread(c)); } catch (_) {} }
+    deleteNotes(L)[id] = { at, etag: (known && known.etag) || '', fp };
+  }
+  persistSyncLedger();
+}
+
+/** UNDO: the chat is back, so it was never deleted. */
+function forgetChatsDeleted(ids) {
+  const L = currentLedger();
+  let changed = false;
+  const notes = deleteNotes(L);
+  for (const id of ids || []) if (notes[id]) { delete notes[id]; changed = true; }
+  if (changed) persistSyncLedger();
+}
+
+/** The delete notes of a ledger, made if it has none (a ledger from 1.8.2). */
+function deleteNotes(L) {
+  if (!L.deleted || typeof L.deleted !== 'object') L.deleted = {};
+  return L.deleted;
+}
+
+/** The server's record of deleted chats, from its index (1.8.3): id -> entry.
+ *  null when the server keeps none -- an older server -- in which case no
+ *  chat missing from it can be told from a chat it lost, and none is removed. */
+function serverDeletions(idx) {
+  if (!idx || !Array.isArray(idx.deleted)) return null;
+  const out = new Map();
+  for (const d of idx.deleted) if (d && typeof d.id === 'string') out.set(d.id, d);
+  return out;
 }
 
 /* -- Fingerprints ------------------------------------------------
@@ -2196,6 +2294,12 @@ async function seedWholeDocument(idx) {
   const headers = { 'Content-Type': 'application/json' };
   if (idx) {
     if (!idx.documentEtag) throw new Error('Server cannot safely replace this backup; update the server.');
+    // Chats deleted here go first, one by one, so the server records them as
+    // deleted (1.8.3). Left to the upload, they would merely be absent from
+    // it -- kept in the server's recently deleted, but not a delete, so a
+    // device still holding one would put it back.
+    if ((await sendNotedDeletes(ledgerFor(label))).sent) idx = await fetchStateIndex();
+    if (!idx || !idx.documentEtag) throw new Error('Server cannot safely replace this backup; update the server.');
     headers['If-Match'] = idx.documentEtag;
   } else headers['If-None-Match'] = '*';
   const resp = await fetch(stateSyncUrl(''), {
@@ -2268,7 +2372,7 @@ function seededIndexMatches(idx, sent) {
 /** Make sure there is a baseline before anything incremental is attempted.
  *  Idempotent, and the only path that ever writes the whole document. */
 async function ensureSyncLedger() {
-  if (!syncEnabled() || stateSyncReloading) return false;
+  if (!syncEnabled() || stateSyncReloading || !syncBootSettled) return false;
   const L = currentLedger();
   if (L.seeded) return true;
   const idx = await fetchStateIndex(); // Errors are not evidence of an empty server.
@@ -2358,27 +2462,66 @@ async function pushOneThread(thread, opts) {
 /** Remove a conversation the user deleted here, if the server still holds the
  *  version we last saw. If it has moved on, another device added to it after
  *  we last looked -- that is a conflict, and deleting anyway would discard
- *  messages this device has never seen. */
-async function deleteOneThread(id, opts) {
-  const L = currentLedger();
-  const entry = L.threads[id];
-  if (!entry) return 'unchanged';
+ *  messages this device has never seen.
+ *
+ *  Only ever called for a chat noted as deleted here (1.8.3, DELETES ARE SAID,
+ *  NOT INFERRED). The version comes from the ledger, or from the note when the
+ *  ledger has been reset since; with neither, there is nothing safe to send
+ *  yet, and reconcileWithServer supplies the server's version once it has
+ *  checked it against the copy that was deleted. */
+async function deleteOneThread(id, opts, L) {
+  L = L || currentLedger();
+  const note = deleteNotes(L)[id];
+  const etag = (L.threads[id] && L.threads[id].etag) || (note && note.etag) || '';
+  if (!etag) return 'unchanged';
+  const done = () => {
+    delete L.threads[id];
+    delete L.deleted[id];
+    persistSyncLedger();
+    return 'sent';
+  };
   const resp = await fetch(threadSyncUrl(id), {
     method: 'DELETE',
     keepalive: !!(opts && opts.keepalive),
-    headers: { 'If-Match': entry.etag }
+    headers: { 'If-Match': etag }
   });
-  if (resp.status === 404) {
-    // Already gone. Nothing to reconcile: the outcome is the one we wanted.
-    delete L.threads[id];
-    persistSyncLedger();
-    return 'sent';
-  }
+  // Already gone. Nothing to reconcile: the outcome is the one we wanted.
+  if (resp.status === 404) return done();
   const result = await readWriteResult(resp);
+  // A refusal that names no current version means the server holds no such
+  // chat at all (it answers a conditional request for a missing one with 412,
+  // not 404) -- gone already, deleted on another device too. Before 1.8.3 this
+  // read as a conflict and the delete was retried on every push, for good.
+  if (result.conflict && !result.etag) return done();
   if (result.conflict) return 'conflict';
-  delete L.threads[id];
-  persistSyncLedger();
-  return 'sent';
+  return done();
+}
+
+/** Send every delete noted on this device: { sent, conflicts }. A note whose
+ *  chat is back -- undone, re-imported, pulled back from the server -- is
+ *  dropped instead: that chat is not deleted. */
+async function sendNotedDeletes(L, opts) {
+  const notes = deleteNotes(L);
+  const live = new Set(state.threads.map(t => t && t.id));
+  let changed = false;
+  for (const id of Object.keys(notes)) {
+    if (live.has(id)) { delete notes[id]; changed = true; }
+  }
+  if (changed) persistSyncLedger();
+  const ids = Object.keys(notes);
+  let sent = 0, conflicts = 0;
+  const count = outcome => { if (outcome === 'sent') sent++; else if (outcome === 'conflict') conflicts++; };
+  if (opts && opts.keepalive) {
+    // Leaving the page: start every DELETE now, together. One at a time, only
+    // the first got out before the page was torn down -- the rest never ran,
+    // so after deleting or purging several chats and closing the tab, all but
+    // one came back from the server on the next load (1.7.8 too). DELETEs
+    // carry no body, so keepalive's 64 KB budget is not a concern.
+    (await Promise.all(ids.map(id => deleteOneThread(id, opts, L).catch(() => 'error')))).forEach(count);
+  } else {
+    for (const id of ids) count(await deleteOneThread(id, opts, L));
+  }
+  return { sent, conflicts };
 }
 
 /**
@@ -2445,6 +2588,8 @@ async function pushMeta(opts) {
  */
 async function pushChangedConversations(opts) {
   if (!syncEnabled() || stateSyncReloading) return;
+  // Still loading (1.8.3): keep the push for settleSyncBoot() to send.
+  if (!syncBootSettled) { stateSync.pendingPush = true; return; }
   if (!(await ensureSyncLedger())) return;
 
   const L = currentLedger();
@@ -2470,26 +2615,12 @@ async function pushChangedConversations(opts) {
     if (outcome === 'sent') sent++;
     else if (outcome === 'conflict') conflicts++;
   }
-  const live = new Set(state.threads.map(t => t.id));
-  const gone = Object.keys(L.threads).filter(id => !live.has(id) && !state.threads.some(t => t.id === id));
-  if (opts && opts.keepalive) {
-    // Leaving the page: start every DELETE now, together. One at a time, only
-    // the first got out before the page was torn down -- the rest never ran,
-    // so after deleting or purging several chats and closing the tab, all but
-    // one came back from the server on the next load (1.7.8 too). DELETEs
-    // carry no body, so keepalive's 64 KB budget is not a concern.
-    const outcomes = await Promise.all(gone.map(id => deleteOneThread(id, opts).catch(() => 'error')));
-    for (const outcome of outcomes) {
-      if (outcome === 'sent') sent++;
-      else if (outcome === 'conflict') conflicts++;
-    }
-  } else {
-    for (const id of gone) {
-      const outcome = await deleteOneThread(id, opts);
-      if (outcome === 'sent') sent++;
-      else if (outcome === 'conflict') conflicts++;
-    }
-  }
+  // Deletes: the chats noted as deleted here, and only those (1.8.3). Not
+  // "in the ledger and not in memory", which also described every chat on a
+  // page that had not loaded yet. See DELETES ARE SAID, NOT INFERRED.
+  const deleted = await sendNotedDeletes(L, opts);
+  sent += deleted.sent;
+  conflicts += deleted.conflicts;
   if ((await pushMeta(opts)) === 'conflict') conflicts++;
 
   if (conflicts > 0) {
@@ -2690,7 +2821,7 @@ let reconcileInFlight = false;
  */
 async function reconcileWithServer(opts) {
   opts = opts || {};
-  if (!syncEnabled() || stateSyncReloading) return;
+  if (!syncEnabled() || stateSyncReloading || !syncBootSettled) return;
   if (reconcileInFlight) return;
   // A reconcile can replace the active conversation's messages array. Doing
   // that under a running generation would write tokens into an object that is
@@ -2706,6 +2837,8 @@ async function reconcileWithServer(opts) {
     if (!idx) return;
 
     const serverById = new Map(idx.threads.map(e => [e.id, e]));
+    const deletions = serverDeletions(idx);
+    const notes = deleteNotes(L);
     let repaint = false, pulled = 0, removed = 0, conflicts = 0;
 
     // Order matters only for the conversation the user just opened: settle
@@ -2718,24 +2851,60 @@ async function reconcileWithServer(opts) {
       const known = L.threads[entry.id];
 
       if (!local) {
-        // Not here. Either it is new to this device, or we deleted it.
-        if (!known) {
-          const got = await fetchOneThread(entry.id);
-          if (got) { applyPulledThread(got.thread, got.etag); pulled++; repaint = true; }
-        } else if (known.etag === entry.etag) {
-          // We deleted it and the server still holds exactly what we saw.
-          // The push path owns that; leave it alone here.
-          stateSync.pendingPush = true;
-        } else {
+        // Not here. Deleted here, new to this device, or missing from it.
+        const note = notes[entry.id];
+        if (note) {
+          if ((known && known.etag === entry.etag) || note.etag === entry.etag) {
+            // We deleted it and the server still holds exactly what we saw.
+            // The push path owns that; leave it alone here.
+            stateSync.pendingPush = true;
+            continue;
+          }
+          if (!known && !note.etag) {
+            // Deleted here before this device had learned the server's
+            // version (its ledger was reset since). Delete the server's copy
+            // only if it is the very copy that was deleted; anything else
+            // has messages this device never saw.
+            const got = await fetchOneThread(entry.id);
+            if (!got) continue;
+            if (note.fp && threadFingerprint(comparableThread(got.thread)) === note.fp) {
+              note.etag = got.etag;
+              persistSyncLedger();
+              stateSync.pendingPush = true;
+              continue;
+            }
+            delete notes[entry.id];
+            applyPulledThread(got.thread, got.etag);
+            pulled++; repaint = true;
+            console.warn('[sync] "' + (got.thread.name || entry.id) + '" was deleted here, but the ' +
+                         'server holds a different copy -- restored rather than dropped.');
+            continue;
+          }
           // We deleted it, someone else extended it. Bring it back rather
           // than discard messages this device has never seen, and let the
           // user delete it again if that is still what they want.
           const got = await fetchOneThread(entry.id);
           if (got) {
+            delete notes[entry.id];
             applyPulledThread(got.thread, got.etag);
             pulled++; repaint = true;
             console.warn('[sync] "' + (got.thread.name || entry.id) + '" was deleted here but ' +
                          'extended on another device -- restored rather than dropped.');
+          }
+          continue;
+        }
+        // Not deleted here. New to this device -- or, when the ledger knows
+        // it, missing from it some other way: the browser evicted it, a read
+        // fell back to an older copy, a page that came up short (1.8.3).
+        // Either way the server's copy is the one to have. Up to 1.8.2 the
+        // second case was taken for a delete and pushed as one.
+        const got = await fetchOneThread(entry.id);
+        if (got) {
+          applyPulledThread(got.thread, got.etag);
+          pulled++; repaint = true;
+          if (known) {
+            console.warn('[sync] "' + (got.thread.name || entry.id) + '" was missing on this device ' +
+                         'but not deleted here -- brought back from the server.');
           }
         }
         continue;
@@ -2808,17 +2977,26 @@ async function reconcileWithServer(opts) {
     }
 
     // A conversation we hold that the server no longer has.
+    //
+    // Removed here only when the server says that chat was DELETED (1.8.3):
+    // its index lists every chat a device deleted, in `deleted`. A chat that
+    // is merely absent -- the server lost it, a whole-history upload from a
+    // device that never had it, a backup put back by hand, or a device that
+    // deleted it in error -- is put back from this copy instead. Up to 1.8.2
+    // "unchanged here, gone from the server" was enough, so one wrong upload
+    // emptied every device that looked at it; that is how 2026-12-08 spread.
     for (const thread of state.threads.slice()) {
       if (serverById.has(thread.id)) continue;
       const known = L.threads[thread.id];
       if (!known) { stateSync.pendingPush = true; continue; }   // never sent; push creates it
-      if (known.hash && known.hash === threadFingerprint(thread)) {
-        // Unchanged since the version we and the server agreed on, and now
-        // gone from the server: it was deleted on another device, and there
-        // is nothing here that removing it would lose.
+      const wasDeleted = !!(deletions && deletions.has(thread.id));
+      if (wasDeleted && known.hash && known.hash === threadFingerprint(thread)) {
+        // Unchanged since the version we and the server agreed on, and
+        // deleted on another device: there is nothing here that removing it
+        // would lose -- and the server keeps it in RECENTLY DELETED besides.
         if (applyRemoteDelete(thread.id)) repaint = true;
         removed++;
-      } else {
+      } else if (wasDeleted) {
         // Deleted there, changed here. Keep it and re-create it; the local
         // changes are real, and the delete can simply be repeated.
         delete L.threads[thread.id];
@@ -2826,8 +3004,27 @@ async function reconcileWithServer(opts) {
         stateSync.pendingPush = true;
         console.warn('[sync] "' + (thread.name || thread.id) + '" was deleted on another ' +
                      'device but has unsent changes here -- keeping it.');
+      } else {
+        // Gone from the server, and no device deleted it. This copy puts it
+        // back: forget the version the server no longer has, so the push
+        // creates it again.
+        delete L.threads[thread.id];
+        persistSyncLedger();
+        stateSync.pendingPush = true;
+        console.warn('[sync] "' + (thread.name || thread.id) + '" is not on the server, and no ' +
+                     'device deleted it -- putting it back.');
       }
     }
+
+    // A delete noted here for a chat the server does not hold has nothing
+    // left to do: it never reached the server, or another device deleted it
+    // too. Only notes older than the question -- one made since may be for a
+    // chat this answer is too old to show.
+    let notesDone = false;
+    for (const [id, note] of Object.entries(notes)) {
+      if (!serverById.has(id) && !(note && note.at > askedAt)) { delete notes[id]; notesDone = true; }
+    }
+    if (notesDone) persistSyncLedger();
 
     // Everything the server held when it was asked is here now.
     stateSync.lastReconcileAt = askedAt;

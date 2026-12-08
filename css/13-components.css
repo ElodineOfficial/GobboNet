@@ -1240,3 +1240,39 @@ input[type="range"]::-moz-range-thumb {
 @media (max-width: 600px) {
   .mcp-form input[type="text"], .mcp-form textarea { font-size: 16px; } /* prevent iOS zoom on focus */
 }
+
+/* ========================================================
+   RECOVER (DATA, 1.8.3)
+
+   A chat's name over what is known about it, with the buttons beside them --
+   or under them on a phone. The name gets a line of its own so a long one
+   ends in an ellipsis instead of squeezing the buttons off the row.
+   ======================================================== */
+.recover-list { display: flex; flex-direction: column; gap: 6px; }
+.recover-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface-2);
+  font-size: 12px;
+}
+.recover-item .ri-text { flex: 1 1 auto; min-width: 0; }
+.recover-item .ri-name {
+  color: var(--white);
+  font-weight: 700;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.recover-item .ri-meta { color: var(--text-dim); margin-top: 2px; }
+.recover-item .ri-buttons { display: flex; gap: 8px; flex: none; }
+.recover-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 2px; }
+.recover-diff { display: flex; flex-direction: column; gap: 6px; margin-left: 14px; }
+.recover-diff:empty { display: none; }
+@media (max-width: 560px) {
+  .recover-item { flex-wrap: wrap; }
+  .recover-item .ri-text { flex-basis: 100%; }
+}

@@ -151,6 +151,7 @@ function build({ served = true, storage = {}, server = {}, confirmWith = true,
   ctx.globalThis = ctx;
   vm.createContext(ctx);
   vm.runInContext(MODEL + '\n' + SWITCH, ctx);
+  vm.runInContext('settleSyncBoot();', ctx);   // boot has loaded the page's own state (1.8.3)
   // Top-level let/const in a vm script live in the script's lexical scope, not
   // on the context object -- only var and function declarations land there. So
   // `syncTarget` and `stateSync` have to be reached by evaluating their names.

@@ -102,6 +102,9 @@ function idbWriteSnapshot(blob, replace = false, original = null) {
 let legacyBrowserRecovery = null;
 let storageRecoveryMessage = '';
 let storageLoadFailed = false;
+// True while loadState() reads this device's history back (1.8.3). Nothing is
+// saved meanwhile: what is in memory is not this device's yet.
+let stateLoading = false;
 // Keep both names intact: the pre-upgrade blob is the rollback copy. A failed
 // copy/rename must never make that original disappear.
 function legacyBrowserSnapshot() {
@@ -412,7 +415,7 @@ function saveNow(thread, opts) {
  * save was pending.
  */
 function flushNow() {
-  if (storageLoadFailed) return;
+  if (storageLoadFailed || stateLoading) return;
   if (STORAGE_BACKEND !== 'idb' || !_idb) {
     try { saveState({ skipServerSchedule: true }); } catch (_) {}
     return;
@@ -741,7 +744,18 @@ async function loadState(rawOverride) {
     catch (e) { console.error('Failed to load state from override:', e); }
     return;
   }
+  // While this device's history is being read back, what is in memory is the
+  // built-in empty state. A save from it -- the hide or freeze flush, which
+  // can fire at any moment -- would write that empty state over the real one
+  // (on the localStorage backend, the whole history at once), so saves wait
+  // (1.8.3). See NOTHING GOES TO THE SERVER BEFORE THE PAGE HAS LOADED in
+  // js/06-state-sync.js for the same rule on the server's side.
+  stateLoading = true;
+  try { await loadStateFromStorage(); }
+  finally { stateLoading = false; }
+}
 
+async function loadStateFromStorage() {
   // Path B — try IndexedDB. On any open failure, degrade to localStorage.
   try {
     _idb = await idbOpen();
@@ -1076,6 +1090,8 @@ function flushPendingIdbSave() {
 
 function saveState(opts) {
   if (storageLoadFailed) return;
+  // Still reading this device's history back (1.8.3): see stateLoading.
+  if (stateLoading) return;
   // opts.skipServerSchedule: persist locally only, don't arm the debounced
   // /state push. Used by the streaming-tick saves and the visibilitychange /
   // pagehide exit save — during a generation the server push always defers

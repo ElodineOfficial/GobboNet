@@ -55,8 +55,8 @@ It used to be the literal `-3`, left over from 1.7.3's three packaging repairs,
 which meant 1.7.4 shipped claiming two earlier Debian revisions that never
 existed.
 
-`VERSION` is the single input to all three. Tag `v` + `VERSION` (for 1.8.2,
-`v1.8.2`) before building, or `TestVersionFileMatchesUpstreamRelease` will fail:
+`VERSION` is the single input to all three. Tag `v` + `VERSION` (for 1.8.3,
+`v1.8.3`) before building, or `TestVersionFileMatchesUpstreamRelease` will fail:
 it compares `VERSION` against the nearest git tag, on purpose.
 
 Three places carry the number as a literal and move with `VERSION`. A test
@@ -168,3 +168,29 @@ The uploaded 1.7 deb carries a usable Vulkan engine at
 `usr/lib/gobbonet/llama-cpp/` if you want to populate `vendor/` from it rather
 than re-downloading — but check `engine.sha256` first, since 1.7.4 may pin a
 newer `LLAMA_BUILD` than that package was cut against.
+
+---
+
+## Taking a file out in a release
+
+GobboNet is updated by extracting a ZIP over the folder or checkout it was
+in, and an extraction adds and replaces files but deletes none. A file a
+release removes therefore stays behind wherever an older copy was, including
+in a checkout that is committed afterwards. 1.8.2 deleted five files of its
+update signing; an old copy stayed in GitHub's tree, and `go build` stopped
+on it there (`docs/changelog/CHANGELOG-1.8.3-stale-files.md`).
+
+So a file is never simply deleted. `scripts/removed-files.txt` lists every
+file a release took out, each as one of two kinds:
+
+- **`stub`**: Go code, anything the build or a program reads, a script
+  someone may still run. The file stays, emptied, with a line saying so; the
+  ZIP's empty copy replaces an old one, so an old one cannot break anything.
+  `make-zip.sh` refuses to build a ZIP without it.
+- **`gone`**: anything else. The file is deleted. A leftover copy is clutter:
+  the tests pass over it, `make-zip.sh` leaves it out of every ZIP (with a
+  warning), and `bash ./scripts/remove-stale-files.sh` deletes it -- with
+  `git rm` in a checkout -- so a commit made after extracting a ZIP matches
+  the release. `--dry-run` only lists them.
+
+`tests/test-removed-files.py` holds the list and every stub to this.

@@ -823,7 +823,7 @@ a server's arguments hold `&`, `|`, `%` or quotes.
 ABOUT > CHECK FOR UPDATES. `internal/update` reads GobboNet's release list on
 GitHub (`update_releases_url`, which accepts nothing else), only when the
 button is pressed, and offers only a published release whose tag is a higher
-version than this one (1.8.2). The download is a file attached to that release
+version than this one (1.8.3). The download is a file attached to that release
 -- the update ZIP, or the AppImage -- and must match the size and the SHA-256
 GitHub lists for it; the program from it is run once and must report the
 release's version before it is moved into place, and the old one waits beside

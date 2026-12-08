@@ -124,6 +124,7 @@ function saveHarness(backend) {
   const calls = [];
   const ctx = {
     console: { log() {}, warn() {}, error() {} }, STORAGE_BACKEND: backend, storageLoadFailed:false, storageQuotaHit: false,
+    stateLoading: false,   // 1.8.3: loadState() has finished
     state: { threads: [{ id: 't1', messages: [] }], activeThreadId: 't1', settings: { remoteImageNoticeSeen: true } },
     buildStateBlob: () => ({ settings: { remoteImageNoticeSeen: true }, threads: [] }),
     getActiveThread: () => ({ id: 't1', messages: [] }), cleanThread: t => t,

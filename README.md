@@ -384,6 +384,10 @@ Nothing is listed right now. If you find something, open an issue on GitHub: the
 
 ### Recently fixed
 
+**Chats vanishing from every device at once** — *fixed in 1.8.3.* A page that was closed before it had finished loading its chats -- a big history on a phone takes a few seconds -- told the PC to delete every chat it remembered syncing, and every device then dropped its own copy. Character cards were not affected. A page now sends nothing until it has loaded; only a chat you delete is ever deleted, never one that is merely missing; and a device removes a chat only when the PC says somebody deleted it, putting back any other. **DATA > RECOVER** keeps deleted chats for 7 days, and a copy of your history from each of the last 3 days it changed, so a chat lost any way at all can be put back.
+
+**The source on GitHub not building after 1.8.2** — *fixed in 1.8.3.* Five files 1.8.2 removed stayed in the repository, and `go build` stopped on them. The releases themselves were fine. Files a release takes out are now listed, replaced with empty ones where they could break the build, and `bash scripts/remove-stale-files.sh` clears the rest from a checkout.
+
 **Gemma 4 E2B, E4B and 12B called "Gemma 3"** — *fixed in 1.8.2.* GobboNet told Gemma 4 from Gemma 3 by how much context a model takes, and these three take exactly as much as Gemma 3, so they were shown and run as Gemma 3. It now goes by what the file says it is.
 
 **Long chats failing with Gemma 4 31B or Qwen3.6 35B** — *fixed in 1.8.2.* The chat screen planned every conversation around a figure for the model's whole family instead of the context the engine had actually been started with, so with these two it planned long chats at 16K tokens for an engine started at 8K, and the engine answered them with an error instead of a reply. It now uses the engine's figure, for every model.
@@ -532,6 +536,7 @@ Everything GobboNet can do, grouped so it's easy to scan.
 **Saving & getting things out**
 - Save AI output as a `.txt` or `.json` file. (Other file types are intentionally left out for now to keep things simple and safe.)
 - Export, import, or purge all your data — back up everything to a file, restore it later, or wipe it completely.
+- Recover chats — **DATA > RECOVER** puts back any chat deleted in the last 7 days, on every device, and finds chats missing since one of the daily copies the PC keeps of the last 3 days. Kept on your PC only, encrypted with your history when that is.
 
 **Customization (advanced)**
 - Mods — stylesheets and scripts that change how the app looks and works, each with its own switch and load order. Write your own in the MODS panel (they are kept as the mod "My extensions", and each stylesheet or script in it has its own switch too), or drop a folder with a `mod.json` into GobboNet's `mods` folder. Mods are added and switched on only from the PC GobboNet runs on, so another device can never push code to you. ENDORSED MODS in the same panel lists mods Elodine endorses at [goblincorps.com/gobbonet_extras](https://goblincorps.com/gobbonet_extras), installed with one click and checked file by file against the list's SHA-256 pins. A mod that breaks while loading switches itself off.

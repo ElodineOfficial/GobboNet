@@ -67,18 +67,76 @@ func TestStateFilesFindsProfilesAndNothingElse(t *testing.T) {
 	if err := os.Mkdir(filepath.Join(dir, "state-dir.json"), 0o700); err != nil {
 		t.Fatal(err)
 	}
+	// 1.8.3: recently deleted chats and the daily copies are history too.
+	for _, n := range []string{
+		"recovery/state.2026-12-08.json", "recovery/state-phone.2026-12-08.json",
+		"recovery/state.trash/index.json", "recovery/state.trash/1796746259126-0badc0de.json",
+		"recovery/.state.2026-12-09.json.12345.tmp", // an interrupted write
+		"recovery/state.trash/deeper/x.json",        // nothing is written that deep
+		"recovery/readme.txt",
+	} {
+		if err := os.MkdirAll(filepath.Join(dir, filepath.Dir(n)), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		write(n)
+	}
 
 	got, err := stateFiles(cfg)
 	if err != nil {
 		t.Fatalf("stateFiles: %v", err)
 	}
-	want := map[string]bool{"state.json": true, "state-phone.json": true, "state-work.json": true}
+	want := map[string]bool{"state.json": true, "state-phone.json": true, "state-work.json": true,
+		"recovery/state.2026-12-08.json": true, "recovery/state-phone.2026-12-08.json": true,
+		"recovery/state.trash/index.json": true, "recovery/state.trash/1796746259126-0badc0de.json": true}
 	if len(got) != len(want) {
 		t.Fatalf("stateFiles returned %v, want exactly %d files", got, len(want))
 	}
 	for _, f := range got {
-		if !want[filepath.Base(f)] {
+		rel, _ := filepath.Rel(dir, f)
+		if !want[filepath.ToSlash(rel)] {
 			t.Errorf("stateFiles included %s", f)
+		}
+	}
+}
+
+// Encrypting an install seals what recovery/ keeps, and decrypting opens it:
+// a deleted chat is as private as a live one (1.8.3).
+func TestEncryptionCoversRecoveryFiles(t *testing.T) {
+	dir := t.TempDir()
+	cfg := config.Config{Path: filepath.Join(dir, "config.toml"), DataDir: dir}
+	if err := os.WriteFile(cfg.Path, []byte("access_secret = \"old\"\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	k, _, err := keyring.Create(cfg.KeyringPath(), "password")
+	if err != nil {
+		t.Fatal(err)
+	}
+	files := map[string]string{
+		cfg.StatePath(): `{"threads":[]}`,
+		filepath.Join(dir, "recovery", "state.2026-12-08.json"):                      `{"threads":[{"id":"gone"}]}`,
+		filepath.Join(dir, "recovery", "state.trash", "index.json"):                  `{"version":1,"items":[]}`,
+		filepath.Join(dir, "recovery", "state.trash", "1796746259126-0badc0de.json"): `{"id":"gone","name":"secret"}`,
+	}
+	for p, body := range files {
+		if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := finishEncryption(cfg, k); err != nil {
+		t.Fatal(err)
+	}
+	for p, body := range files {
+		raw, _ := os.ReadFile(p)
+		if !keyring.IsSealed(raw) {
+			t.Errorf("%s left in plaintext", p)
+			continue
+		}
+		plain, err := k.Unseal(raw)
+		if err != nil || string(plain) != body {
+			t.Errorf("%s does not open to what it held: %v", p, err)
 		}
 	}
 }

@@ -4,7 +4,7 @@ GobboNet is a private, offline chat app for local GGUF models. One Go binary,
 `gobbonet`, serves the chat page, proxies to llama.cpp and supervises it. The
 Windows and Linux launchers and installers around it handle first-run setup.
 
-This file describes the tree as of 1.8.2. Where it and the code disagree, the
+This file describes the tree as of 1.8.3. Where it and the code disagree, the
 code is right, and this file should be fixed in the same change. It names files
 and functions rather than line numbers, because line numbers go stale.
 
@@ -36,6 +36,21 @@ and functions rather than line numbers, because line numbers go stale.
   (`defaultCharState`, `updateDefaultChar` in `js/14-scroll.js`).
 - **Keep copies in sync.** `installer-linux/wizard.html` and
   `linux-amd64/wizard.html` must be identical.
+- **Taking a file out is not a delete.** Updates extract a ZIP over a folder
+  or checkout, which deletes nothing, so a removed file stays behind there.
+  Go code, or anything the build or a program reads, is emptied and listed as
+  `stub` in `scripts/removed-files.txt`; anything else is deleted and listed as
+  `gone`, which the tests and `make-zip.sh` pass over and
+  `scripts/remove-stale-files.sh` deletes. `tests/test-removed-files.py`
+  checks the list (1.8.3; docs/BUILDING.md has the details).
+- **A chat missing is not a chat deleted.** Sync deletes on the server only
+  what the page says was deleted: code that removes a chat from
+  `state.threads` because the person deleted it calls `noteChatsDeleted`
+  (and its UNDO `forgetChatsDeleted`); anything else that removes one is not
+  a delete. Nothing is pushed before boot's `settleSyncBoot()`. A device
+  drops a chat the server lacks only when the server's index lists it as
+  deleted. `tests/test-sync-no-loss.mjs` holds all three (1.8.3; DELETES ARE
+  SAID, NOT INFERRED in `js/06-state-sync.js`).
 - **One changelog note per change**, as
   `docs/changelog/CHANGELOG-<version>-<topic>.md`: what was happening, the
   change, and the tests.
@@ -58,7 +73,7 @@ and functions rather than line numbers, because line numbers go stale.
 | `stop-gobbonet.bat`, `Repair Windows shortcuts.bat` | Stop everything; re-point Start menu and desktop shortcuts at `gobbonet.exe launch`. |
 | `hardware-probe.ps1`, `hw-recommend.ps1`, `identify-model.ps1` | Windows hardware detection, model recommendation, and GGUF identification for the launcher. |
 | `installer-win/` | **The Windows installer that ships** (NSIS). |
-| `catalog/` | `models.ini`, the model catalogue every platform reads, and `gen-catalog.py`, which generates it from `launch.bat`. A model moved to OLDER MODELS (1.8.2) sets `MODEL_LEGACY=1` in its download block and is listed between `:menu_older` and `:menu_older_done` in the menu; the generator checks the two agree, writes `legacy=1`, and refuses a recommendation that is an older model. `pin-hashes.py` pins each model's SHA-256 into `launch.bat` from HuggingFace's LFS pointers and then regenerates `models.ini` and `gobbonet_model_list.json`, the live list to upload to goblincorps.com (`--check --require-all` before a release; `--save-pointers FILE` on a machine that can reach HuggingFace, then that file as `GOBBONET_PIN_FIXTURE` where the catalogue is edited); `gen-remote-catalog.py` writes the live list on its own, stamped `release` from `VERSION` (1.8.2). A GobboNet newer than the live list's `release` uses its bundled `models.ini` instead, so re-run it when `VERSION` moves and upload the result with the release (docs/BUILDING.md). (Was `installer/` until 1.7.9.) |
+| `catalog/` | `models.ini`, the model catalogue every platform reads, and `gen-catalog.py`, which generates it from `launch.bat`. A model moved to OLDER MODELS (1.8.2) sets `MODEL_LEGACY=1` in its download block and is listed between `:menu_older` and `:menu_older_done` in the menu; the generator checks the two agree, writes `legacy=1`, and refuses a recommendation that is an older model. `pin-hashes.py` pins each model's SHA-256 into `launch.bat` from HuggingFace's LFS pointers and then regenerates `models.ini` and `gobbonet_model_list.json`, the live list to upload to goblincorps.com (`--check --require-all` before a release; `--save-pointers FILE` on a machine that can reach HuggingFace, then that file as `GOBBONET_PIN_FIXTURE` where the catalogue is edited); `gen-remote-catalog.py` writes the live list on its own, stamped `release` from `VERSION` (1.8.3). A GobboNet newer than the live list's `release` uses its bundled `models.ini` instead, so re-run it when `VERSION` moves and upload the result with the release (docs/BUILDING.md). (Was `installer/` until 1.7.9.) |
 | `installer-linux/` | The `.deb`, the Linux launcher `gobbonet-launch`, and its first-run wizard (`gobbonet-setup.py` + `wizard.html`). |
 | `installer-fedora/` | The `.rpm`. Install with `sudo dnf install`. |
 | `linux-amd64/` | The ZIP's Linux runtime: launcher, wizard copy and, once built, the binary and engine. |

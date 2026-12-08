@@ -90,7 +90,10 @@ func lockHistory(cfg *config.Config) (*os.File, error) {
 }
 
 // stateFiles lists the shared state.json and every state-<profile>.json beside
-// it. One keyring covers all of them.
+// it, then every file in recovery/ (1.8.3: recently deleted chats and the daily
+// copies, internal/state/recovery.go). One keyring covers all of them -- a
+// kept chat is as private as a live one, so encrypting an install seals them
+// too, and decrypting opens them.
 func stateFiles(cfg config.Config) ([]string, error) {
 	shared := cfg.StatePath()
 	dir := filepath.Dir(shared)
@@ -110,6 +113,40 @@ func stateFiles(cfg config.Config) ([]string, error) {
 		if name == "state.json" || (strings.HasPrefix(name, "state-") && strings.HasSuffix(name, ".json")) {
 			out = append(out, filepath.Join(dir, name))
 		}
+	}
+	sort.Strings(out)
+	recovery, err := recoveryFiles(dir)
+	if err != nil {
+		return nil, err
+	}
+	return append(out, recovery...), nil
+}
+
+// recoveryFiles lists the .json files under <data>/recovery/, two levels deep
+// (the daily copies, and each history's .trash folder). Nothing else is there.
+func recoveryFiles(dataDir string) ([]string, error) {
+	root := filepath.Join(dataDir, "recovery")
+	var out []string
+	err := filepath.WalkDir(root, func(p string, d os.DirEntry, err error) error {
+		if err != nil {
+			if os.IsNotExist(err) && p == root {
+				return filepath.SkipAll
+			}
+			return err
+		}
+		if d.IsDir() {
+			if p != root && filepath.Dir(p) != root {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if d.Type().IsRegular() && strings.HasSuffix(d.Name(), ".json") {
+			out = append(out, p)
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
 	}
 	sort.Strings(out)
 	return out, nil

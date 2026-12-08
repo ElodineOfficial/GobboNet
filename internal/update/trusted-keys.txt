@@ -1,0 +1,7 @@
+# Empty on purpose (1.8.3): see scripts/removed-files.txt.
+#
+# Up to 1.8.1 this file listed the public keys a signed update had to match.
+# 1.8.2 removed update signing (updates come from GobboNet's own GitHub
+# releases, checked against the SHA-256 GitHub lists: docs/UPDATES.md), and
+# nothing reads this file any more. It is here, empty, so that it replaces an
+# old copy a ZIP could not delete.

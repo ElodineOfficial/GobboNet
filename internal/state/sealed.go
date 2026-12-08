@@ -23,6 +23,9 @@ type target struct {
 	// in-memory and also dies on restart -- so a request that got past the auth
 	// gate is a request whose process unwrapped the DEK.
 	key *keyring.Keyring
+	// recovery marks one of a state file's recovery files (recovery.go): the
+	// same key, but no daily copies of its own.
+	recovery bool
 }
 
 // encrypted reports whether writes to this target will be sealed.
@@ -52,7 +55,14 @@ func (t target) read() ([]byte, error) {
 }
 
 // write persists the document, sealing it when the install is encrypted.
+//
+// The first write to a state file each day keeps a copy of it as it stood
+// first (1.8.3, DAILY COPIES in recovery.go). Here rather than at each caller
+// so that no way of writing a state file can skip it.
 func (t target) write(body []byte) error {
+	if !t.recovery {
+		keepDailyCopy(t)
+	}
 	if t.key != nil {
 		sealed, err := t.key.Seal(body)
 		if err != nil {

@@ -328,6 +328,16 @@ fi
 %{_datadir}/icons/hicolor/256x256/apps/gobbonet.png
 
 %changelog
+* Tue Dec 08 2026 GobboNet - 1.8.3-1
+- 1.8.3, fixes to 1.8.2. Same package layout and engine (llama.cpp b12774).
+- Chats can no longer vanish from every device at once: a page that had
+  not finished loading told the PC to delete them all. Only a chat you
+  delete is deleted, and a device puts back a chat the PC lost.
+- DATA > RECOVER: the PC keeps deleted chats for 7 days and a copy of the
+  history from each of the last 3 days it changed, to put chats back.
+- A file an older release left in a source checkout no longer stops the
+  build.
+
 * Thu Dec 03 2026 GobboNet - 1.8.2-1
 - 1.8.2. Same package layout; the engine moves to llama.cpp b12774.
 - Web search needs no key or account: Wikipedia, or your own SearXNG.

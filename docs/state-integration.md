@@ -56,3 +56,32 @@ thread/messages according to GobboNet's existing state format.
 
 These are client behavior constraints, not a restricted server credential: the
 helper does not introduce a read/create/append-only authorization role.
+
+## Deletes, and what the server keeps (1.8.3)
+
+`DELETE /state/threads/{id}` (with `If-Match: <thread ETag>`) is a person
+deleting that chat, and the server treats it that way: the chat is kept in
+**recently deleted** for 7 days, and its id goes on the record of deletes that
+`GET /state/index` returns as `deleted` (`[{"id", "at"}]`, no content). A
+device removes its own copy of a chat the server lacks only when the chat is
+on that list; any other missing chat it puts back. So an integration that wants
+a chat gone deletes it with this route, and one that merely leaves a chat out
+of what it writes does not delete it.
+
+A whole-document `PUT /state` that leaves chats out keeps them in recently
+deleted too, without putting them on the record. `DELETE /state` (a whole
+backup) keeps its chats there as well.
+
+| Operation | Route | Contract |
+| --- | --- | --- |
+| List recently deleted | `GET /state/trash` | `{"keepDays", "items": [{"key", "id", "name", "messages", "bytes", "at", "why", "live"}]}` |
+| Put one back | `POST /state/trash/{key}/restore` | Under its own id, or beside a live chat with that id as a copy with a new one |
+| Delete one for good | `DELETE /state/trash/{key}` | |
+| Delete all for good | `DELETE /state/trash` | The record of deletes stays |
+| List the daily copies | `GET /state/copies` | `{"keep", "copies": [{"day", "mtime", "size", "threads"}]}`, newest first |
+| What a copy holds that the history lacks | `GET /state/copies/{day}` | `{"missing": [...], "longer": [...]}` |
+| Put chats back from a copy | `POST /state/copies/{day}/restore` | `{"ids": [...]}`; a chat the history still has comes back beside it as a copy |
+
+Each takes the same `?profile=` as the rest. The files are in `recovery/` in
+GobboNet's data folder, sealed with the history when it is encrypted; see
+`internal/state/recovery.go`.

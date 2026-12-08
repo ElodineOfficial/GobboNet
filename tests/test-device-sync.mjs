@@ -125,7 +125,9 @@ function client(srv, threads) {
   };
   vm.createContext(ctx);
   vm.runInContext(read('06-state-sync.js'), ctx);
-  vm.runInContext('updateSyncIndicator = () => {};', ctx);
+  // What js/24-boot.js does once the page holds its own state (1.8.3): until
+  // then nothing is written to the server.
+  vm.runInContext('updateSyncIndicator = () => {}; settleSyncBoot();', ctx);
   return { ctx, get: e => vm.runInContext(e, ctx) };
 }
 
@@ -189,6 +191,9 @@ await check('closing the tab after deleting three chats: all three DELETEs are s
   c.get('invalidateLedger()');
   await c.ctx.pushChangedConversations();
   assert.deepEqual([...srv.doc.threads.keys()].sort(), ['a', 'b', 'c']);
+  // Deleted on purpose, the way deleteThread and PURGE say so (1.8.3): a chat
+  // merely missing from memory is not deleted -- tests/test-sync-no-loss.mjs.
+  c.ctx.noteChatsDeleted(c.ctx.state.threads);
   c.ctx.state.threads = [];
   srv.hangDeletes = true;                  // the page is torn down: no reply ever comes back
   const before = srv.calls.length;
@@ -202,6 +207,7 @@ await check('while the page stays, deletions still go one at a time (and all arr
   const c = client(srv, [chat('a', 1), chat('b', 1)]);
   c.get('invalidateLedger()');
   await c.ctx.pushChangedConversations();
+  c.ctx.noteChatsDeleted(c.ctx.state.threads);
   c.ctx.state.threads = [];
   await c.ctx.pushChangedConversations();
   assert.equal(srv.doc.threads.size, 0);
