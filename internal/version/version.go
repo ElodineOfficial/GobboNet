@@ -36,17 +36,14 @@ var Version = "dev"
 //
 //	gobbonet-build[1.8.0-go-abc1234/1793932190]
 //
-// The serial is what tells two builds of the same release apart in order. A
-// hotfix re-published as 1.8.0 carries the same release number as the build
-// it fixes, and a short sha does not sort, so the updater (internal/update)
-// offers a build of the same release only when its serial is later than this
-// one -- never an earlier one, which is the "never go backwards" rule.
+// The serial tells two builds of the same release apart in order, for people:
+// a short sha does not sort. Up to 1.8.1 the update button used it to offer a
+// hotfix re-published under the same release number; since 1.8.2 a fix is a
+// new number and the button compares release numbers only (internal/update).
 //
-// The bracketed form, with the build in it, is so that the serial can be read
-// out of a program file without running it: `gobbonet update manifest`
-// describes a Windows program on Linux that way. The toolchain does not
-// record -ldflags in a -trimpath build, so the value has to be findable in
-// the file itself.
+// The bracketed form, with the build in it, made the serial readable out of a
+// program file without running it, which the signed update file of 1.8.0 and
+// 1.8.1 needed; the toolchain does not record -ldflags in a -trimpath build.
 //
 // Empty in an unstamped build; SerialNumber then falls back to the commit time
 // the Go toolchain recorded, and to 0 when there is none.

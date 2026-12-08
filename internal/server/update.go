@@ -14,9 +14,9 @@ package server
 //     -- config.toml's rule (configfile.go), for the same reason: this
 //     decides which program runs. A call must carry an Origin that is this
 //     server, so no other website can start one, even on an install with no
-//     password. And what it installs is only ever a release signed with a
-//     key built into this program (internal/update), never a file a request
-//     names.
+//     password. And what it installs is only ever a file from GobboNet's own
+//     releases on GitHub, checked against the SHA-256 GitHub lists for it
+//     (internal/update), never a file a request names.
 //
 // Nothing here runs on its own. The release list is asked for when the button
 // is pressed and at no other time, which is what PRIVATE BY DESIGN in ABOUT
@@ -81,7 +81,7 @@ type updater struct {
 func newUpdater(dataDir, releasesURL string) *updater {
 	u := &updater{place: update.Locate(), current: update.Current}
 	u.newChecker = func() *update.Checker {
-		return &update.Checker{ReleasesURL: releasesURL, Keys: update.TrustedKeys()}
+		return &update.Checker{ReleasesURL: releasesURL}
 	}
 	u.newInstaller = func() *update.Installer {
 		client, _ := update.NewClient(releasesURL)
@@ -159,12 +159,11 @@ func (s *Server) handleUpdateCheck(w http.ResponseWriter, r *http.Request) {
 	}
 	u := s.upd
 	cur := u.current()
-	hasKey := len(u.newChecker().Keys) > 0
 	body := map[string]any{
 		"current":       cur,
 		"on_this_pc":    fromThisPC(r),
 		"install":       map[string]any{"kind": u.place.Kind, "target": u.place.Target, "reason": u.place.Reason, "can_install": u.place.CanInstall()},
-		"signing_key":   hasKey,
+		"source":        "github.com/ElodineOfficial/gobbonet",
 		"releases_page": update.ReleasesPage,
 		"notes":         []string{},
 		"progress":      u.progress(),
@@ -193,29 +192,21 @@ func (s *Server) handleUpdateCheck(w http.ResponseWriter, r *http.Request) {
 	case err != nil:
 		body["status"] = "error"
 		body["error"] = err.Error()
-	case !hasKey:
-		body["status"] = "unverifiable"
-		if res.NewestTag != "" {
-			body["newest"] = map[string]any{"tag": res.NewestTag, "page_url": res.NewestPage}
-		}
 	case res.Offer == nil:
 		body["status"] = "current"
 	default:
 		o := res.Offer
 		offer := map[string]any{
-			"version":     o.Manifest.Version,
-			"build":       o.Manifest.Build,
-			"serial":      o.Manifest.Serial,
-			"hotfix":      update.Hotfix(cur, o.Manifest.Of()),
-			"published":   o.Manifest.Published,
-			"notes":       o.Manifest.Notes,
-			"notes_url":   o.Manifest.NotesURL,
-			"page_url":    o.PageURL,
+			"version":     o.Version,
 			"tag":         o.Tag,
+			"title":       o.Title,
+			"published":   o.Published,
+			"page_url":    o.PageURL,
 			"installable": o.TargetKey != "" && u.place.CanInstall(),
 		}
 		if o.TargetKey != "" {
-			offer["size"] = o.Target.Size
+			offer["size"] = o.Asset.Size
+			offer["asset"] = o.Asset.Name
 		}
 		body["offer"] = offer
 		switch {
@@ -262,13 +253,13 @@ func (s *Server) handleUpdateStatus(w http.ResponseWriter, r *http.Request) {
 }
 
 type updateInstallRequest struct {
-	Build  string `json:"build"`
-	Serial int64  `json:"serial"`
+	Version string `json:"version"`
+	Tag     string `json:"tag"`
 }
 
-// POST /update/install {build, serial}: install the build the page offered
+// POST /update/install {version, tag}: install the release the page offered
 // and the person confirmed. The two fields only say WHICH offer was
-// confirmed; what is downloaded comes from the signed update file.
+// confirmed; what is downloaded comes from GitHub's release list.
 func (s *Server) handleUpdateInstall(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		httpx.Error(w, r, http.StatusMethodNotAllowed, "POST only")
@@ -284,8 +275,8 @@ func (s *Server) handleUpdateInstall(w http.ResponseWriter, r *http.Request) {
 	}
 	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 4<<10))
 	var in updateInstallRequest
-	if err != nil || json.Unmarshal(raw, &in) != nil || in.Build == "" {
-		httpx.Error(w, r, http.StatusBadRequest, "Say which build to install.")
+	if err != nil || json.Unmarshal(raw, &in) != nil || in.Version == "" || in.Tag == "" {
+		httpx.Error(w, r, http.StatusBadRequest, "Say which release to install.")
 		return
 	}
 	u := s.upd
@@ -311,22 +302,26 @@ func (s *Server) handleUpdateInstall(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if res == nil || res.Offer == nil || res.Offer.TargetKey == "" ||
-		res.Offer.Manifest.Build != in.Build || res.Offer.Manifest.Serial != in.Serial {
+		res.Offer.Version != in.Version || res.Offer.Tag != in.Tag {
 		httpx.Error(w, r, http.StatusConflict, "That update is no longer the one on offer. Press CHECK FOR UPDATES again.")
 		return
 	}
 	// Checked again here rather than trusted from the check: the rule is the
-	// point of the feature.
-	if !update.Newer(u.current(), res.Offer.Manifest.Of()) {
-		httpx.Error(w, r, http.StatusConflict, "That build is not newer than this one.")
+	// point of the feature. The program itself is held to it too, once it is
+	// downloaded (update.Installer).
+	cur := u.current()
+	cb, ok1 := update.ParseBase(cur.Version)
+	ob, ok2 := update.ParseBase(res.Offer.Version)
+	if !ok1 || !ok2 || update.CompareBase(ob, cb) <= 0 {
+		httpx.Error(w, r, http.StatusConflict, "That release is not newer than this one.")
 		return
 	}
 
 	offer := res.Offer
 	ctx, cancel := context.WithCancel(context.Background())
 	u.mu.Lock()
-	u.state, u.done, u.total, u.failure = update.StageDownloading, 0, offer.Target.Size, ""
-	u.target = offer.Manifest.Of()
+	u.state, u.done, u.total, u.failure = update.StageDownloading, 0, offer.Asset.Size, ""
+	u.target = update.Build{Version: offer.Version, Build: "GobboNet " + offer.Version}
 	u.cancel = cancel
 	u.mu.Unlock()
 
@@ -336,10 +331,10 @@ func (s *Server) handleUpdateInstall(w http.ResponseWriter, r *http.Request) {
 		u.state, u.done, u.total = stage, done, total
 		u.mu.Unlock()
 	}
-	log.Printf("update: installing %s (serial %d) from %s", offer.Manifest.Build, offer.Manifest.Serial, offer.Tag)
+	log.Printf("update: installing %s from release %s (%s)", offer.Version, offer.Tag, offer.Asset.Name)
 	go func() {
 		defer cancel()
-		got, err := inst.Install(ctx, offer, u.place)
+		got, err := inst.Install(ctx, cur, offer, u.place)
 		u.mu.Lock()
 		defer u.mu.Unlock()
 		if err != nil {
@@ -349,6 +344,7 @@ func (s *Server) handleUpdateInstall(w http.ResponseWriter, r *http.Request) {
 		}
 		log.Printf("update: installed %s; the program it replaced is at %s until the next start", got.Build.Build, got.Old)
 		u.state, u.installed = "installed", got
+		u.target = got.Build
 		u.done = u.total
 	}()
 	httpx.WriteJSON(w, r, http.StatusAccepted, u.progress())

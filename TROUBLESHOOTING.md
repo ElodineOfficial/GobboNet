@@ -380,6 +380,43 @@ SERVER section. The reasons it shows:
 
 ---
 
+## Web search finds nothing, or says why not
+
+With 🔍 lit, each message is looked up before the reply, and a line in the
+chat says what came of it. CONFIG > Characters & Chat > Web Search says where
+searches go, and **TEST** there tries it. The startup window says it too
+(`web search: ...`). What the line can say:
+
+- **"... found nothing for this message".** The search worked and nothing
+  matched. Wikipedia knows people, places, history and science, not the news
+  or the rest of the web; for those, set up your own SearXNG
+  ([docs/SEARXNG.md](docs/SEARXNG.md)).
+- **"web search is switched off in CONFIG ...".** Web Search is set to Off on
+  the PC. 🔍 on a device only searches when the PC allows it.
+- **"... set to SearXNG, but no SearXNG address is saved yet".** Type its
+  address in Web Search, on the PC, and SAVE WEB SEARCH.
+- **"SearXNG could not be reached ... Is SearXNG running at ...?"** Start it
+  (`docker compose up -d` in its folder), or check the address: the one you
+  open SearXNG at in a browser.
+- **"SearXNG refused to answer in JSON (HTTP 403)".** Its `settings.yml` needs
+  `json` under `search: formats:`. **"SearXNG's limiter turned GobboNet away
+  (HTTP 429)".** Set `limiter: false` under `server:`. Restart SearXNG after
+  either; docs/SEARXNG.md has the whole file.
+- **"Wikipedia could not be reached" / "did not answer in time".** The PC is
+  offline, or something between it and `wikipedia.org` (a firewall, a proxy)
+  is in the way. Only the PC needs to reach it; a phone never does.
+- **"too many searches in the last minute".** GobboNet sends no more than 30
+  searches a minute to one service, so that nothing on this PC can hammer it.
+  Wait a minute.
+- **"the GobboNet program running is older than this page".** The page was
+  updated and the program was not: replace it with the one from the same
+  release and restart GobboNet.
+
+Up to 1.8.1 search needed an Ollama key. 1.8.2 needs none, and deletes a saved
+key the first time it opens.
+
+---
+
 ## An MCP server says "Not working"
 
 An MCP server is a program on this PC that gives characters tools (1.8.0).
@@ -413,6 +450,12 @@ server's own error output is in `mcp-<name>.log` beside `llama-server.log`.
 ABOUT > CHECK FOR UPDATES (1.8.0) asks GitHub when you press it. What it can
 say instead of offering UPDATE NOW, and what to do:
 
+- **"You have the newest GobboNet (1.8.0)" or "(1.8.1)", when there is a newer
+  release.** 1.8.0 and 1.8.1 only installed a release signed with a key, which
+  no release ever carried, so they never see one. Update to 1.8.2 by hand
+  once (README.md, *Updating to a newer version*); from 1.8.2 the button
+  takes GobboNet's releases from GitHub as they are.
+
 - **"Updates are installed from GobboNet on the PC it runs on."** You are on a
   phone or another device. Open ABOUT on the PC, at `http://localhost`.
 - **"This copy was installed from a .deb or .rpm package."** Install the new
@@ -421,15 +464,19 @@ say instead of offering UPDATE NOW, and what to do:
 - **"GobboNet cannot write to its own folder."** It is in a folder your user
   cannot change. Replace `gobbonet.exe` by hand (README.md, *Updating to a
   newer version*), or move the GobboNet folder somewhere you own.
-- **"...built without the update signing key."** That build cannot check where
-  a download came from, so it installs nothing. Update by hand once; the
-  release builds after that can update themselves.
+- **"...built without the update signing key."** A 1.8.0 or 1.8.1 built
+  without the key. Update to 1.8.2 by hand once, as above.
+- **"GobboNet 1.8.3 is out ... Get it from the release page."** The release
+  has no file this copy can take: no update ZIP for a Windows or ZIP copy, no
+  AppImage for an AppImage. Download it from the release page; the line under
+  it says what was missing.
 - **"GitHub is limiting how often this network can ask."** GitHub allows about
   60 checks an hour from one address, shared by everything on your network.
   Try again later.
 - **"The update was not installed, and nothing was changed: ..."** A check
-  failed: the download did not match what the release promised, or the new
-  program would not start. Your copy is as it was. CHECK AGAIN tries a fresh
+  failed: the download did not match the SHA-256 GitHub lists for it, or the
+  new program would not start or was not the version the release says. Your
+  copy is as it was. CHECK AGAIN tries a fresh
   download. If it fails the same way twice, download the release by hand and
   report it.
 - **It restarted but the page did not come back.** Start GobboNet again as you
@@ -614,6 +661,114 @@ A character can also be given its own summary instructions: tick **Edit the
 lore summary prompt** in the character editor, next to RAG Storybook.
 
 ---
+
+## The lore says messages were "dropped without being summarised"
+
+When a chat outgrows the model's context, Lore System writes the oldest
+messages down as a line of lore, and only then takes them out of what the
+model reads. If it cannot write that line, the messages still leave, and the
+lore gets `[N earlier messages dropped without being summarised.]` so the
+model knows something is missing there.
+
+Since 1.8.2 that happens only when the **model** could not do it:
+
+- It ran past the time limit: CONFIG > Advanced > **Lore Compression**. The
+  time counts from when the model is ready, not while it reloads, so raise it
+  if your computer writes slowly (CPU only, or a large model).
+- The model server refused it, or the context is too small to hold the
+  instructions and a short answer. Raise **Context size** in CONFIG > Model &
+  Performance > Performance.
+- The model answered with nothing, with the instructions' own template, or
+  with only a word or two, three times over.
+
+What no longer drops anything: switching to another tab or app, locking the
+phone, Chrome putting the tab to sleep or discarding it, pressing **Stop**, or
+GobboNet restarting. The summary runs on the PC and carries on while you are
+away; if it is interrupted, the messages stay where they were and the next
+message tries again. Click the lore chip in the chat header to see each pass:
+interrupted ones are listed as "interrupted and tried again on a later turn",
+and one finished while the page was away says "settled after the page came
+back".
+
+## A message says "This reply wasn't started"
+
+The page was closed after your message was saved but before its reply began:
+usually during the web search or the lore summary, by the phone or by Chrome
+closing a page that was out of sight. GobboNet keeps a note on each device of
+the replies under way there. When the page opens again, a note with no reply
+behind it shows under the message:
+
+- **REPLY NOW** asks for the reply, with the web search if the message wanted
+  one.
+- **DISMISS** leaves the message unanswered.
+
+Nothing is sent until you choose. A reply that had already started is not
+affected: it is written on the PC while the page is away, and the page
+collects it when you come back. Since 1.8.2 a message is saved the moment you
+send it, so the message itself is not lost either way.
+
+## A scheduled message came late, or not at all
+
+Schedules are run by the chat page, not by the PC on its own, so one needs
+GobboNet open in a browser on some device. Since 1.8.2:
+
+- One whose time passed while the page was asleep (a locked phone, a tab Chrome
+  put to sleep, a reply that ran past the minute) is sent when the page runs
+  again: once, and late.
+- It is not sent if another device already sent it. Before sending, the page
+  gets the PC's latest copy of the chat and looks for it there.
+- A page opened after the time does not send it: one opened at noon leaves
+  the 9:00 one for tomorrow. So does a schedule made or changed after its time.
+
+If the page cannot get the PC's copy at that moment, it tries again every 30
+seconds rather than risk sending the message twice.
+
+## A model I used to pick is missing from the list
+
+Nothing was removed in 1.8.2. Six models from earlier releases -- Mistral 7B,
+DeepSeek-R1 8B, Command R 7B and 35B, Phi-4 and Qwen3-Coder -- moved to
+**OLDER MODELS**:
+
+- **launch.bat:** type **O** at the model prompt and the menu shows them, with
+  their old numbers. Typing the number works without O, too.
+- **CONFIG > Add a Model:** choose **OLDER MODELS** in the List row.
+- **The Linux setup wizard:** open **Older models** under the list.
+
+A model already in your models folder is not affected: it loads and runs as
+before.
+
+## Add a Model says its list is newer than the online catalogue
+
+Add a Model normally shows the online catalogue (`model_catalog_remote = true`,
+the default), which is how models can be added between releases. Each online
+list says which version of GobboNet it was made for. One made for an older
+version than yours is set aside, because the list that shipped with your
+version is newer, and the window says: "Showing the list that shipped with
+this version of GobboNet — it is newer than the online catalogue." Nothing
+needs doing; once the online list is updated for your version, Add a Model
+shows it again. The online list from before 1.8.2 names no version and has 10
+models, so a 1.8.2 install sets it aside and shows all 24.
+
+launch.bat and the Linux setup wizard always read the list that shipped, so
+they offer the same models either way.
+
+## The engine is still the old version after updating
+
+GobboNet 1.8.2 pins llama.cpp **b12774**. An engine that is already installed
+is kept: launch.bat downloads one only when the `llama-cpp` folder has none,
+and an update from the ZIP does not replace it. The engine's log,
+`llama-server.log` in the data folder (`gobbonet doctor` says where), names the
+build near its first lines: `build 12774` is the new one.
+
+- **Windows:** close GobboNet, rename or delete the `llama-cpp` folder in the
+  install folder, and start GobboNet again. launch.bat downloads b12774 (about
+  300 MB), checks it against `engine.sha256`, and carries on.
+- **Linux:** the `.deb`, the `.rpm` and the AppImage carry their own engine,
+  and updating the package updates it. A ZIP install: delete its `llama-cpp`
+  folder, then run `./gobbonet engine install`.
+
+The older engine still runs every model in the catalogue. The new one fixes a
+request that could hang it (one with a malformed grammar).
 
 ## A group chat waits before every reply, or a member speaks for the others
 

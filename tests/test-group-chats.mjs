@@ -781,7 +781,9 @@ console.log('\n=== J. wiring ===');
   // The two reply paths.
   const send = between(CHAT, 'async function sendMessage(overrideContent)', 'function stopGeneration', 'js/10-chat.js');
   const regen = between(CHAT, 'async function regenerateFromThread(options = {})', 'JOB RESUME', 'js/10-chat.js');
-  ok(/const card = _group \? await groupTurnCard\(thread, _group, \{ startedBy: 'user' \}\) : getActiveCard\(\);\s*\n\s*if \(!card\) \{ groupNobodyReplies\(thread\); return; \}/.test(send),
+  // 1.8.2: the turn is already under way when the card is chosen (THE TURN
+  // GUARD, js/10-chat.js), so a turn nobody answers ends there first.
+  ok(/card = _group \? await groupTurnCard\(thread, _group, \{ startedBy: 'user' \}\) : getActiveCard\(\);\s*\n\s*if \(!card\) \{ endTurnEarly\(thread\); groupNobodyReplies\(thread\); return; \}/.test(send),
      'sendMessage: in a group chat a member answers, or nobody');
   ok(/if \(_group && typeof groupAfterReply === 'function' && groupAfterReply\(thread, assistantMsg, !sendErrored\)\) return;/.test(send), 'and the round takes it from there');
   ok(/else if \(options\.groupCard\) card = options\.groupCard;/.test(regen) && /else if \(options\.rerollIntoLastMessage\) card = groupRerollCard\(thread, _group\);/.test(regen) && /else card = await groupTurnCard\(thread, _group, \{ startedBy: 'user' \}\);/.test(regen),

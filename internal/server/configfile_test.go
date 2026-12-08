@@ -251,7 +251,7 @@ func TestReplyStartTimeoutWiring(t *testing.T) {
 	if s.jobs.ReplyStartTimeout() != want || s.llmProxy.ResponseHeaderTimeout() != want {
 		t.Errorf("jobs %s, /llm %s; want %s", s.jobs.ReplyStartTimeout(), s.llmProxy.ResponseHeaderTimeout(), want)
 	}
-	if s.searchProxy.ResponseHeaderTimeout() != 5*time.Minute || s.embedProxy.ResponseHeaderTimeout() != 5*time.Minute {
-		t.Error("/search and /embed keep their own default")
+	if s.embedProxy.ResponseHeaderTimeout() != 5*time.Minute {
+		t.Error("/embed keeps its own default")
 	}
 }

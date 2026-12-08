@@ -44,6 +44,24 @@
 // see supersede(). The app has always been one generation at a time, and the
 // server now enforces that instead of permitting a backlog llama.cpp cannot
 // serve.
+//
+// 1.8.2 adds what a page needs to survive being frozen or discarded while it
+// waits, which lore passes now do as well as replies:
+//
+//	POST /llm/jobs?key=<key>     the same key twice is the same job, so a page
+//	                             that lost the answer to its POST can send it
+//	                             again without starting a second generation
+//	GET  /llm/jobs?key=<key>     finds the job a key started, for the page
+//	                             that never received the id at all
+//	POST /llm/jobs?kind=lore     a lore pass: logged as one, and its runtime
+//	                             limit gets no page grace (no page timer races it)
+//
+// The POST answers at once. Waking a stood-down model happens in the job, not
+// in the request, and the runtime limit starts once the model is ready, so a
+// reload never counts against it. While the model loads, polls report
+// "phase":"loading". A finished poll says why a job stopped as well as how:
+// "cause" (superseded, cancelled, expired, stalled, reply_start, not_ready,
+// upstream, shutdown) and, for an upstream refusal, "upstream_status".
 package jobs
 
 import (
@@ -148,25 +166,70 @@ const (
 var (
 	errIdleUpstream = errors.New("upstream stopped sending mid-generation")
 	errJobExpired   = errors.New("generation exceeded the maximum runtime")
+	// The three ways a job is cancelled on purpose (1.8.2). Each one used to be
+	// a bare cancel, so a page could not tell "a newer generation took the
+	// model" from "somebody pressed Stop" -- and a lore pass needs to: the
+	// first is retried on the next turn, quietly.
+	errSuperseded = errors.New("a newer generation was requested")
+	errCancelled  = errors.New("cancelled by the client")
+	errShutdown   = errors.New("server shutting down")
 )
+
+// Causes, as a finished poll reports them in "cause" (1.8.2). The status says
+// how a job ended; the cause says why.
+const (
+	CauseSuperseded = "superseded"  // a newer generation took the model
+	CauseCancelled  = "cancelled"   // the page asked: Stop, or an ack of a live job
+	CauseExpired    = "expired"     // its own runtime limit
+	CauseStalled    = "stalled"     // the upstream went silent mid-stream
+	CauseReplyStart = "reply_start" // the upstream never started answering
+	CauseNotReady   = "not_ready"   // the model could not be woken or loaded
+	CauseUpstream   = "upstream"    // the upstream refused it; see upstream_status
+	CauseShutdown   = "shutdown"    // the server stopped
+	CauseConnection = "connection"  // the connection to the model server failed
+)
+
+// keyRe is what a client-chosen job key may look like: a UUID or anything as
+// plain. It is echoed into the log, so nothing else gets through.
+var keyRe = regexp.MustCompile(`^[A-Za-z0-9_-]{8,64}$`)
+
+// kindRe bounds ?kind=, which is informational apart from "lore".
+var kindRe = regexp.MustCompile(`^[a-z]{1,16}$`)
+
+// KindLore is a lore compression pass. Its runtime limit is the page's lore
+// timeout, and the page runs no timer of its own against it, so it gets no
+// pageCapGrace.
+const KindLore = "lore"
 
 // Job is one detached generation.
 type Job struct {
 	ID     string
 	Thread string
+	// Key is the client's idempotency key, if it sent one; Kind is ?kind=.
+	Key  string
+	Kind string
 	// seq is a monotonic creation order, used to shed the oldest work first.
 	seq uint64
 
-	mu        sync.Mutex
-	buf       bytes.Buffer
-	status    string
-	errMsg    string
+	mu     sync.Mutex
+	buf    bytes.Buffer
+	status string
+	errMsg string
+	// cause and upstreamStatus say why a job ended (1.8.2); see Cause*.
+	cause          string
+	upstreamStatus int
+	// loading is true from creation until the model is ready and the request
+	// goes upstream. startedAt is stamped then, not at creation, so
+	// updated_at - started_at stays the generation's own time and never
+	// includes a model reload -- which is what it measured before 1.8.2 too,
+	// when the job was only created after the reload.
+	loading   bool
 	startedAt int64
 	updatedAt int64
 	// finishedAt drives retention; zero while running.
 	finishedAt time.Time
 
-	cancel context.CancelFunc
+	cancel context.CancelCauseFunc
 	// maxRuntime is the limit this job runs under, as the user set it (without
 	// pageCapGrace), so a stop can say which limit it was. Zero means none.
 	maxRuntime time.Duration
@@ -220,15 +283,61 @@ func (j *Job) read(from, max int) (chunk []byte, size, next int) {
 }
 
 func (j *Job) setStatus(status, errMsg string) {
+	j.finish(status, errMsg, "", 0)
+}
+
+// finish records how a job ended. The first ending is the one that stands: a
+// shutdown marks its jobs interrupted, and the worker noticing its cancelled
+// context a moment later must not rewrite that as "cancelled" -- which until
+// 1.8.2 it did, whichever of the two got there last.
+func (j *Job) finish(status, errMsg, cause string, upstreamStatus int) {
 	j.mu.Lock()
 	defer j.mu.Unlock()
+	if j.status != StatusRunning && j.status != "" {
+		return
+	}
 	j.status = status
 	if errMsg != "" {
 		j.errMsg = errMsg
 	}
+	if cause != "" {
+		j.cause = cause
+	}
+	if upstreamStatus != 0 {
+		j.upstreamStatus = upstreamStatus
+	}
+	j.loading = false
 	j.updatedAt = time.Now().Unix()
 	if status != StatusRunning {
 		j.finishedAt = time.Now()
+	}
+}
+
+// dispatched marks the model ready and the request on its way upstream.
+func (j *Job) dispatched() {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	now := time.Now().Unix()
+	j.loading = false
+	j.startedAt = now
+	j.updatedAt = now
+}
+
+// details is what 1.8.2 added to a poll, kept apart from snapshot so the
+// tests and callers that read snapshot did not all have to change.
+func (j *Job) details() (cause string, upstreamStatus int, loading bool) {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	return j.cause, j.upstreamStatus, j.loading
+}
+
+// stop cancels the job's context with a reason, if it has one.
+func (j *Job) stop(why error) {
+	j.mu.Lock()
+	cancel := j.cancel
+	j.mu.Unlock()
+	if cancel != nil {
+		cancel(why)
 	}
 }
 
@@ -269,8 +378,11 @@ type Manager struct {
 
 	nextSeq atomic.Uint64
 
-	mu          sync.Mutex
-	jobs        map[string]*Job
+	mu   sync.Mutex
+	jobs map[string]*Job
+	// byKey finds a job by the key its POST carried (1.8.2). Entries leave
+	// with their job: on DELETE, or when retention sweeps it.
+	byKey       map[string]string
 	closed      bool
 	cleanupStop chan struct{}
 }
@@ -317,6 +429,7 @@ func NewManager(llmURL, apiKey string, maxConcurrent, maxAgeHours int) *Manager 
 		client:      newJobClient(dialTimeout, responseHeaderTimeout),
 		replyStart:  responseHeaderTimeout,
 		jobs:        make(map[string]*Job),
+		byKey:       make(map[string]string),
 		cleanupStop: make(chan struct{}),
 	}
 	go m.cleanupLoop(time.Minute)
@@ -370,10 +483,11 @@ func (m *Manager) Shutdown() {
 	for _, j := range m.jobs {
 		j.mu.Lock()
 		running := j.status == StatusRunning
+		hasCancel := j.cancel != nil
 		j.mu.Unlock()
-		if running && j.cancel != nil {
-			j.cancel()
-			j.setStatus(StatusInterrupted, "server shutting down mid-generation")
+		if running && hasCancel {
+			j.stop(errShutdown)
+			j.finish(StatusInterrupted, "server shutting down mid-generation", CauseShutdown, 0)
 		}
 	}
 }
@@ -389,7 +503,15 @@ func (m *Manager) sweep() {
 		j.mu.Unlock()
 		if expired {
 			delete(m.jobs, id)
+			m.forgetKeyLocked(j)
 		}
+	}
+}
+
+// forgetKeyLocked drops a job's key. m.mu must be held.
+func (m *Manager) forgetKeyLocked(j *Job) {
+	if j.Key != "" && m.byKey[j.Key] == j.ID {
+		delete(m.byKey, j.Key)
 	}
 }
 
@@ -457,12 +579,7 @@ func (m *Manager) supersede() bool {
 	shed := live[:surplus]
 
 	for _, j := range shed {
-		j.mu.Lock()
-		cancel := j.cancel
-		j.mu.Unlock()
-		if cancel != nil {
-			cancel()
-		}
+		j.stop(errSuperseded)
 		log.Printf("[jobs] superseding %s -- a new generation was requested", j.ID)
 	}
 
@@ -471,8 +588,14 @@ func (m *Manager) supersede() bool {
 		select {
 		case <-j.done:
 		case <-deadline:
-			log.Printf("[jobs] %s did not release its upstream connection within %s; dispatching anyway",
-				j.ID, supersedeTimeout)
+			// A job still waiting for the model holds no connection yet; it
+			// lets go as soon as the load it is waiting on returns.
+			if _, _, loading := j.details(); loading {
+				log.Printf("[jobs] %s is still waiting for the model; dispatching anyway", j.ID)
+			} else {
+				log.Printf("[jobs] %s did not release its upstream connection within %s; dispatching anyway",
+					j.ID, supersedeTimeout)
+			}
 			return false
 		}
 	}
@@ -501,14 +624,7 @@ func (m *Manager) run(ctx context.Context, job *Job, body []byte) {
 	// below. Whoever is waiting on done needs the socket gone, not merely the
 	// context cancelled.
 	defer close(job.done)
-	defer func() {
-		job.mu.Lock()
-		cancel := job.cancel
-		job.mu.Unlock()
-		if cancel != nil {
-			cancel()
-		}
-	}()
+	defer job.stop(nil)
 
 	// The stall context must wrap the request, not just the read loop. It is
 	// created here, before the request is built, because cancelling a context
@@ -531,8 +647,8 @@ func (m *Manager) run(ctx context.Context, job *Job, body []byte) {
 
 	resp, err := m.client.Do(req)
 	if err != nil {
-		status, msg := m.terminalFailure(ctx, err, job.maxRuntime)
-		job.setStatus(status, msg)
+		status, msg, cause := m.terminalFailure(ctx, err, job.maxRuntime)
+		job.finish(status, msg, cause, 0)
 		return
 	}
 	defer resp.Body.Close()
@@ -545,7 +661,10 @@ func (m *Manager) run(ctx context.Context, job *Job, body []byte) {
 		if len(detail) > 0 {
 			msg += ": " + string(detail)
 		}
-		job.setStatus(StatusError, msg)
+		// The status code rides along on its own (1.8.2): a lore pass refits
+		// its prompt after a 400 and waits out a 503, and parsing either out
+		// of the message would break the first time the wording changed.
+		job.finish(StatusError, msg, CauseUpstream, resp.StatusCode)
 		return
 	}
 
@@ -571,13 +690,13 @@ func (m *Manager) run(ctx context.Context, job *Job, body []byte) {
 		}
 		if readErr != nil {
 			if readErr == io.EOF {
-				job.setStatus(StatusDone, "")
+				job.finish(StatusDone, "", "", 0)
 				return
 			}
 			// A cancelled context surfaces here as a read error on the closed
 			// connection; report the cause, not the symptom.
-			status, msg := m.terminalFailure(ctx, readErr, job.maxRuntime)
-			job.setStatus(status, msg)
+			status, msg, cause := m.terminalFailure(ctx, readErr, job.maxRuntime)
+			job.finish(status, msg, cause, 0)
 			return
 		}
 	}
@@ -592,28 +711,35 @@ func (m *Manager) run(ctx context.Context, job *Job, body []byte) {
 // version of this code reported both as "cancelled" — which told a user their
 // own click had stopped a generation that in fact died on its own, and left the
 // real failure unrecorded anywhere.
-func (m *Manager) terminalFailure(ctx context.Context, err error, limit time.Duration) (status, message string) {
-	switch cause := context.Cause(ctx); {
-	case errors.Is(cause, errIdleUpstream):
+func (m *Manager) terminalFailure(ctx context.Context, err error, limit time.Duration) (status, message, cause string) {
+	switch why := context.Cause(ctx); {
+	case errors.Is(why, errIdleUpstream):
 		return StatusError, fmt.Sprintf(
 			"the model server stopped sending after %s. It may have crashed or run out of memory -- check the llama-server log.",
-			m.idle)
+			m.idle), CauseStalled
 
-	case errors.Is(cause, errJobExpired):
+	case errors.Is(why, errJobExpired):
 		// limit is the job's own, as the user set it -- not a server constant.
 		return StatusError, fmt.Sprintf(
-			"this generation ran past its %s runtime limit and was stopped. The limit is set in CONFIG.", limit)
+			"this generation ran past its %s runtime limit and was stopped. The limit is set in CONFIG.", limit), CauseExpired
+
+	case errors.Is(why, errSuperseded):
+		return StatusCancelled, "", CauseSuperseded
+
+	case errors.Is(why, errShutdown):
+		return StatusInterrupted, "server shutting down mid-generation", CauseShutdown
 
 	case ctx.Err() != nil:
 		// A plain cancellation: the caller asked for it.
-		return StatusCancelled, ""
+		return StatusCancelled, "", CauseCancelled
 
 	case isReplyStartTimeout(err):
 		return StatusError, fmt.Sprintf(
 			"the model did not start replying within %s. Reading a long prompt on a slow or CPU-only machine can take longer: "+
-				"raise reply_start_timeout_seconds in config.toml (CONFIG > Config File) and restart GobboNet.", m.replyStart)
+				"raise reply_start_timeout_seconds in config.toml (CONFIG > Config File) and restart GobboNet.", m.replyStart), CauseReplyStart
 	}
-	return StatusError, err.Error()
+	// The connection itself failed: refused, reset or dropped.
+	return StatusError, err.Error(), CauseConnection
 }
 
 // progressClock records when the stream last moved.
@@ -695,8 +821,16 @@ func (m *Manager) Handle(w http.ResponseWriter, r *http.Request) {
 }
 
 func (m *Manager) handleCreate(w http.ResponseWriter, r *http.Request) {
+	if r.Method == http.MethodGet || r.Method == http.MethodHead {
+		// GET /llm/jobs?key= (1.8.2). Without a key there is nothing to list:
+		// the bare route stays POST-only, as it always was.
+		if r.URL.Query().Has("key") {
+			m.handleLookup(w, r)
+			return
+		}
+	}
 	if r.Method != http.MethodPost {
-		httpx.Error(w, r, http.StatusMethodNotAllowed, "POST only")
+		httpx.Error(w, r, http.StatusMethodNotAllowed, "POST only, or GET with ?key=")
 		return
 	}
 
@@ -712,13 +846,25 @@ func (m *Manager) handleCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	q := r.URL.Query()
+	key := q.Get("key")
+	if key != "" && !keyRe.MatchString(key) {
+		httpx.Error(w, r, http.StatusBadRequest, "key must be 8 to 64 letters, digits, '-' or '_'")
+		return
+	}
+	kind := q.Get("kind")
+	if kind != "" && !kindRe.MatchString(kind) {
+		httpx.Error(w, r, http.StatusBadRequest, "kind must be a short lowercase word")
+		return
+	}
+
 	// The user's runtime limit, when the page sent one (roadmap 1.7.7 #4).
 	// Parsed here, with the body, so a malformed value is refused before
 	// supersede() below can touch the generation already running. 0 means no
 	// limit, the same as leaving it out; anything else unreadable is an error
 	// rather than a silent "no limit".
 	limit, deadline := m.maxRuntime, m.maxRuntime
-	if v := r.URL.Query().Get("max_runtime_s"); v != "" {
+	if v := q.Get("max_runtime_s"); v != "" {
 		n, perr := strconv.ParseInt(v, 10, 64)
 		if perr != nil || n < 0 || n > maxRuntimeParam {
 			httpx.Error(w, r, http.StatusBadRequest,
@@ -728,7 +874,32 @@ func (m *Manager) handleCreate(w http.ResponseWriter, r *http.Request) {
 		limit = time.Duration(n) * time.Second
 		deadline = 0
 		if limit > 0 {
-			deadline = limit + m.capGrace
+			deadline = limit
+			// The grace exists so the page's own stop lands first. A lore
+			// pass has no page timer -- the server's clock is the only one --
+			// so it gets none.
+			if kind != KindLore {
+				deadline += m.capGrace
+			}
+		}
+	}
+
+	// The same key is the same job. A page that sent this POST, lost the
+	// answer and sent it again must not start a second generation -- or
+	// supersede the first, which is its own.
+	if key != "" {
+		m.mu.Lock()
+		existingID, seen := m.byKey[key]
+		existing := m.jobs[existingID]
+		m.mu.Unlock()
+		if seen && existing != nil {
+			status, _, _, _, _ := existing.snapshot()
+			httpx.WriteJSON(w, r, http.StatusOK, map[string]any{
+				"id":       existing.ID,
+				"status":   status,
+				"existing": true,
+			})
+			return
 		}
 	}
 
@@ -746,66 +917,123 @@ func (m *Manager) handleCreate(w http.ResponseWriter, r *http.Request) {
 	// Optional ?thread=<id> rides along in the status. Purely informational —
 	// the request body stays a byte-exact payload.
 	now := time.Now().Unix()
+	ctx, cancel := context.WithCancelCause(context.Background())
 	job := &Job{
 		ID:     id,
-		Thread: r.URL.Query().Get("thread"),
+		Thread: q.Get("thread"),
+		Key:    key,
+		Kind:   kind,
 		// seq, not startedAt, orders jobs for supersede: startedAt is unix
 		// seconds and two generations started in the same second would sort
 		// arbitrarily, which at a cap above 1 could shed the newer one.
-		seq:       m.nextSeq.Add(1),
-		status:    StatusRunning,
-		startedAt: now,
-		updatedAt: now,
-		done:      make(chan struct{}),
+		seq:        m.nextSeq.Add(1),
+		status:     StatusRunning,
+		loading:    true,
+		updatedAt:  now,
+		cancel:     cancel,
+		maxRuntime: limit,
+		done:       make(chan struct{}),
 	}
 
-	// WithTimeoutCause, not WithTimeout: hitting the cap is a failure the user
-	// needs told about, and without a cause it is indistinguishable at the
-	// socket from them pressing stop. No limit, no deadline at all.
-	var ctx context.Context
-	var cancel context.CancelFunc
-	if deadline > 0 {
-		ctx, cancel = context.WithTimeoutCause(context.Background(), deadline, errJobExpired)
-	} else {
-		ctx, cancel = context.WithCancel(context.Background())
-	}
-	job.cancel = cancel
-	job.maxRuntime = limit
-
-	var release func()
-	if m.Acquire != nil {
-		release, err = m.Acquire()
-		if err != nil {
-			cancel()
-			httpx.ErrorDetail(w, r, http.StatusServiceUnavailable, "model is not ready", err.Error())
-			return
-		}
-	}
-	// Publish only after wake succeeds, and never after manager shutdown.
+	// Published before the model is woken, never after a shutdown. A job that
+	// is waiting for a reload is a job: a page that lost this POST's answer
+	// finds it by key, a poll says it is loading, and a newer generation can
+	// supersede it.
 	m.mu.Lock()
 	if m.closed {
 		m.mu.Unlock()
-		cancel()
-		if release != nil {
-			release()
-		}
+		cancel(errShutdown)
 		httpx.Error(w, r, http.StatusServiceUnavailable, "server is shutting down")
 		return
 	}
 	m.jobs[id] = job
-	m.mu.Unlock()
-	go func() {
-		if release != nil {
-			defer release()
+	if key != "" {
+		if m.byKey == nil {
+			m.byKey = make(map[string]string)
 		}
-		m.run(ctx, job, body)
-	}()
+		m.byKey[key] = id
+	}
+	m.mu.Unlock()
 
-	log.Printf("[jobs] started %s (thread=%q, %d bytes of request)", id, job.Thread, len(body))
+	go m.start(ctx, job, body, deadline)
+
+	what := "started"
+	if kind != "" {
+		what = "started " + kind
+	}
+	log.Printf("[jobs] %s %s (thread=%q, %d bytes of request)", what, id, job.Thread, len(body))
 	httpx.WriteJSON(w, r, http.StatusAccepted, map[string]string{
 		"id":     id,
 		"status": StatusRunning,
 	})
+}
+
+// start wakes the model, if it is stood down, and then runs the job.
+//
+// This used to happen inside the POST, which then took as long as a reload --
+// up to model_load_timeout_seconds -- to answer. A phone that went to sleep in
+// that window lost the answer and with it the job id, and the runtime limit
+// was already counting while the model loaded, so the first lore pass after a
+// stand-down could time out before it began. Now the POST answers at once, the
+// wait is the job's, and the limit starts only when the model is ready.
+//
+// A model that cannot be woken fails the job with the reason, rather than the
+// POST with a 503; the page reads it the way it reads any failed job.
+func (m *Manager) start(ctx context.Context, job *Job, body []byte, deadline time.Duration) {
+	var release func()
+	if m.Acquire != nil {
+		r, err := m.Acquire()
+		if err != nil {
+			job.finish(StatusError, "the model could not be loaded: "+err.Error(), CauseNotReady, 0)
+			job.stop(nil)
+			close(job.done)
+			return
+		}
+		release = r
+	}
+	if release != nil {
+		defer release()
+	}
+
+	// Superseded, stopped or shut down while it waited: it never reaches the
+	// model, and it says why.
+	if ctx.Err() != nil {
+		status, msg, cause := m.terminalFailure(ctx, ctx.Err(), job.maxRuntime)
+		job.finish(status, msg, cause, 0)
+		close(job.done)
+		return
+	}
+
+	job.dispatched()
+	// WithTimeoutCause, not WithTimeout: hitting the cap is a failure the user
+	// needs told about, and without a cause it is indistinguishable at the
+	// socket from them pressing stop. No limit, no deadline at all.
+	if deadline > 0 {
+		var stop context.CancelFunc
+		ctx, stop = context.WithTimeoutCause(ctx, deadline, errJobExpired)
+		defer stop()
+	}
+	m.run(ctx, job, body)
+}
+
+// handleLookup is GET /llm/jobs?key=<key>: the job a key started, as a poll
+// with no bytes would describe it. 404 when no job carries the key -- it was
+// never received, or it has been acknowledged or swept since.
+func (m *Manager) handleLookup(w http.ResponseWriter, r *http.Request) {
+	key := r.URL.Query().Get("key")
+	if !keyRe.MatchString(key) {
+		httpx.Error(w, r, http.StatusBadRequest, "key must be 8 to 64 letters, digits, '-' or '_'")
+		return
+	}
+	m.mu.Lock()
+	id := m.byKey[key]
+	job := m.jobs[id]
+	m.mu.Unlock()
+	if job == nil {
+		httpx.WriteJSON(w, r, http.StatusNotFound, map[string]string{"error": "unknown job key"})
+		return
+	}
+	httpx.WriteJSON(w, r, http.StatusOK, m.describe(job, nil, 0, 0))
 }
 
 func (m *Manager) handleCancel(w http.ResponseWriter, r *http.Request, job *Job) {
@@ -815,12 +1043,7 @@ func (m *Manager) handleCancel(w http.ResponseWriter, r *http.Request, job *Job)
 	}
 	// Cancelling the context aborts the upstream request, which frees the
 	// llama.cpp slot immediately rather than at the end of the generation.
-	job.mu.Lock()
-	cancel := job.cancel
-	job.mu.Unlock()
-	if cancel != nil {
-		cancel()
-	}
+	job.stop(errCancelled)
 	log.Printf("[jobs] cancel requested: %s", job.ID)
 	httpx.WriteJSON(w, r, http.StatusOK, map[string]string{
 		"id":     job.ID,
@@ -833,12 +1056,7 @@ func (m *Manager) handleDelete(w http.ResponseWriter, r *http.Request, job *Job)
 	if status == StatusRunning {
 		// Ack for a live job: cancel and let the worker wind down. The retention
 		// sweep (or a later DELETE) collects it.
-		job.mu.Lock()
-		cancel := job.cancel
-		job.mu.Unlock()
-		if cancel != nil {
-			cancel()
-		}
+		job.stop(errCancelled)
 		httpx.WriteJSON(w, r, http.StatusAccepted, map[string]string{
 			"id":     job.ID,
 			"status": "cancelling",
@@ -848,6 +1066,7 @@ func (m *Manager) handleDelete(w http.ResponseWriter, r *http.Request, job *Job)
 
 	m.mu.Lock()
 	delete(m.jobs, job.ID)
+	m.forgetKeyLocked(job)
 	m.mu.Unlock()
 
 	httpx.WriteJSON(w, r, http.StatusOK, map[string]string{
@@ -870,7 +1089,17 @@ func (m *Manager) handlePoll(w http.ResponseWriter, r *http.Request, job *Job) {
 	}
 
 	chunk, size, next := job.read(from, max)
-	status, errMsg, _, startedAt, updatedAt := job.snapshot()
+	httpx.WriteJSON(w, r, http.StatusOK, m.describe(job, chunk, size, next))
+}
+
+// describe is a poll's answer: the job's state, and a window of its bytes.
+// handleLookup sends the same envelope with no bytes.
+func (m *Manager) describe(job *Job, chunk []byte, size, next int) map[string]any {
+	status, errMsg, total, startedAt, updatedAt := job.snapshot()
+	if chunk == nil && size == 0 && next == 0 {
+		size = total
+	}
+	cause, upstreamStatus, loading := job.details()
 
 	out := map[string]any{
 		"id":     job.ID,
@@ -897,18 +1126,34 @@ func (m *Manager) handlePoll(w http.ResponseWriter, r *http.Request, job *Job) {
 	if errMsg != "" {
 		out["error"] = errMsg
 	}
-	// started_at is set at creation; updated_at is stamped when the worker
-	// records the terminal status — so (updated_at - started_at) is the
-	// generation's true duration even for replies that finished while no tab
-	// was attached.
+	// started_at is stamped when the model is ready and the request goes
+	// upstream; updated_at when the worker records the terminal status -- so
+	// (updated_at - started_at) is the generation's true duration even for
+	// replies that finished while no tab was attached.
 	if startedAt != 0 {
 		out["started_at"] = startedAt
 	}
 	if updatedAt != 0 {
 		out["updated_at"] = updatedAt
 	}
-
-	httpx.WriteJSON(w, r, http.StatusOK, out)
+	// 1.8.2: what the job is doing while it runs, and why it stopped.
+	if status == StatusRunning {
+		if loading {
+			out["phase"] = "loading"
+		} else {
+			out["phase"] = "generating"
+		}
+	}
+	if cause != "" {
+		out["cause"] = cause
+	}
+	if upstreamStatus != 0 {
+		out["upstream_status"] = upstreamStatus
+	}
+	if job.Kind != "" {
+		out["kind"] = job.Kind
+	}
+	return out
 }
 
 func intParam(r *http.Request, name string, def int) int {

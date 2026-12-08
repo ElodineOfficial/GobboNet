@@ -1,13 +1,14 @@
-# Updates: the button in ABOUT (1.8.0)
+# Updates: the button in ABOUT
 
-ABOUT > THIS BUILD has **CHECK FOR UPDATES**. It asks GitHub whether a newer
-GobboNet is out. If one is, it says what it is and how big it is, and
+ABOUT > THIS BUILD has **CHECK FOR UPDATES** (1.8.0). It asks GitHub whether a
+newer GobboNet is out. If one is, it says what it is and how big it is, and
 **UPDATE NOW** asks before it does anything. Then GobboNet downloads the
 release, checks it, puts the new program in place and offers **RESTART NOW**.
 
-This file covers what the button does and what it trusts, and what the
-maintainer does once and then for every release so the button can install
-that release.
+Since 1.8.2 updates come from GobboNet's own releases on GitHub and nowhere
+else, and a release needs nothing but its files: no signing, no keys. This
+file covers what the button does and what it trusts, and what the maintainer
+does for every release.
 
 ## For everyone
 
@@ -15,18 +16,19 @@ that release.
   button. The request is a plain GET of GobboNet's public release list. It
   carries nothing about you or your install: no version, no ID. The
   comparison happens on your PC.
-- **Only what the maintainer signed is installed.** Each release carries an
-  update file, `gobbonet-update.json`, signed with the maintainer's private
-  key. The matching public key is built into the program, so GobboNet refuses
-  a release nobody signed, a file uploaded by someone else, or a download that
-  was changed on the way. The update file pins the SHA-256 and size of the
-  download, and of the program inside it. Before the new program goes in, it
-  is run once to confirm it starts and is the build the update file names.
-- **Never backwards.** A release older than yours is never offered. The same
-  release is offered again only as a fix: the same version number, built from
-  a later commit. (Each build carries the time of the commit it was built
-  from, which is how two builds of 1.8.0 are put in order.) The build you are
-  running is never offered back to you.
+- **Only from GobboNet's releases.** The list is the one for
+  [ElodineOfficial/gobbonet](https://github.com/ElodineOfficial/gobbonet/releases),
+  and a download has to be a file attached to one of its releases, fetched
+  from GitHub over https. Drafts and pre-releases are never offered.
+- **Checked before anything is replaced.** GitHub works out a SHA-256 for
+  every file uploaded to a release and lists it with the file. The download
+  has to be exactly that file, its size and its SHA-256, or it is thrown
+  away. Then the program from it is run once: it has to start and say it is
+  the version the release is named for, and higher than yours. Only then is
+  it put in place.
+- **Never backwards.** Only a higher version than the one you have is ever
+  offered or installed. The same version again is not: a fix comes as a new
+  number (1.8.3).
 - **Your things are left alone.** Only the `gobbonet` program file is
   replaced (`gobbonet.exe` on Windows). The chat page is built into it, so the
   page updates too. Chats, characters, models, settings and your password are
@@ -39,108 +41,74 @@ that release.
   RESTART NOW: the new version runs the next time GobboNet starts.
 - **From the PC only.** A phone can check, and is told to install from the
   PC, the same rule as `config.toml`.
-- **When the button cannot install.**
+- **When the button cannot install**, it says why and links the release page:
   - A copy installed from a `.deb` or `.rpm` package is updated with the new
-    package, so the package manager stays in charge of its files. The button
-    links the release page instead.
-  - So does a copy in a folder GobboNet cannot write to.
-  - So does a build made without the maintainer's key (see below).
+    package, so the package manager stays in charge of its files.
+  - A copy in a folder GobboNet cannot write to.
+  - A release with no file this copy can take (no update ZIP, say).
 - **Switching it off.** In `config.toml`, `update_releases_url = ""` switches
-  the button off. Point it at another URL to use a mirror of the release
-  list, in GitHub's format. Only releases signed with a key built into the
-  program are installed, whatever list they come from.
+  the button off. No other list is accepted.
+- **1.8.0 and 1.8.1** wanted a release to carry an update file signed with a
+  key built into them, and no release ever did, so their button always said
+  they were up to date. They are updated to 1.8.2 by hand, once, with the
+  installer or the ZIP; from 1.8.2 on the button works.
 
-`gobbonet update check` from a terminal answers what the button would.
+`gobbonet update check` answers what the button would. `--as 1.8.1` answers
+as if this were another version, and `--download` also downloads and checks
+what UPDATE NOW would install, without installing anything.
 
-## For the maintainer: once
+## What keeps it safe
 
-The button installs only releases signed by a key whose public half is in
-`internal/update/trusted-keys.txt` **in the build that does the
-installing**. A 1.8.0 built without a key there can never update itself, so
-add the key before building the first release that should update itself.
-
-1. Make the key, somewhere outside the repository:
-
-   ```sh
-   gobbonet update keygen --out ~/keys/gobbonet-update.key
-   ```
-
-   It writes the private key (readable by you only) and prints one line,
-   `ed25519 <public key> gobbonet-update <date>`.
-
-2. Paste that line into `internal/update/trusted-keys.txt` and commit it.
-   `TestTrustedKeysFileParses` fails the build if the line is mangled.
-
-3. Keep the private key **off GitHub, out of every release, and out of
-   CI logs**, and back it up. Whoever holds it can sign an update that every
-   GobboNet trusting it will install. Without it, builds that trust it can only
-   be updated by hand. (`*.key` is gitignored, and
-   `scripts/make-update-manifest.sh` refuses a key inside the checkout.)
-
-`make-zip.sh` and `build-release.sh` warn when the keys file has no key.
-
-**Changing the key:** add the new line beside the old one and ship a
-release with both. Once that release is out, sign with the new key, and
-remove the old line in a later release. A build can only check a signature
-against the keys it already has.
+What the button installs is what was uploaded to GobboNet's releases on
+GitHub, checked against GitHub's own SHA-256 for it. So the GitHub account
+that publishes releases is what guards every install that updates itself:
+keep two-factor sign-in on for it.
 
 ## For the maintainer: every release
 
-From a clean checkout of the release commit:
+1. Set `VERSION` and build as usual (docs/BUILDING.md):
+   `bash ./scripts/make-zip.sh --no-engine` makes
+   `dist/GobboNet-1_8_2-update.zip`.
+2. Publish a release on GitHub with a tag that names the version, `v1.8.2`,
+   and attach:
+   - the update ZIP. The button finds it by its name: a `.zip` starting
+     `GobboNet` with `update` in it, so `GobboNet-1_8_2-update.zip` or a
+     renamed `GobboNet-1_8_2-update-2.zip` both work. Without one it takes
+     the full ZIP (`GobboNet-1_8_2.zip`) instead.
+   - the AppImage (`GobboNet-...-x86_64.AppImage`), which AppImage copies
+     update from.
+   - the installer and the packages, for people downloading by hand.
+3. Publish it as a normal release: not a draft, and not a pre-release.
+4. Check it from any GobboNet, on the PC:
+   `gobbonet update check --as 1.8.1 --download` (the release before) should
+   end with "UPDATE NOW would install it".
 
-```sh
-bash ./scripts/make-zip.sh --no-engine        # dist/GobboNet-1_8_1-update.zip
-bash ./scripts/make-update-manifest.sh --key ~/keys/gobbonet-update.key \
-     --notes "One or two sentences for the update box." \
-     --notes-url https://github.com/ElodineOfficial/gobbonet/releases/tag/v1.8.1
-```
+The tag has to name the version the programs in the release say they are: a
+release tagged `v1.8.3` that holds a 1.8.2 program is refused when it is
+downloaded, and nothing is changed.
 
-Then attach these to the GitHub release, beside each other, with the names
-unchanged:
-
-- the ZIP (`GobboNet-1_8_1-update.zip`),
-- `dist/gobbonet-update.json`,
-- `dist/gobbonet-update.json.sig`.
-
-The update file points at the ZIP's `GobboNet/gobbonet.exe` for Windows and
-`GobboNet/linux-amd64/gobbonet` for the Linux ZIP. The version, build and
-serial in it are read out of those two programs, not typed in, and a ZIP
-holding two different builds is refused.
-`--appimage installer-linux/dist/GobboNet-<version>-x86_64.AppImage` adds the
-AppImage as its own download; attach it beside the others. The script reads
-the AppImage's version by running it, so do that on Linux.
-
-The update file names each download as the release will list it. GitHub drops
-a `+` from an attached file's name, so `build-appimage.sh` leaves it out of the
-AppImage's (since 1.8.0), and the script refuses a name GitHub would change
-rather than sign a download nobody would find.
-
-The full ZIP (with the engine) works in place of the update ZIP: pass it
-with `--zip`. The update ZIP is a third of the size, and that is the
-download every user's button will make.
-
-**A hotfix:** commit the fix, keep `VERSION` as it is, and do the same three
-steps. Then either publish a new release (`1.8.0-Hotfix`, say) or replace
-the three files on the existing one. Either way it is offered as a fix to
-everyone on an earlier build of 1.8.0, and to nobody on a later one.
-
-**Prereleases and drafts are never offered.** Publish as a prerelease to
-test with `update_releases_url` pointed at a list of your own first.
+**A fix** is a new version number (1.8.3), released the same way. A file
+replaced on an existing release is not offered again to a copy that already
+has that version.
 
 ## How it works
 
 | Piece | Where |
 |---|---|
-| The rule, the update file, signatures, the GitHub list, the download, the swap | `internal/update` |
+| The release list, which file to take, the checks, the download, the swap | `internal/update` |
 | `/update/check`, `/update/status` (any signed-in device), `/update/install`, `/update/restart` (a browser on this PC, with an `Origin` that is this server) | `internal/server/update.go` |
-| The restart (exec on Linux, keeping the process ID; a new process in the same console on Windows), `gobbonet update ...`, `version --json` | `cmd/gobbonet/update.go`, `restart_*.go` |
+| The restart (exec on Linux, keeping the process ID; a new process in the same console on Windows), `gobbonet update check`, `version --json` | `cmd/gobbonet/update.go`, `restart_*.go` |
 | The button | `js/28-update.js`, ABOUT in `chat.html` |
-| The serial stamp | `internal/version` (`Stamp`), set by `scripts/make-zip.sh` and `scripts/build-release.sh` |
 
-A check reads the newest five published releases that carry an update file.
-It verifies each signature, ignores any release not newer than the running
-build, and offers the newest of the rest that has a download for this
-platform (`windows-amd64`, `linux-amd64`, `appimage-amd64`). Every request and
-redirect must go to GitHub (`api.github.com`, `github.com`,
-`*.githubusercontent.com`) or to the host of `update_releases_url`, over https.
-Plain http is allowed only to this machine.
+A check reads GobboNet's newest twenty releases, one request (GitHub allows an
+address sixty an hour), skips drafts, pre-releases and any release whose tag
+is not a version higher than this one, and offers the highest of the rest.
+One that can be installed here wins over a higher one that cannot. Which file
+to take depends on this copy: the program file inside the update ZIP for
+Windows (`GobboNet/gobbonet.exe`) and the Linux ZIP
+(`GobboNet/linux-amd64/gobbonet`), or the AppImage itself. Only a file GitHub
+lists as complete and with a SHA-256 is taken. Every request and redirect
+must go to GitHub (`api.github.com`, `github.com`, `*.githubusercontent.com`)
+over https; a download must be
+`https://github.com/ElodineOfficial/gobbonet/releases/download/<tag>/<file>`.
+A release list on this machine, over plain http, is accepted for the tests.

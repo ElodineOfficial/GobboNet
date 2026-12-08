@@ -438,6 +438,7 @@ func TestFamilyIsAlwaysAKnownKey(t *testing.T) {
 		"tulu": true,
 		// No stop strings by design, but still valid families.
 		"custom": true, "deepseek": true, "granite": true, "harmony": true,
+		"muse": true,
 	}
 
 	// Architectures a GGUF header or /props can realistically report, plus the
@@ -447,6 +448,7 @@ func TestFamilyIsAlwaysAKnownKey(t *testing.T) {
 		"phi3", "phi2", "llama", "llama4", "gemma2", "gemma3",
 		"glm4", "chatglm", "cohere", "command-r", "granite",
 		"deepseek2", "deepseek", "mistral", "mixtral",
+		"gemma4", "qwen35", "mistral3", "muse-glimmer",
 	}
 	for _, arch := range arches {
 		t.Run(arch, func(t *testing.T) {
@@ -596,7 +598,8 @@ func TestUsableEmbeddedTemplate(t *testing.T) {
 // engine in the field, and the list stays at it on purpose: a name valid only
 // on the newer engine would still be a bug there. Every name below is also
 // present at b10456 (checked against its src/llama-chat.cpp: 54 names, a
-// superset of these 53; b10456 adds granite-4.1).
+// superset of these 53; b10456 adds granite-4.1), and at b12774, the pin since
+// 1.8.2, whose --help lists the same 54.
 //
 // Passing a name llama.cpp does not know is not a soft failure. Its detector
 // falls back to treating the argument as the template *body*, so every request

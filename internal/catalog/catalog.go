@@ -70,6 +70,17 @@ type Entry struct {
 	// "large" or "moe". Optional; Tier() works one out when it is empty or
 	// not one of those. Lets the published list place a model by hand.
 	TierHint string
+
+	// Legacy marks a model listed under OLDER MODELS (1.8.2): still in the
+	// catalogue and still downloadable, but kept out of the main list, the
+	// way launch.bat's menu keeps it out until O is typed. models.ini says
+	// legacy=1; the live list says "legacy": true.
+	Legacy bool
+	// legacyStated is false only for a live-list entry with no "legacy" field
+	// at all -- a list published before 1.8.2 -- which borrowLegacy then fills
+	// from the bundled models.ini. models.ini always states it: absent there
+	// means current.
+	legacyStated bool
 }
 
 // Tiers are the Add a Model window's groups (1.7.9, F2), in the order shown.
@@ -151,6 +162,11 @@ type Catalog struct {
 	Source string
 	// Generated is the catalogue's own timestamp, empty for models.ini.
 	Generated string
+	// Release is the GobboNet version an online list was made for (1.8.2),
+	// empty for models.ini and for an online list from before the field.
+	// Fetch sets aside an online list made for an older release than this
+	// build: the list this build shipped with is newer.
+	Release string
 }
 
 // Rung is one step of the VRAM ladder: a card clearing vram_gb is offered the
@@ -228,6 +244,9 @@ func Load(path string) (*Catalog, error) {
 			MoEMinVRAM: atoiOr(kv["moe_min_vram"], 0),
 			MinRAM:     atoiOr(kv["min_ram"], 0),
 			TierHint:   strings.ToLower(strings.TrimSpace(kv["tier"])),
+
+			Legacy:       kv["legacy"] == "1",
+			legacyStated: true,
 		}
 		if v, err := strconv.ParseFloat(kv["size_gb"], 64); err == nil {
 			e.SizeGB = v

@@ -103,6 +103,10 @@ async function sendMessage(overrideContent) {
   if (attachmentText) userMessage.attachmentText = attachmentText;
   if (attachmentMeta.length) userMessage.attachments = attachmentMeta;
   thread.messages.push(userMessage);
+  // The turn is in flight from here, not from when the reply starts (THE TURN
+  // GUARD, below): the web search and the lore pass are part of it. Its note
+  // and the message just added are committed together (1.8.2).
+  beginTurn(thread, { kind: isProgrammatic ? 'continue' : 'send', search: !!(searchEnabled && !isProgrammatic) });
   // Fresh activity floats this thread to the top of the list, alongside the
   // new threads and forks that already land there — so the threads you're
   // actively working in stay reachable without pinning. The timestamp on the
@@ -116,51 +120,58 @@ async function sendMessage(overrideContent) {
   if (typeof thread.order === 'number' && typeof thread.orderActivity !== 'number') {
     delete thread.order;
   }
-  sortThreadsByOrder();
-  saveState();
-  if (!isProgrammatic) {
-    input.value = '';
-    input.style.height = 'auto';
-    clearAttachments();
-  }
-  render();
-  scrollToBottom();
+  let card, apiMessages, tokensUsed, budget;
+  try {
+    sortThreadsByOrder();
+    saveState();
+    if (!isProgrammatic) {
+      input.value = '';
+      input.style.height = 'auto';
+      clearAttachments();
+    }
+    render();
+    scrollToBottom();
 
-  // Who answers. In a group chat a member does, not the active character:
-  // groupTurnCard() begins the round and names the first to reply. Null means
-  // nobody replies to this message -- manual order, everyone muted, or the DM
-  // gave the turn straight back -- and the message simply stays posted.
-  const card = _group ? await groupTurnCard(thread, _group, { startedBy: 'user' }) : getActiveCard();
-  if (!card) { groupNobodyReplies(thread); return; }
+    // Who answers. In a group chat a member does, not the active character:
+    // groupTurnCard() begins the round and names the first to reply. Null means
+    // nobody replies to this message -- manual order, everyone muted, or the DM
+    // gave the turn straight back -- and the message simply stays posted.
+    card = _group ? await groupTurnCard(thread, _group, { startedBy: 'user' }) : getActiveCard();
+    if (!card) { endTurnEarly(thread); groupNobodyReplies(thread); return; }
 
-  // Web search — runs BEFORE context building so results are saved on the message
-  // and included in context/lore automatically. Skipped on programmatic
-  // auto-continue sends; the chain prompt isn't a real query and would just
-  // waste an API call (and confuse the proxy with prompt-shaped junk).
-  const userMsg = thread.messages[thread.messages.length - 1];
-  if (searchEnabled && !isProgrammatic) {
-    if (!state.settings.apiKey) {
-      renderSearchIndicator('search ON but no API key set — go to CONFIG');
-    } else {
+    // Web search — runs BEFORE context building so results are saved on the message
+    // and included in context/lore automatically. Skipped on programmatic
+    // auto-continue sends; the chain prompt isn't a real query and would just
+    // waste a search (and send prompt-shaped junk to Wikipedia or SearXNG).
+    // The server does the searching and says why when it cannot (1.8.2).
+    const userMsg = thread.messages[thread.messages.length - 1];
+    if (searchEnabled && !isProgrammatic) {
       renderSearchIndicator('searching...');
-      console.log('[search] Search triggered, calling webSearch...');
-      const searchResults = await webSearch(content);
-      if (searchResults && searchResults.length > 0) {
-        const formatted = formatSearchResults(searchResults);
-        userMsg.searchData = formatted;
+      // As much as this card's model can take (js/11-search.js).
+      const found = await runWebSearch(content, 5, searchCharBudget(card));
+      if (found.results.length > 0) {
+        userMsg.searchData = formatSearchResults(found.results, found.label);
         saveState();
-        renderSearchIndicator(`found ${searchResults.length} results — saved to message`);
-        console.log('[search] Results saved to user message');
+        renderSearchIndicator(`found ${found.results.length} result${found.results.length === 1 ? '' : 's'} on ${found.label} — saved to message`);
+      } else if (found.error) {
+        renderSearchIndicator(found.error);
       } else {
-        renderSearchIndicator('search returned no results — open F12 console for details');
-        console.warn('[search] webSearch returned null/empty');
+        renderSearchIndicator(`${found.label} found nothing for this message`);
       }
     }
+    if (_turnStopRequested) { endTurnEarly(thread, { group: _group }); return; }
+
+    // Build token-aware context with lore (now includes any searchData on messages)
+    ({ apiMessages, tokensUsed, budget } = await buildContextMessages(thread, card));
+    // Stop pressed during the lore pass: it was cancelled, its messages kept,
+    // and the turn ends here, before a reply.
+    if (_turnStopRequested) { endTurnEarly(thread, { group: _group }); return; }
+  } catch (e) {
+    endTurnEarly(thread);
+    throw e;
   }
 
-  // Build token-aware context with lore (now includes any searchData on messages)
-  const { apiMessages, tokensUsed, budget } = await buildContextMessages(thread, card);
-
+  turnPhase = 'reply';
   isGenerating = true;
   updateInputState();
   renderAutoContinueIndicator();   // flip indicator to "generating post N…"
@@ -277,8 +288,12 @@ async function sendMessage(overrideContent) {
   clearCotWatchdog();
   stopGenTimerTicker();
   isGenerating = false;
+  turnPhase = '';
   abortController = null;
   saveState();
+  // The settled reply, committed now with the turn's note removed; its job is
+  // acknowledged once that is on disk (1.8.2, COMMITTED WRITES).
+  turnCrumbEnd(thread);
   // The turn has settled (content is final, even on abort/error). Push to the
   // server backup NOW instead of waiting out the 2s debounce — if the user
   // navigates away inside that window the completed reply would otherwise
@@ -325,6 +340,202 @@ async function sendMessage(overrideContent) {
   }
 }
 
+/* ================================================================
+   THE TURN GUARD (1.8.2)
+
+   isGenerating used to go up only when the reply started -- after the web
+   search and the lore pass had been awaited. For those seconds, or minutes
+   while a model reloaded, nothing said a turn was underway: Send, the
+   scheduler, auto-continue and group NEXT could start a second one; a
+   wake-time reconcile could replace the conversation the lore pass was about
+   to write into; the hide handler did not save; and Stop was not offered.
+
+   Now it goes up when the turn starts, so every guard that already waits on
+   it covers the whole turn, and Stop shows throughout. turnPhase tells the two
+   parts apart where that matters: 'prepare' (search, lore) or 'reply'.
+================================================================ */
+function beginTurn(thread, info) {
+  isGenerating = true;
+  turnPhase = 'prepare';
+  _turnStopRequested = false;
+  updateInputState();
+  if (thread) turnCrumbStart(thread, info);
+}
+
+/* ---- The turn record (1.8.2, item 3) ---------------------------------------
+   A page lost during the web search or the lore pass used to come back with
+   the message and no reply, and nothing to say why. beginTurn now writes a
+   note of the turn -- this device's own, never synced, like a lore pass's
+   breadcrumb -- in the same committed write as the conversation, so the
+   message itself is on disk before anything slow begins. The note goes when
+   the turn settles or ends early. One left behind by a page that was lost,
+   with no reply job or lore pass of its own to follow, offers REPLY NOW
+   under the message (resumeInterruptedTurns). Nothing is sent by itself. */
+const TURN_RECORD = 'turn-pending';
+let _turnCrumbs = null;                  // { [threadId]: { key, kind, at, search, reroll } }
+let _turnLive = null;                    // the turn this page is running: { threadId, key }
+const _turnsInterrupted = new Map();     // threadId -> note, offering REPLY NOW
+
+async function turnCrumbsLoad() {
+  if (_turnCrumbs) return _turnCrumbs;
+  let rec = null;
+  try { if (typeof readLocalRecord === 'function') rec = await readLocalRecord(TURN_RECORD); } catch (_) {}
+  if (!_turnCrumbs) _turnCrumbs = (rec && typeof rec === 'object' && !Array.isArray(rec)) ? rec : {};
+  return _turnCrumbs;
+}
+
+function _turnRecord() {
+  return { name: TURN_RECORD, value: (_turnCrumbs && Object.keys(_turnCrumbs).length) ? _turnCrumbs : null };
+}
+
+function turnCrumbStart(thread, info) {
+  if (!thread || !thread.id) return;
+  info = info || {};
+  const crumb = {
+    key: (typeof newJobKey === 'function') ? newJobKey() : String(Date.now()),
+    kind: info.kind || 'send', at: Date.now(), search: !!info.search, reroll: !!info.reroll
+  };
+  if (!_turnCrumbs) _turnCrumbs = {};
+  _turnCrumbs[thread.id] = crumb;
+  _turnLive = { threadId: thread.id, key: crumb.key };
+  _turnsInterrupted.delete(thread.id);   // a new turn replaces any REPLY NOW
+  if (typeof saveNow === 'function') saveNow(thread, { record: _turnRecord() });
+}
+
+/** The turn in this conversation is over: its note goes, in the same
+ *  committed write as the conversation as it now stands. */
+function turnCrumbEnd(thread) {
+  if (!thread) return Promise.resolve(false);
+  if (_turnLive && _turnLive.threadId === thread.id) _turnLive = null;
+  if (_turnCrumbs && _turnCrumbs[thread.id]) delete _turnCrumbs[thread.id];
+  return (typeof saveNow === 'function') ? saveNow(thread, { record: _turnRecord() }) : Promise.resolve(false);
+}
+
+/** The REPLY NOW offer for this conversation, if there is one. */
+function turnInterruptedFor(threadId) {
+  return _turnsInterrupted.get(threadId) || null;
+}
+
+/** A reply slot that never got a word is taken back: a reroll's empty new
+ *  version goes and the one before it returns; an empty new reply is removed.
+ *  True when it changed something. */
+function undoEmptyReplySlot(thread) {
+  const msg = thread && thread.messages[thread.messages.length - 1];
+  if (!msg || msg.role !== 'assistant' || String(msg.content || '').trim() || String(msg.reasoning || '').trim()) return false;
+  if (Array.isArray(msg.variants) && msg.variants.length > 1) {
+    if (msg.activeVariant !== msg.variants.length - 1) return false;
+    const slot = msg.variants[msg.variants.length - 1];
+    if (slot.content || slot.reasoning) return false;
+    msg.variants.pop();
+    msg.activeVariant = msg.variants.length - 1;
+    applyVariantToMessage(msg);
+    return true;
+  }
+  thread.messages.pop();
+  return true;
+}
+
+/**
+ * Turns this device started and lost (boot, and every wake, through
+ * resumePendingJobs). A turn whose reply job or lore pass is still being
+ * followed is left to that. One that is answered after all is forgotten. The
+ * rest offer REPLY NOW.
+ */
+async function resumeInterruptedTurns() {
+  const all = await turnCrumbsLoad();
+  let dropped = false, found = 0;
+  for (const threadId of Object.keys(all)) {
+    const crumb = all[threadId];
+    if (_turnLive && crumb && _turnLive.key === crumb.key) continue;   // running in this page
+    const thread = state.threads.find(t => t.id === threadId);
+    if (!thread) { delete all[threadId]; dropped = true; continue; }
+    if (thread.pendingJob) continue;                                   // its reply is being followed
+    if (typeof loreCrumbFor === 'function' && loreCrumbFor(threadId)) continue;   // its lore pass too
+    const last = thread.messages[thread.messages.length - 1];
+    const unanswered = !!last && (last.role === 'user' ||
+      (last.role === 'assistant' && !String(last.content || '').trim() && !String(last.reasoning || '').trim()));
+    if (!unanswered) { delete all[threadId]; dropped = true; continue; }
+    if (!_turnsInterrupted.has(threadId)) {
+      _turnsInterrupted.set(threadId, crumb);
+      found++;
+      console.log('[turn] a reply in "' + String(thread.name || 'thread').slice(0, 40) +
+                  '" was not started before the page was lost; REPLY NOW is offered under the message');
+    }
+  }
+  if (dropped && typeof saveNow === 'function') saveNow(null, { record: _turnRecord() });
+  if (found) {
+    try {
+      const active = getActiveThread();
+      if (active && _turnsInterrupted.has(active.id) && !isGenerating) renderMessages();
+      else renderSidebar();
+    } catch (_) {}
+    if (typeof showModelSwitchToast === 'function') {
+      showModelSwitchToast(found === 1 ? 'A reply was not started before the page closed: REPLY NOW is under that message.'
+                                       : found + ' replies were not started before the page closed: REPLY NOW is under each.', 'info', 6000);
+    }
+  }
+}
+
+/** REPLY NOW: the turn the page lost, started again from where it stood. */
+function replyNow(threadId) {
+  const crumb = _turnsInterrupted.get(threadId);
+  if (!crumb || isGenerating) return;
+  _turnsInterrupted.delete(threadId);
+  if (state.activeThreadId !== threadId && typeof switchThread === 'function') switchThread(threadId);
+  const thread = getActiveThread();
+  if (!thread || thread.id !== threadId) return;
+  const last = thread.messages[thread.messages.length - 1];
+  regenerateFromThread({ withSearch: !!crumb.search, rerollIntoLastMessage: !!last && last.role === 'assistant',
+                         kind: crumb.kind || 'send' });
+}
+
+/** DISMISS: no reply after all. An empty reply slot is taken back. */
+function dismissInterruptedTurn(threadId) {
+  _turnsInterrupted.delete(threadId);
+  const thread = state.threads.find(t => t.id === threadId);
+  if (!thread) return;
+  undoEmptyReplySlot(thread);
+  turnCrumbEnd(thread);
+  saveState();
+  if (thread.id === state.activeThreadId) renderMessages();
+}
+
+/**
+ * A turn that ends before its reply starts: nobody to reply, Stop pressed
+ * during the search or the lore pass, or something thrown. The user's message
+ * stays posted. opts.reroll puts back the reply a reroll had emptied for its
+ * new version; opts.group ends a group chat's round.
+ */
+function endTurnEarly(thread, opts) {
+  opts = opts || {};
+  isGenerating = false;
+  turnPhase = '';
+  try { renderLoreIndicator(''); } catch (_) {}
+  if (opts.reroll && thread) {
+    const msg = thread.messages[thread.messages.length - 1];
+    if (msg && msg.role === 'assistant' && Array.isArray(msg.variants) && msg.variants.length > 1 &&
+        msg.activeVariant === msg.variants.length - 1) {
+      const slot = msg.variants[msg.variants.length - 1];
+      if (!(slot.content || slot.reasoning)) {
+        msg.variants.pop();
+        msg.activeVariant = msg.variants.length - 1;
+        applyVariantToMessage(msg);
+      }
+    }
+  }
+  if (opts.group && typeof groupEndRound === 'function' && typeof _groupRound !== 'undefined' && _groupRound) {
+    try { groupEndRound(thread, 'stopped'); } catch (e) { console.error('[group]', e); }
+  }
+  // Over, by choice or for good: no REPLY NOW for it (1.8.2).
+  if (thread && typeof turnCrumbEnd === 'function') turnCrumbEnd(thread);
+  saveState();
+  updateInputState();
+  try { renderAutoContinueIndicator(); } catch (_) {}
+  if (thread && thread.id === state.activeThreadId) renderMessages();
+  else { try { renderSidebar(); } catch (_) {} }
+  try { updateContextInfo(); } catch (_) {}
+}
+
 function stopGeneration(opts = {}) {
   // User explicitly stopped — kill any auto-continue chain too. The abort
   // will trigger the chain-halt path in sendMessage's catch handler, but
@@ -338,6 +549,14 @@ function stopGeneration(opts = {}) {
   // Any stop but the smart limit's and Auto Reroll's own ends the turn:
   // no reroll may start after it (runGenerationWithReroll, 03-generation.js).
   if (!opts.keepChain && typeof _genStopRequested !== 'undefined') _genStopRequested = true;
+  // A stop before the reply has started (1.8.2): Stop shows for the whole
+  // turn, so it can land during the web search or the lore pass. The turn
+  // ends where it is (sendMessage and regenerateFromThread check), and a lore
+  // pass in flight is cancelled -- an interruption, so its messages stay.
+  if (!opts.keepChain) {
+    _turnStopRequested = true;
+    if (typeof loreStopLive === 'function') loreStopLive();
+  }
   // Detached job: ask the server to abort its upstream call. llama-server
   // frees the slot, the worker marks the job 'cancelled', and the poll loop
   // observes the terminal state (usually within ~300ms).
@@ -798,35 +1017,53 @@ async function regenerateFromThread(options = {}) {
 
   // Same reset as sendMessage — fresh turn starts without a stale marker.
   pendingLoreCompressionNote = null;
+  // The turn is in flight from here (THE TURN GUARD, below).
+  beginTurn(thread, {
+    kind: options.kind || (options.rerollIntoLastMessage ? 'regenerate' : (options.groupCard ? 'group' : 'edit')),
+    search: !!options.withSearch, reroll: !!options.rerollIntoLastMessage
+  });
 
   // Who answers (see sendMessage). In a group chat:
   //   options.groupCard        the round names the member (js/29-groups.js)
   //   rerollIntoLastMessage    the member who wrote the reply writes it again
   //   otherwise                an edited or scheduled message: a new round
   const _group = (typeof threadGroup === 'function') ? threadGroup(thread) : null;
-  let card;
-  if (!_group) card = getActiveCard();
-  else if (options.groupCard) card = options.groupCard;
-  else if (options.rerollIntoLastMessage) card = groupRerollCard(thread, _group);
-  else card = await groupTurnCard(thread, _group, { startedBy: 'user' });
-  if (!card) { groupNobodyReplies(thread); return; }
+  // A turn that ends before its reply starts puts a reroll's reply back.
+  const _early = { group: _group, reroll: !!options.rerollIntoLastMessage };
+  let card, apiMessages;
+  try {
+    if (!_group) card = getActiveCard();
+    else if (options.groupCard) card = options.groupCard;
+    else if (options.rerollIntoLastMessage) card = groupRerollCard(thread, _group);
+    else card = await groupTurnCard(thread, _group, { startedBy: 'user' });
+    if (!card) { endTurnEarly(thread, { reroll: _early.reroll }); groupNobodyReplies(thread); return; }
 
-  // Optional web search — used by scheduler
-  // Results saved on the user message so they persist in context/lore
-  if (options.withSearch && state.settings.apiKey) {
-    const lastUserMsg = [...thread.messages].reverse().find(m => m.role === 'user');
-    if (lastUserMsg && !lastUserMsg.searchData) {
-      const results = await webSearch(lastUserMsg.content);
-      if (results && results.length > 0) {
-        lastUserMsg.searchData = formatSearchResults(results);
-        saveState();
-        console.log(`[sched] Saved ${results.length} search results to message`);
+    // Optional web search — used by scheduler
+    // Results saved on the user message so they persist in context/lore
+    if (options.withSearch) {
+      const lastUserMsg = [...thread.messages].reverse().find(m => m.role === 'user');
+      if (lastUserMsg && !lastUserMsg.searchData) {
+        const found = await runWebSearch(lastUserMsg.content, 5, searchCharBudget(card));
+        if (found.results.length > 0) {
+          lastUserMsg.searchData = formatSearchResults(found.results, found.label);
+          saveState();
+          // Not only the scheduler's now: REPLY NOW asks for the search a lost turn wanted (1.8.2).
+          console.log(`[search] saved ${found.results.length} results to the message`);
+        } else if (found.error) {
+          console.warn('[search] ' + found.error);
+        }
       }
     }
+    if (_turnStopRequested) { endTurnEarly(thread, _early); return; }
+
+    ({ apiMessages } = await buildContextMessages(thread, card));
+    if (_turnStopRequested) { endTurnEarly(thread, _early); return; }
+  } catch (e) {
+    endTurnEarly(thread, { reroll: _early.reroll });
+    throw e;
   }
 
-  const { apiMessages } = await buildContextMessages(thread, card);
-
+  turnPhase = 'reply';
   isGenerating = true;
   updateInputState();
 
@@ -940,8 +1177,10 @@ async function regenerateFromThread(options = {}) {
   clearCotWatchdog();
   stopGenTimerTicker();
   isGenerating = false;
+  turnPhase = '';
   abortController = null;
   saveState();
+  turnCrumbEnd(thread);   // committed, note removed -- see sendMessage
   forceServerFlush();   // collapse the debounce — see sendMessage for rationale
   const scrollAnchor = captureScrollAnchor();   // capture before the rebuild clobbers it
   updateInputState();
@@ -1101,6 +1340,9 @@ async function finalizeJobIntoThread(thread, jobId, { live = false } = {}) {
   }
 
   saveState();
+  // The turn that started this reply, on a page that is gone, is over too:
+  // the reply is committed with its note removed (1.8.2).
+  if (typeof turnCrumbEnd === 'function') turnCrumbEnd(thread);
   forceServerFlush();
   // Before renderMessages(), not after: the rebuild sets scrollTop to 0, so an
   // anchor read afterwards describes the top of the thread rather than where
@@ -1170,9 +1412,16 @@ async function resumePendingJobs() {
   _resumingJobs = true;
   try {
     sweepInterruptedToolLoops();
-    if (jobsAvailable === false) return;
-    const pending = state.threads.filter(t => t.pendingJob && t.pendingJob.id);
-    if (pending.length === 0) return;
+    if (jobsAvailable === false) { await resumeInterruptedTurns(); return; }
+    // Lore passes this device left unfinished (1.8.2), first: a turn runs its
+    // pass before its reply, so a pass from before is the older of the two.
+    if (typeof resumePendingLore === 'function') {
+      try { await resumePendingLore(); } catch (e) { console.warn('[lore] resume:', e && e.message); }
+    }
+    // A breadcrumb with a key and no id (1.8.2) is a reply whose POST went out
+    // while the page was lost: the key finds the job, if the server got it.
+    const pending = state.threads.filter(t => t.pendingJob && (t.pendingJob.id || t.pendingJob.key));
+    if (pending.length === 0) { await resumeInterruptedTurns(); return; }
     console.log(`[jobs] ${pending.length} pending generation(s) found — resuming`);
 
     // Newest first so, if several are somehow live, the most recent gets the
@@ -1181,7 +1430,31 @@ async function resumePendingJobs() {
 
     const running = [];
     for (const thread of pending) {
-      const jobId = thread.pendingJob.id;
+      let jobId = thread.pendingJob.id;
+      if (!jobId) {
+        const found = await findJobByKey(thread.pendingJob.key);
+        if (found === null) {
+          console.warn('[jobs] could not reach server to look up a reply by its key');
+          continue;
+        }
+        if (!found.id) {
+          // It never reached the server: the reply never started. Its empty
+          // slot is taken back, and the turn's note offers REPLY NOW.
+          console.log('[jobs] a reply was never started (its request did not arrive); offering REPLY NOW');
+          undoEmptyReplySlot(thread);
+          delete thread.pendingJob;
+          if (!_turnsInterrupted.has(thread.id) && !(_turnCrumbs && _turnCrumbs[thread.id])) {
+            if (!_turnCrumbs) _turnCrumbs = {};
+            _turnCrumbs[thread.id] = { key: newJobKey(), kind: 'send', at: Date.now(), search: false, reroll: false };
+          }
+          saveNow(thread, { record: _turnRecord() });
+          continue;
+        }
+        jobId = found.id;
+        thread.pendingJob.id = jobId;
+        const slot = thread.messages[thread.messages.length - 1];
+        if (slot && slot.role === 'assistant' && !slot.jobId) slot.jobId = jobId;
+      }
       const info = await _peekJob(jobId);
       if (info === null) {
         // Server unreachable right now — keep the breadcrumb; a later boot,
@@ -1195,6 +1468,20 @@ async function resumePendingJobs() {
         // periodic saves captured, stamp an honest note, clear the breadcrumb.
         const msg = thread.messages.find(m => m.jobId === jobId) ||
                     thread.messages[thread.messages.length - 1];
+        // Nothing was written at all (1.8.2): a note on an empty message is a
+        // reply that says only that it is missing. Take the slot back and
+        // offer REPLY NOW instead.
+        if (msg && msg.role === 'assistant' && msg === thread.messages[thread.messages.length - 1] &&
+            !String(msg.content || '').trim() && !String(msg.reasoning || '').trim()) {
+          undoEmptyReplySlot(thread);
+          delete thread.pendingJob;
+          if (!(_turnCrumbs && _turnCrumbs[thread.id])) {
+            if (!_turnCrumbs) _turnCrumbs = {};
+            _turnCrumbs[thread.id] = { key: newJobKey(), kind: 'send', at: Date.now(), search: false, reroll: false };
+          }
+          saveNow(thread, { record: _turnRecord() });
+          continue;
+        }
         if (msg && msg.role === 'assistant') {
           const note = '\n\n*(interrupted — the server no longer has this reply; it was likely restarted while you were away)*';
           if (!(msg.content || '').includes(note)) msg.content = ((msg.content || '')) + note;
@@ -1222,6 +1509,8 @@ async function resumePendingJobs() {
       showModelSwitchToast(`Still generating in "${(thread.name || 'thread').slice(0, 32)}" — re-attached`, 'info', 4000);
       await finalizeJobIntoThread(thread, thread.pendingJob.id, { live: true });
     }
+    // Turns that were lost before their reply started (1.8.2).
+    await resumeInterruptedTurns();
   } finally {
     _resumingJobs = false;
   }

@@ -382,6 +382,8 @@ function deleteThread(id, event) {
     privacyFetch(`${JOBS_URL}/${encodeURIComponent(doomed.pendingJob.id)}/cancel`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' }).catch(() => {});
     if (currentJob && currentJob.id === doomed.pendingJob.id) currentJob.cancelSent = true;
   }
+  // Its lore pass, too (1.8.2): cancelled, and its breadcrumb dropped.
+  if (typeof loreForgetThread === 'function') { try { loreForgetThread(id); } catch (e) {} }
   const at = state.threads.findIndex(t => t.id === id);
   if (at < 0) return;
   const wasActive = state.activeThreadId === id;

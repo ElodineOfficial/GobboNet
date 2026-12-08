@@ -28,6 +28,30 @@ func liveBytes(t *testing.T) []byte {
 	return b
 }
 
+// stamp returns a catalogue body with its release set: a list made for that
+// GobboNet. The live file predates the field, so a release build sets it aside
+// for its bundled list (1.8.2, release_test.go); tests about something else --
+// which source wins, what is borrowed -- serve it stamped for their client.
+func stamp(t *testing.T, body []byte, release string) []byte {
+	t.Helper()
+	var doc map[string]any
+	if err := json.Unmarshal(body, &doc); err != nil {
+		t.Fatal(err)
+	}
+	doc["release"] = release
+	out, err := json.Marshal(doc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+// servedBytes is the live list as one made for release.
+func servedBytes(t *testing.T, release string) []byte {
+	t.Helper()
+	return stamp(t, liveBytes(t), release)
+}
+
 // --- Parsing the real file --------------------------------------------------
 
 func TestParseLiveCatalog(t *testing.T) {
@@ -252,7 +276,7 @@ func writeIni(t *testing.T) string {
 func TestFetchPrefersFreshRemote(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("ETag", `"v1"`)
-		w.Write(liveBytes(t))
+		w.Write(servedBytes(t, "1.7.0"))
 	}))
 	defer srv.Close()
 
@@ -322,7 +346,7 @@ func TestFetchUsesCacheWhenEndpointIsDown(t *testing.T) {
 	cacheDir := t.TempDir()
 	if err := writeCache(cacheDir, &cacheFile{
 		FetchedAt: time.Now().Add(-48 * time.Hour), // old enough to try the network
-		Body:      string(liveBytes(t)),
+		Body:      string(servedBytes(t, "1.7.0")),
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -353,7 +377,7 @@ func TestFetchSkipsNetworkWhileCacheIsYoung(t *testing.T) {
 	cacheDir := t.TempDir()
 	if err := writeCache(cacheDir, &cacheFile{
 		FetchedAt: time.Now().Add(-1 * time.Hour),
-		Body:      string(liveBytes(t)),
+		Body:      string(servedBytes(t, "1.7.0")),
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -361,7 +385,7 @@ func TestFetchSkipsNetworkWhileCacheIsYoung(t *testing.T) {
 	hits := 0
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		hits++
-		w.Write(liveBytes(t))
+		w.Write(servedBytes(t, "1.7.0"))
 	}))
 	defer srv.Close()
 
@@ -453,7 +477,7 @@ func TestFetchSendsValidatorsAndHandlesNotModified(t *testing.T) {
 	if err := writeCache(cacheDir, &cacheFile{
 		FetchedAt: time.Now().Add(-48 * time.Hour),
 		ETag:      `"v1"`,
-		Body:      string(liveBytes(t)),
+		Body:      string(servedBytes(t, "1.7.0")),
 	}); err != nil {
 		t.Fatal(err)
 	}

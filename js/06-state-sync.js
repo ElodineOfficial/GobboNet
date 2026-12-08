@@ -134,7 +134,11 @@ const stateSync = {
   // push time, from the ledger, so building a multi-megabyte string on every
   // save to feed a debounce would be pure waste. See PER-CONVERSATION SYNC.
   pendingPush: false,
-  inFlight: false
+  inFlight: false,
+  // When the last reconcile that reached the server asked it what it holds
+  // (ms; 0 = not since the page loaded). A schedule is sent only after one
+  // that recent: see WHEN A SCHEDULE IS DUE in js/22-scheduler.js (1.8.2).
+  lastReconcileAt: 0
 };
 
 
@@ -395,7 +399,12 @@ function persistSyncTarget() {
 // generation always fills content, and even aborts/errors write text -- so
 // this can defer a push but never starve a legitimate one.
 function stateSyncWouldBeTransient() {
-  if (isGenerating) return true;
+  // A reply being written is transient. The part of a turn before it -- the
+  // web search and the lore pass, which isGenerating covers since 1.8.2 (THE
+  // TURN GUARD, js/10-chat.js) -- is not: the message just sent is whole, and
+  // holding it back from the server for a minute-long model reload would undo
+  // the reason it is pushed at all.
+  if (isGenerating && !(typeof turnPhase !== 'undefined' && turnPhase === 'prepare')) return true;
   try {
     const t = getActiveThread();
     if (t && Array.isArray(t.messages) && t.messages.length > 0) {
@@ -423,8 +432,12 @@ function scheduleStateSync() {
   stateSync.pushTimer = setTimeout(flushStateSync, 2000);
 }
 
-async function flushStateSync() {
+async function flushStateSync(opts) {
   if (!syncEnabled()) return;
+  // opts.keepalive (1.8.2): the page is being hidden, and may be frozen or
+  // discarded before a plain fetch completes. Same push, sent so that it
+  // outlives the page.
+  const keepalive = !!(opts && opts.keepalive);
   // A delete with UNDO still on offer is not final, so other devices must not
   // hear about it yet (1.7.9). The push is re-armed when it commits or is
   // undone (js/18-utils.js UNDO). typeof: this file is also run on its own
@@ -456,7 +469,7 @@ async function flushStateSync() {
   stateSync.status = 'syncing';
   updateSyncIndicator();
   try {
-    await pushChangedConversations();
+    await pushChangedConversations(keepalive ? { keepalive: true } : undefined);
     stateSync.lastError = null;
   } catch (e) {
     // Don't drop the update. Re-arm with a short backoff, so a transient
@@ -533,20 +546,31 @@ function forceServerFlush() {
  */
 function flushBeforeExit(opts) {
   const beacon = !!(opts && opts.beacon);
+  // opts.push (1.8.2): the page is only being hidden, but on a phone that is
+  // the last moment it is sure to run -- frozen next, perhaps discarded, and
+  // pagehide never comes. A push that is already waiting goes now.
+  const push = !!(opts && opts.push);
   // Leaving for good: a delete still offering UNDO becomes final first, so
   // what is saved and pushed below is what the person did (1.7.9). Not on a
   // mere tab switch (beacon false), where they may well come back to undo.
   if (beacon) { try { if (typeof commitPendingUndo === 'function') commitPendingUndo(); } catch (_) {} }
   try {
-    // Local save always. Skip arming the debounced push — the page is going
-    // away, so the timer would never fire; the keepalive push below is the
-    // real one.
-    saveState({ skipServerSchedule: true });
-    // If a debounced full IDB save is still pending, issue it now (best-effort)
-    // so a just-settled action isn't stranded by the teardown.
-    flushPendingIdbSave();
+    // Local save always, committed (1.8.2): the full save still waiting on
+    // its timer, a reply's progress since its last save, the conversation a
+    // turn is running in. See COMMITTED WRITES in js/05-persistence.js.
+    // Skip arming the debounced push -- the page is going away, so the timer
+    // would never fire; the keepalive push below is the real one.
+    if (typeof flushNow === 'function') flushNow();
+    else { saveState({ skipServerSchedule: true }); flushPendingIdbSave(); }
     if (beacon && syncEnabled() && !stateSyncWouldBeTransient()) {
       pushChangedConversations({ keepalive: true }).catch(() => {});
+    } else if (push && syncEnabled() && stateSync.pendingPush && !stateSync.inFlight &&
+               !stateSyncWouldBeTransient()) {
+      // Only what is waiting: a tab switch with nothing changed sends nothing.
+      // An append is small; a body over keepalive's 64 KB is refused, stays
+      // queued in the ledger, and goes with the next push or the next boot.
+      if (stateSync.pushTimer) { clearTimeout(stateSync.pushTimer); stateSync.pushTimer = null; }
+      flushStateSync({ keepalive: true }).catch(() => {});
     }
   } catch (_) {}
 }
@@ -1060,7 +1084,7 @@ function getCardSamplerParams(card) {
 /* The per-character thinking switch (roadmap 1.7.7 #9), as request fields.
 
    Off sends chat_template_kwargs.enable_thinking = false. llama-server (pinned
-   b10456, tools/server/server-common.cpp) reads that per request and hands it
+   b12774, tools/server/server-common.cpp) reads that per request and hands it
    to the model's chat template; a template that supports it answers without
    its reasoning step, and one that does not ignores it. It must be a real JSON
    boolean -- the engine REJECTS the request if it arrives as the string
@@ -2677,6 +2701,7 @@ async function reconcileWithServer(opts) {
 
   reconcileInFlight = true;
   try {
+    const askedAt = Date.now();
     const idx = await fetchStateIndex();
     if (!idx) return;
 
@@ -2803,6 +2828,9 @@ async function reconcileWithServer(opts) {
                      'device but has unsent changes here -- keeping it.');
       }
     }
+
+    // Everything the server held when it was asked is here now.
+    stateSync.lastReconcileAt = askedAt;
 
     if (pulled || removed) {
       console.log('[sync] Folded in ' + pulled + ' updated conversation(s)' +

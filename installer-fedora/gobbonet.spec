@@ -328,6 +328,18 @@ fi
 %{_datadir}/icons/hicolor/256x256/apps/gobbonet.png
 
 %changelog
+* Thu Dec 03 2026 GobboNet - 1.8.2-1
+- 1.8.2. Same package layout; the engine moves to llama.cpp b12774.
+- Web search needs no key or account: Wikipedia, or your own SearXNG.
+  A saved Ollama key is deleted.
+- Lore System's summaries run on the PC and carry on while the page sleeps.
+- A message is saved the moment it is sent, and a reply stays on the PC
+  until it is saved on the device.
+- Eight models added; six older ones are listed under OLDER MODELS, still
+  downloadable. Nothing was removed.
+- CHECK FOR UPDATES finds new releases on GobboNet's GitHub; for this
+  package it links the release page, to install the new package over it.
+
 * Fri Nov 13 2026 GobboNet - 1.8.1-1
 - 1.8.1, fixes to 1.8.0. Same package layout and engine (llama.cpp b10456).
 - Setup run again within a minute of closing GobboNet no longer says its

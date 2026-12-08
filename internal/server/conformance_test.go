@@ -65,7 +65,10 @@ func newTestServer(t *testing.T) (*Server, config.Config) {
 	cfg.DataDir = dataDir
 	cfg.ModelDir = filepath.Join(dir, "models")
 	cfg.LLMURL = "http://127.0.0.1:1" // nothing listens; proxy tests expect 502
-	cfg.SearchURL = "http://127.0.0.1:1"
+	// Web search goes to a SearXNG on a port nothing listens on, so that no
+	// test can reach Wikipedia. search_test.go points it at fakes.
+	cfg.SearchProvider = "searxng"
+	cfg.SearchSearXNGURL = "http://127.0.0.1:1"
 	cfg.EmbedURL = "http://127.0.0.1:1"
 	cfg.RequireAuth = false
 
@@ -1101,9 +1104,10 @@ func sha256Hex(s string) string {
 // A proxied response must carry the same permissive CORS headers as every other
 // response. ReverseProxy writes the upstream's headers straight through, so it
 // never passes httpx.CommonHeaders — stripping the upstream's copies without
-// setting our own leaves /llm, /search and /embed with no CORS at all, while the
+// setting our own leaves /llm and /embed with no CORS at all, while the
 // OPTIONS preflight for those same paths answers "*". A browser told the
 // preflight passed and then handed a response with no Allow-Origin blocks it.
+// (/search was proxied too until 1.8.2; it now answers itself, through httpx.)
 func TestProxiedResponsesCarryCORSHeaders(t *testing.T) {
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// llama.cpp sets its own CORS headers; ours must win, not duplicate.
@@ -1117,14 +1121,14 @@ func TestProxiedResponsesCarryCORSHeaders(t *testing.T) {
 	srv, _ := newTestServer(t)
 	defer srv.Shutdown()
 
-	for _, route := range []string{"/llm/v1/models", "/search/x", "/embed/x"} {
+	for _, route := range []string{"/llm/v1/models", "/embed/x"} {
 		t.Run(route, func(t *testing.T) {
 			cfg := config.Default()
 			cfg.Path = filepath.Join(t.TempDir(), "config.toml")
 			cfg.WebRoot = t.TempDir()
 			cfg.DataDir = t.TempDir()
 			cfg.LLMURL = upstream.URL
-			cfg.SearchURL = upstream.URL
+			cfg.SearchProvider = "off"
 			cfg.EmbedURL = upstream.URL
 			cfg.RequireAuth = false
 			if err := os.WriteFile(filepath.Join(cfg.WebRoot, "chat.html"), []byte("x"), 0o644); err != nil {
@@ -1221,16 +1225,14 @@ func TestPerfConcurrentSavesStayConsistent(t *testing.T) {
 
 // --- Web search ------------------------------------------------------------
 
-// /search/health must be answered here, not forwarded.
+// /search/health must be answered here.
 //
-// js/11-search.js probes it before every search and abandons the search if it
-// does not return 200. Upstream ran a relay on 11435 that answered /health
-// itself; 1.6.0 deleted that process and answered the probe inside the file
-// server. The Go port forwards /search to the search API directly, and the API
-// has no /health — so without this route every search would stop at step one
-// while the thing it depends on was working perfectly.
+// A 1.8.1 page (js/11-search.js) probes it before every search and abandons
+// the search if it does not return 200; one that was open across the update
+// keeps doing so until it is reloaded. It reports configuration, not
+// reachability: SearXNG is set up here, at a port where nothing listens.
 func TestSearchHealthIsAnsweredLocally(t *testing.T) {
-	srv, _ := newTestServer(t) // SearchURL points at a port nothing listens on
+	srv, _ := newTestServer(t)
 	defer srv.Shutdown()
 
 	rec := do(t, srv, http.MethodGet, "/search/health", nil)
@@ -1241,20 +1243,21 @@ func TestSearchHealthIsAnsweredLocally(t *testing.T) {
 		t.Errorf(`status = %v, want "ok"`, got)
 	}
 
-	// Everything else is still a proxy hop. Nothing is listening in this test,
-	// so a 502 here is the proof it was actually forwarded.
-	if rec := do(t, srv, http.MethodPost, "/search/web_search", strings.NewReader(`{}`)); rec.Code != http.StatusBadGateway {
-		t.Errorf("POST /search/web_search = %d, want 502 from the proxy", rec.Code)
+	// And 1.8.1's search route is answered as a search, by this server: the
+	// SearXNG here is not running, which is what the answer says.
+	rec = do(t, srv, http.MethodPost, "/search/web_search", strings.NewReader(`{"query":"x"}`))
+	if rec.Code != http.StatusBadGateway || !strings.Contains(rec.Body.String(), "Is SearXNG running") {
+		t.Errorf("POST /search/web_search = %d %s, want 502 saying SearXNG is not running", rec.Code, rec.Body)
 	}
 }
 
-// An empty search_url means the feature is off, and the health probe has to say
-// so rather than reporting a route that would 502 on use.
+// Web search switched off: the health probe says so rather than reporting a
+// route that would fail on use.
 func TestSearchHealthReportsDisabled(t *testing.T) {
 	srv, cfg := newTestServer(t)
 	srv.Shutdown()
 
-	cfg.SearchURL = ""
+	cfg.SearchProvider = "off"
 	s, err := New(cfg, config.ModeRemote, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -1262,6 +1265,6 @@ func TestSearchHealthReportsDisabled(t *testing.T) {
 	defer s.Shutdown()
 
 	if rec := do(t, s, http.MethodGet, "/search/health", nil); rec.Code != http.StatusBadGateway {
-		t.Errorf("GET /search/health with search_url empty = %d, want 502", rec.Code)
+		t.Errorf("GET /search/health with search off = %d, want 502", rec.Code)
 	}
 }

@@ -54,7 +54,7 @@ class CatalogBuckets(unittest.TestCase):
     def test_every_model_in_launch_bat_is_tagged(self):
         text = (ROOT / 'launch.bat').read_text(encoding='ascii')
         blocks = re.findall(r'if "!MODEL_CHOICE!"=="(\d+)" \((.*?)^\)', text, re.S | re.M)
-        self.assertEqual(len(blocks), 16)
+        self.assertEqual(len(blocks), 24)   # 16 until 1.8.2 added eight
         for idx, body in blocks:
             m = re.search(r'set "MODEL_TAGS=([^"]*)"', body)
             self.assertIsNotNone(m, 'choice %s has no MODEL_TAGS' % idx)
@@ -72,7 +72,7 @@ class CatalogBuckets(unittest.TestCase):
         self.assertEqual(out, committed, 'catalog/models.ini is stale: re-run gen-catalog.py')
         self.assertEqual((ROOT / 'linux-amd64' / 'models.ini').read_bytes(), committed,
                          'linux-amd64/models.ini is not a copy of catalog/models.ini')
-        self.assertEqual(committed.count(b'\r\ntags='), 16)
+        self.assertEqual(committed.count(b'\r\ntags='), 24)
 
     def test_a_misspelled_bucket_stops_the_generator(self):
         with tempfile.TemporaryDirectory() as d:
@@ -93,7 +93,7 @@ class CatalogBuckets(unittest.TestCase):
             p, out = generate(d)
             self.assertEqual(p.returncode, 0, p.stderr)
             self.assertIn('has no MODEL_TAGS, so it only shows under ALL MODELS', p.stderr)
-            self.assertEqual(out.count(b'\r\ntags='), 15)
+            self.assertEqual(out.count(b'\r\ntags='), 23)
 
 
 if __name__ == '__main__':

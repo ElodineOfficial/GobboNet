@@ -69,7 +69,12 @@ function idbPut(store, val, key) {
     const os = tx.objectStore(store);
     tx.oncomplete = () => res();
     tx.onabort = tx.onerror = () => rej(tx.error || new Error('Storage transaction aborted'));
-    try { (key === undefined) ? os.put(val) : os.put(val, key); }
+    try {
+      (key === undefined) ? os.put(val) : os.put(val, key);
+      // Committed now, not whenever the browser next gets round to it -- which
+      // a page being frozen may never let it do (1.8.2, COMMITTED WRITES).
+      if (typeof tx.commit === 'function') tx.commit();
+    }
     catch (e) { tx.abort(); rej(e); }
   });
 }
@@ -89,6 +94,7 @@ function idbWriteSnapshot(blob, replace = false, original = null) {
       if (replace) threads.clear();
       for (const thread of (blob.threads || [])) threads.put(thread);
       tx.objectStore('meta').put({ ...metaPartOf(blob), _storageLayout: 1 }, 'app');
+      if (typeof tx.commit === 'function') tx.commit();
     } catch (e) { tx.abort(); reject(e); }
   });
 }
@@ -206,6 +212,14 @@ async function wipeLocalStorageAll() {
   } catch (e) {
     keys = ['gobbonet_chat_state', 'gemma4_chat_state', 'gobbonet_sync_meta', 'gobbonet_before_upgrade_recovery'];
   }
+  // Device-local records (DEVICE-LOCAL RECORDS below), when IndexedDB was not
+  // available to hold them.
+  try {
+    for (let i = localStorage.length - 1; i >= 0; i--) {
+      const k = localStorage.key(i);
+      if (k && k.indexOf('gobbonet_local_') === 0) keys.push(k);
+    }
+  } catch (e) {}
   for (const k of keys) {
     try { localStorage.removeItem(k); } catch (e) { failed.push(k); }
   }
@@ -216,6 +230,204 @@ async function wipeLocalStorageAll() {
 
   return failed;
 }
+/* ================================================================
+   DEVICE-LOCAL RECORDS AND COMMITTED WRITES (1.8.2)
+
+   Some things belong to this browser and must never sync: a lore pass's
+   breadcrumb says "this device has a job running for that conversation", and
+   on any other device it would be false. They live in the IndexedDB 'meta'
+   store under 'local:<name>' -- never 'app', which is the synced meta -- or,
+   where IndexedDB is unavailable, in localStorage. PURGE ALL clears both
+   (wipeLocalStorageAll above clears the whole 'meta' store, and the
+   localStorage keys below).
+
+   saveThreadNow is the write that must land before something slow starts: one
+   conversation and, optionally, one local record, in a single transaction that
+   is committed (tx.commit(), where the browser has it) and resolved only once
+   it has. saveState() hands the same write to a 250 ms timer, which a frozen
+   page never runs. Item 3 of 1.8.2 builds the message write-ahead on this.
+================================================================ */
+const LOCAL_RECORD_LS_PREFIX = 'gobbonet_local_';
+
+async function readLocalRecord(name) {
+  if (STORAGE_BACKEND === 'idb' && _idb) {
+    try { const v = await idbGet('meta', 'local:' + name); return (v === undefined) ? null : v; }
+    catch (e) { return null; }
+  }
+  try {
+    const raw = localStorage.getItem(LOCAL_RECORD_LS_PREFIX + name);
+    return raw ? JSON.parse(raw) : null;
+  } catch (e) { return null; }
+}
+
+/**
+ * Write `thread` (may be null) and `record` ({ name, value }, may be omitted;
+ * a null value deletes it) and resolve once both are on disk. Resolves false
+ * instead of throwing: a caller about to start a request goes ahead either
+ * way, it just has less to come back to.
+ */
+function saveThreadNow(thread, record) {
+  return saveNow(thread, { record: record });
+}
+
+/* ================================================================
+   COMMITTED WRITES (1.8.2, item 3: messages that survive tabbing)
+
+   A message is safe once it is in IndexedDB or on the server, and both writes
+   used to wait on timers: IndexedDB 250 ms after saveState(), the server 2 s
+   after. A page that is frozen inside that window -- the phone locked, the app
+   switched, the tab put to sleep -- runs neither, and if it is then discarded
+   the message is gone. Three things close that window:
+
+   saveNow(thread)   one conversation, written at once and committed. Used
+                     where losing the moment would lose words: a message added,
+                     a reply slot and its job's key, a reply or lore entry
+                     folded in, a schedule fired. It resolves once the write is
+                     on disk. The 250 ms debounce stays for everything else.
+
+   dirty tracking    a reply streams between its 2.5 s saves; the feeder marks
+                     its conversation dirty, and a write clears the mark.
+
+   flushNow()        what the hide and freeze handlers run, whatever is
+                     generating: the pending full save (committed), then every
+                     dirty conversation and the one a turn is running in.
+
+   A finished job is acknowledged to the server only once its reply has been
+   committed (ackJobAfterSave): until then the server's copy is the one a
+   reloaded page would replay, and acknowledging first used to leave a window
+   where neither copy was whole.
+================================================================ */
+const _dirtyThreads = new Set();
+
+/** The reply in this conversation has moved since its last write. */
+function markThreadDirty(thread) {
+  if (thread && thread.id) _dirtyThreads.add(thread.id);
+}
+
+/* Each write and each queued acknowledgement takes a number from one counter,
+   so a write can tell which acknowledgements it covers: those queued before
+   its snapshot of the conversation was taken. */
+let _saveSeq = 0;
+const _acksAfterSave = [];   // { threadId, jobId, seq }
+function _snapSeq() { return ++_saveSeq; }
+
+/** Acknowledge `jobId` once a write of `thread` taken after now commits. */
+function ackJobAfterSave(thread, jobId) {
+  if (!jobId) return;
+  _acksAfterSave.push({ threadId: (thread && thread.id) || null, jobId: jobId, seq: ++_saveSeq });
+}
+
+/** A write taken at `snap` committed: acknowledge what it covers. A null
+ *  threadId is a full save, which covers every conversation. */
+function _drainAcks(snap, threadId) {
+  for (let i = _acksAfterSave.length - 1; i >= 0; i--) {
+    const a = _acksAfterSave[i];
+    if (a.seq < snap && (threadId === null || a.threadId === threadId)) {
+      _acksAfterSave.splice(i, 1);
+      if (typeof ackJob === 'function') ackJob(a.jobId);
+    }
+  }
+}
+
+/* The one-thread checkpoint in saveState goes through these, so it is
+   tracked like saveNow without saveState taking on any of it. */
+function noteThreadWriting(threadId) { _dirtyThreads.delete(threadId); return _snapSeq(); }
+function noteThreadWritten(threadId, snap) { _drainAcks(snap, threadId); }
+
+/**
+ * Write one conversation now, committed. opts:
+ *   record  { name, value } -- a device-local record in the same transaction
+ *           (null value deletes it)
+ *   meta    true -- the settings half too (a schedule's lastFired)
+ * A conversation deleted meanwhile is never written back. Resolves false
+ * instead of throwing: a caller about to start something slow goes ahead
+ * either way, with less to come back to.
+ */
+function saveNow(thread, opts) {
+  opts = opts || {};
+  const record = opts.record;
+  if (storageLoadFailed) return Promise.resolve(false);
+  const live = (thread && Array.isArray(state.threads))
+    ? (state.threads.find(t => t && t.id === thread.id) || null) : null;
+  if (STORAGE_BACKEND === 'idb' && _idb) {
+    return new Promise((resolve) => {
+      let tx;
+      try { tx = _idb.transaction(['meta', 'threads'], 'readwrite'); }
+      catch (e) {
+        if (live) markThreadDirty(live);
+        console.warn('[storage] committed write could not start:', e && e.message);
+        resolve(false); return;
+      }
+      const snap = live ? noteThreadWriting(live.id) : _snapSeq();
+      tx.oncomplete = () => {
+        if (live) noteThreadWritten(live.id, snap);
+        if (opts.meta) _drainAcks(snap, null);
+        resolve(true);
+      };
+      tx.onabort = tx.onerror = () => {
+        if (live) markThreadDirty(live);
+        console.warn('[storage] committed write failed:', tx.error && tx.error.message);
+        resolve(false);
+      };
+      try {
+        if (live) tx.objectStore('threads').put(cleanThread(live));
+        if (opts.meta) tx.objectStore('meta').put({ ...buildStateMeta(), _storageLayout: 1 }, 'app');
+        if (record && record.name) {
+          const meta = tx.objectStore('meta');
+          if (record.value === null || record.value === undefined) meta.delete('local:' + record.name);
+          else meta.put(record.value, 'local:' + record.name);
+        }
+        // Without this the browser commits when it gets round to it, which a
+        // page being frozen may never let it do.
+        if (typeof tx.commit === 'function') tx.commit();
+      } catch (e) {
+        try { tx.abort(); } catch (_) {}
+        console.warn('[storage] committed write failed:', e && e.message);
+        resolve(false);
+      }
+    });
+  }
+  // localStorage: the whole state is one synchronous write, and so is the record.
+  try {
+    const snap = _snapSeq();
+    if (live || opts.meta) saveState({ skipServerSchedule: true, thread: live || undefined });
+    if (record && record.name) {
+      const k = LOCAL_RECORD_LS_PREFIX + record.name;
+      if (record.value === null || record.value === undefined) localStorage.removeItem(k);
+      else localStorage.setItem(k, JSON.stringify(record.value));
+    }
+    _drainAcks(snap, null);
+    return Promise.resolve(true);
+  } catch (e) {
+    console.warn('[storage] committed write failed:', e && e.message);
+    return Promise.resolve(false);
+  }
+}
+
+/**
+ * The hide and freeze flush. Everything this page holds that is not yet on
+ * disk goes now, committed: the full save still waiting on its timer, then
+ * each conversation a reply has moved since its last write and the one a
+ * turn is running in. Only those -- not the whole library -- unless a full
+ * save was pending.
+ */
+function flushNow() {
+  if (storageLoadFailed) return;
+  if (STORAGE_BACKEND !== 'idb' || !_idb) {
+    try { saveState({ skipServerSchedule: true }); } catch (_) {}
+    return;
+  }
+  flushPendingIdbSave();
+  const ids = new Set(_dirtyThreads);
+  if (typeof _turnLive !== 'undefined' && _turnLive && _turnLive.threadId) ids.add(_turnLive.threadId);
+  if (typeof currentJob !== 'undefined' && currentJob && currentJob.threadId) ids.add(currentJob.threadId);
+  for (const id of ids) {
+    const t = (state.threads || []).find(x => x && x.id === id);
+    if (t) saveNow(t);
+    else _dirtyThreads.delete(id);
+  }
+}
+
 // Generic helpers used by the RAG stores ('vectors', 'telemetry'). Best-effort
 // callers wrap these in try/catch, so a missing store or closed db just no-ops.
 function idbDelete(store, key) { return new Promise((res, rej) => { const r = idbTx(store,'readwrite').delete(key); r.onsuccess=()=>res(); r.onerror=()=>rej(r.error); }); }
@@ -803,11 +1015,14 @@ function metaPartOf(blob) {
 let _idbFullSaveTimer = null;
 let _idbPendingBlob = null;
 
-function writeFullToIdb(blob) {
+function writeFullToIdb(blob, snap) {
   // Metadata and conversations commit together, including on ordinary saves.
   Promise.resolve()
     .then(() => idbWriteSnapshot(blob))
     .then(() => {
+      // Every conversation was in it: what was queued before its snapshot is
+      // covered (COMMITTED WRITES, above).
+      if (typeof _drainAcks === 'function' && snap) _drainAcks(snap, null);
       if (storageQuotaHit) { // recovered (e.g. disk freed up)
         storageQuotaHit = false;
         if (typeof stateSync !== 'undefined' && stateSync.status === 'quota') {
@@ -833,13 +1048,15 @@ function writeFullToIdb(blob) {
     });
 }
 
-function saveFullToIdb(blob) {
+let _idbPendingSnap = 0;
+function saveFullToIdb(blob, snap) {
   _idbPendingBlob = blob;
+  _idbPendingSnap = snap || 0;
   if (_idbFullSaveTimer) clearTimeout(_idbFullSaveTimer);
   _idbFullSaveTimer = setTimeout(() => {
     _idbFullSaveTimer = null;
     const b = _idbPendingBlob; _idbPendingBlob = null;
-    if (b) writeFullToIdb(b);
+    if (b) writeFullToIdb(b, _idbPendingSnap);
   }, 250);
 }
 
@@ -853,7 +1070,7 @@ function flushPendingIdbSave() {
     clearTimeout(_idbFullSaveTimer);
     _idbFullSaveTimer = null;
     const b = _idbPendingBlob; _idbPendingBlob = null;
-    if (b) writeFullToIdb(b);
+    if (b) writeFullToIdb(b, _idbPendingSnap);
   }
 }
 
@@ -876,10 +1093,20 @@ function saveState(opts) {
   // building the full library snapshot (including every unrelated message).
   if (STORAGE_BACKEND === 'idb' && skipServerSchedule && !localOnly) {
     const thread = opts && opts.thread ? opts.thread : getActiveThread();
+    // Never a conversation deleted meanwhile: writing it back would undo the
+    // delete on the next load (1.8.2).
+    if (thread && Array.isArray(state.threads) && !state.threads.some(t => t && t.id === thread.id)) return;
     if (thread) {
+      // Tracked like saveNow (COMMITTED WRITES): the write clears the dirty
+      // mark and, once committed, acknowledges the jobs it covers.
+      const snap = (typeof noteThreadWriting === 'function') ? noteThreadWriting(thread.id) : 0;
       try {
-        idbPut('threads', cleanThread(thread)).catch(e =>
-          console.warn('[storage] active-thread write failed:', e && e.message));
+        idbPut('threads', cleanThread(thread))
+          .then(() => { if (typeof noteThreadWritten === 'function') noteThreadWritten(thread.id, snap); })
+          .catch(e => {
+            if (typeof markThreadDirty === 'function') markThreadDirty(thread);
+            console.warn('[storage] active-thread write failed:', e && e.message);
+          });
       } catch (e) { console.error('Failed to serialize thread for save:', e); }
     }
     return;
@@ -888,12 +1115,16 @@ function saveState(opts) {
   // Build the snapshot once from in-memory state. If serialization fails there
   // is nothing we can persist, so bail rather than half-saving.
   let blob;
+  // Numbered before it is taken: what it covers is what was queued before.
+  const snap = (typeof _snapSeq === 'function') ? _snapSeq() : 0;
   try {
     blob = buildStateBlob();
   } catch (e) {
     console.error('Failed to serialize state for save:', e);
     return;
   }
+  // Every conversation is in this snapshot, so none is dirty any more.
+  if (typeof _dirtyThreads !== 'undefined') _dirtyThreads.clear();
 
   // 1) DURABLE server-side backup FIRST, decoupled from the local write.
   //    The /state file on the file server lives on disk and has no ~5MB
@@ -916,7 +1147,7 @@ function saveState(opts) {
   // 2) Local persistence.
   if (STORAGE_BACKEND === 'idb') {
     // Full save: meta record + all thread records (debounced/coalesced).
-    saveFullToIdb(blob);
+    saveFullToIdb(blob, snap);
     return;
   }
 
@@ -934,6 +1165,7 @@ function saveState(opts) {
   }
   try {
     localStorage.setItem(STORAGE_KEY, json);
+    if (typeof _drainAcks === 'function' && snap) _drainAcks(snap, null);
     if (storageQuotaHit) {
       // We fit again (e.g. after deleting some chats). Clear the warning.
       storageQuotaHit = false;

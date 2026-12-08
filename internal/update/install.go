@@ -1,9 +1,7 @@
 package update
 
 import (
-	"archive/tar"
 	"archive/zip"
-	"compress/gzip"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -15,7 +13,6 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
-	"path"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -47,6 +44,9 @@ type Stamp struct {
 	GOARCH  string `json:"goarch"`
 }
 
+// Of is the stamp as a Build.
+func (s Stamp) Of() Build { return Build{Version: s.Version, Build: s.Build, Serial: s.Serial} }
+
 // Installer downloads an offer, checks it and puts it in place.
 type Installer struct {
 	Client *http.Client
@@ -75,10 +75,11 @@ func (in *Installer) progress(stage string, done, total int64) {
 }
 
 // Install puts offer in place of place.Path. Nothing is replaced unless every
-// check passes: the archive's size and SHA-256, the program's size and
-// SHA-256, and the new program itself reporting the build the signed update
-// file promised. A failure at the last step moves the old file back.
-func (in *Installer) Install(ctx context.Context, offer *Offer, place Place) (*Installed, error) {
+// check passes (prepare): the download is the size and SHA-256 GitHub lists
+// for the file, and the program from it starts here and reports the release
+// number the release's tag names, which is newer than cur. A failure at the
+// last step moves the old file back.
+func (in *Installer) Install(ctx context.Context, cur Build, offer *Offer, place Place) (*Installed, error) {
 	if offer == nil || offer.TargetKey == "" {
 		return nil, errors.New("this release has no download for this platform")
 	}
@@ -88,49 +89,86 @@ func (in *Installer) Install(ctx context.Context, offer *Offer, place Place) (*I
 	if offer.TargetKey != place.Target {
 		return nil, fmt.Errorf("the download is for %s, and this is %s", offer.TargetKey, place.Target)
 	}
-	t := offer.Target
 	newPath := NewPathFor(place.Path)
 	os.Remove(newPath)
-	fail := func(err error) (*Installed, error) {
+	stamp, err := in.prepare(ctx, cur, offer, newPath)
+	if err != nil {
 		os.Remove(newPath)
 		return nil, err
 	}
 
-	// 1. Download. An archive goes to WorkDir; a program that is the asset
-	// itself (an AppImage) straight to newPath.
+	// Swap. A running program can be renamed on Windows (not deleted), and on
+	// Linux the running one keeps its file open whatever its name.
+	in.progress(StageInstalling, offer.Asset.Size, offer.Asset.Size)
+	old, err := swap(place.Path, newPath)
+	if err != nil {
+		os.Remove(newPath)
+		return nil, err
+	}
+	return &Installed{Build: stamp.Of(), Old: old}, nil
+}
+
+// Try does everything Install does but the swap: the download, its checks and
+// a run of the program from it, in WorkDir, which is left as it was. For
+// `gobbonet update check --download`, which shows what UPDATE NOW would
+// install without installing it.
+func (in *Installer) Try(ctx context.Context, cur Build, offer *Offer) (Stamp, error) {
+	if offer == nil || offer.TargetKey == "" {
+		return Stamp{}, errors.New("this release has no download for this platform")
+	}
+	if err := os.MkdirAll(in.WorkDir, 0o700); err != nil {
+		return Stamp{}, fmt.Errorf("could not make %s: %v", in.WorkDir, err)
+	}
+	newPath := filepath.Join(in.WorkDir, "gobbonet-try")
+	if strings.HasPrefix(offer.TargetKey, "windows-") {
+		newPath += ".exe"
+	}
+	defer os.Remove(newPath)
+	return in.prepare(ctx, cur, offer, newPath)
+}
+
+// prepare downloads offer, checks it, and writes the program from it to
+// newPath, then runs it. An archive goes to WorkDir and is removed after; a
+// program that is the asset itself (an AppImage) goes straight to newPath.
+func (in *Installer) prepare(ctx context.Context, cur Build, offer *Offer, newPath string) (Stamp, error) {
+	a := offer.Asset
+	want := a.SHA256()
+	if want == "" {
+		return Stamp{}, fmt.Errorf("GitHub lists no SHA-256 for %s, so it was not downloaded", a.Name)
+	}
+	if a.Size <= 0 || a.Size > maxAssetBytes {
+		return Stamp{}, fmt.Errorf("%s is %d bytes, which is not a size a GobboNet release file has", a.Name, a.Size)
+	}
+	// 1. Download.
 	dest := newPath
-	if t.Member != "" {
+	if offer.Member != "" {
 		if err := os.MkdirAll(in.WorkDir, 0o700); err != nil {
-			return fail(fmt.Errorf("could not make %s: %v", in.WorkDir, err))
+			return Stamp{}, fmt.Errorf("could not make %s: %v", in.WorkDir, err)
 		}
-		dest = filepath.Join(in.WorkDir, t.Asset+".part")
+		dest = filepath.Join(in.WorkDir, "download.part")
 		defer os.Remove(dest)
 	}
-	sum, err := in.download(ctx, offer.Asset.URL, dest, t.Size)
+	sum, err := in.download(ctx, a.URL, dest, a.Size)
 	if err != nil {
-		return fail(err)
+		return Stamp{}, err
 	}
-	in.progress(StageChecking, t.Size, t.Size)
-	if sum != t.SHA256 {
-		return fail(fmt.Errorf("the download does not match the signed update file (SHA-256 %s, expected %s), so it was thrown away", short(sum), short(t.SHA256)))
+	in.progress(StageChecking, a.Size, a.Size)
+	if sum != want {
+		return Stamp{}, fmt.Errorf("the download does not match the SHA-256 GitHub lists for %s (%s, expected %s), so it was thrown away", a.Name, short(sum), short(want))
 	}
 
 	// 2. Take the program out of the archive.
-	if t.Member != "" {
-		msum, err := extract(dest, archiveKind(t.Asset), t.Member, t.MemberSize, newPath)
-		if err != nil {
-			return fail(err)
-		}
-		if msum != t.MemberSHA256 {
-			return fail(fmt.Errorf("the program in the download does not match the signed update file (SHA-256 %s, expected %s)", short(msum), short(t.MemberSHA256)))
+	if offer.Member != "" {
+		if err := extract(dest, offer.Member, newPath); err != nil {
+			return Stamp{}, err
 		}
 	}
 	if err := os.Chmod(newPath, 0o755); err != nil {
-		return fail(err)
+		return Stamp{}, err
 	}
 
-	// 3. Run it. A program that will not start, or that is not the build the
-	// update file named, is not put in place.
+	// 3. Run it. A program that will not start here, or that is not the
+	// release the tag names, or not newer than this one, is not put in place.
 	smoke := in.Smoke
 	if smoke == nil {
 		smoke = RunStamp
@@ -139,24 +177,20 @@ func (in *Installer) Install(ctx context.Context, offer *Offer, place Place) (*I
 	stamp, err := smoke(sctx, newPath)
 	cancel()
 	if err != nil {
-		return fail(fmt.Errorf("the new program would not start here: %v", err))
-	}
-	want := offer.Manifest
-	if stamp.Build != want.Build || stamp.Serial != want.Serial {
-		return fail(fmt.Errorf("the new program reports %s (serial %d), not %s (serial %d) as the update file says", stamp.Build, stamp.Serial, want.Build, want.Serial))
+		return Stamp{}, fmt.Errorf("the new program would not start here: %v", err)
 	}
 	if stamp.GOOS != runtime.GOOS || stamp.GOARCH != runtime.GOARCH {
-		return fail(fmt.Errorf("the new program is for %s/%s, and this is %s/%s", stamp.GOOS, stamp.GOARCH, runtime.GOOS, runtime.GOARCH))
+		return Stamp{}, fmt.Errorf("the new program is for %s/%s, and this is %s/%s", stamp.GOOS, stamp.GOARCH, runtime.GOOS, runtime.GOARCH)
 	}
-
-	// 4. Swap. A running program can be renamed on Windows (not deleted), and
-	// on Linux the running one keeps its file open whatever its name.
-	in.progress(StageInstalling, t.Size, t.Size)
-	old, err := swap(place.Path, newPath)
-	if err != nil {
-		return fail(err)
+	got, ok1 := ParseBase(stamp.Version)
+	tag, ok2 := ParseBase(offer.Version)
+	if !ok1 || !ok2 || CompareBase(got, tag) != 0 || !strings.HasPrefix(stamp.Build, stamp.Version) {
+		return Stamp{}, fmt.Errorf("release %s holds GobboNet %s, not %s, so it was not installed", offer.Tag, stamp.Build, offer.Version)
 	}
-	return &Installed{Build: want.Of(), Old: old}, nil
+	if !Newer(cur, stamp.Of()) {
+		return Stamp{}, fmt.Errorf("the program in release %s is %s, which is not newer than this one (%s)", offer.Tag, stamp.Build, cur.Build)
+	}
+	return stamp, nil
 }
 
 // NewPathFor is where the new program is written before it is swapped in:
@@ -261,7 +295,7 @@ func (in *Installer) download(ctx context.Context, u, dest string, size int64) (
 		return "", fmt.Errorf("the download answered HTTP %d", resp.StatusCode)
 	}
 	if resp.ContentLength > 0 && resp.ContentLength != size {
-		return "", fmt.Errorf("the download is %d bytes; the update file says %d", resp.ContentLength, size)
+		return "", fmt.Errorf("the download is %d bytes; GitHub lists %d", resp.ContentLength, size)
 	}
 	f, err := os.OpenFile(dest, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)
 	if err != nil {
@@ -286,7 +320,7 @@ func (in *Installer) download(ctx context.Context, u, dest string, size int64) (
 		return "", fmt.Errorf("could not write the download: %v", cerr)
 	}
 	if n != size {
-		return "", fmt.Errorf("the download is %d bytes; the update file says %d", n, size)
+		return "", fmt.Errorf("the download is %d bytes; GitHub lists %d", n, size)
 	}
 	return hex.EncodeToString(h.Sum(nil)), nil
 }
@@ -315,87 +349,49 @@ func (p *progressReader) Read(b []byte) (int, error) {
 	return n, err
 }
 
-// extract copies member out of the archive at src into dest and returns its
-// SHA-256. The member must be a regular file of exactly size bytes.
-func extract(src, kind, member string, size int64, dest string) (string, error) {
-	var r io.Reader
-	var closeFn func()
-	switch kind {
-	case "zip":
-		zr, err := zip.OpenReader(src)
-		if err != nil {
-			return "", fmt.Errorf("the download is not a readable ZIP: %v", err)
-		}
-		defer zr.Close()
-		var found *zip.File
-		for _, f := range zr.File {
-			if f.Name == member {
-				found = f
-				break
-			}
-		}
-		if found == nil {
-			return "", fmt.Errorf("the download has no %s in it", member)
-		}
-		if !found.Mode().IsRegular() || found.UncompressedSize64 != uint64(size) {
-			return "", fmt.Errorf("%s in the download is not the file the update file describes", member)
-		}
-		rc, err := found.Open()
-		if err != nil {
-			return "", err
-		}
-		r, closeFn = rc, func() { rc.Close() }
-	case "tgz":
-		f, err := os.Open(src)
-		if err != nil {
-			return "", err
-		}
-		defer f.Close()
-		gz, err := gzip.NewReader(f)
-		if err != nil {
-			return "", fmt.Errorf("the download is not a readable .tar.gz: %v", err)
-		}
-		defer gz.Close()
-		tr := tar.NewReader(gz)
-		for {
-			hdr, err := tr.Next()
-			if err == io.EOF {
-				return "", fmt.Errorf("the download has no %s in it", member)
-			}
-			if err != nil {
-				return "", fmt.Errorf("the download is not a readable .tar.gz: %v", err)
-			}
-			if path.Clean(strings.TrimPrefix(hdr.Name, "./")) != member {
-				continue
-			}
-			if hdr.Typeflag != tar.TypeReg || hdr.Size != size {
-				return "", fmt.Errorf("%s in the download is not the file the update file describes", member)
-			}
-			r, closeFn = tr, func() {}
+// extract copies member out of the ZIP at src into dest. The member must be a
+// regular file no larger than a program file can be.
+func extract(src, member, dest string) error {
+	zr, err := zip.OpenReader(src)
+	if err != nil {
+		return fmt.Errorf("the download is not a readable ZIP: %v", err)
+	}
+	defer zr.Close()
+	var found *zip.File
+	for _, f := range zr.File {
+		if f.Name == member {
+			found = f
 			break
 		}
-	default:
-		return "", errors.New("the download is not an archive this build can open")
 	}
-	defer closeFn()
-
+	if found == nil {
+		return fmt.Errorf("the download has no %s in it", member)
+	}
+	size := found.UncompressedSize64
+	if !found.Mode().IsRegular() || size == 0 || size > maxMemberBytes {
+		return fmt.Errorf("%s in the download is not a program file", member)
+	}
+	rc, err := found.Open()
+	if err != nil {
+		return err
+	}
+	defer rc.Close()
 	out, err := os.OpenFile(dest, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o700)
 	if err != nil {
-		return "", fmt.Errorf("could not write the new program beside the old one: %v", err)
+		return fmt.Errorf("could not write the new program beside the old one: %v", err)
 	}
-	h := sha256.New()
-	n, err := io.Copy(io.MultiWriter(out, h), io.LimitReader(r, size+1))
+	n, err := io.Copy(out, io.LimitReader(rc, int64(size)+1))
 	cerr := out.Close()
 	if err != nil {
-		return "", fmt.Errorf("could not take the program out of the download: %v", err)
+		return fmt.Errorf("could not take the program out of the download: %v", err)
 	}
 	if cerr != nil {
-		return "", cerr
+		return cerr
 	}
-	if n != size {
-		return "", fmt.Errorf("%s in the download is %d bytes, not %d", member, n, size)
+	if n != int64(size) {
+		return fmt.Errorf("%s in the download is %d bytes, not %d", member, n, size)
 	}
-	return hex.EncodeToString(h.Sum(nil)), nil
+	return nil
 }
 
 // RunStamp runs `<program> version --json` and reads what it prints.

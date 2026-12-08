@@ -160,7 +160,8 @@ console.log('\n=== C. what cannot be taken back waits for commit ===');
   const p = body('js/21-data.js', 'onDeleteSyncProfile');
   ok(p.indexOf('deleteSyncProfile(name)') > p.indexOf('commit:'), "a server backup's DELETE is sent only on commit");
   const sync = read('js/06-state-sync.js');
-  const flush = sync.slice(sync.indexOf('async function flushStateSync()'), sync.indexOf('async function flushStateSync()') + 900);
+  // 1.8.2: flushStateSync(opts) -- the hide flush passes { keepalive: true }.
+  const flush = sync.slice(sync.indexOf('async function flushStateSync('), sync.indexOf('async function flushStateSync(') + 1100);
   ok(/undoHoldsSync\(\)\) \{\s*stateSync\.pendingPush = true;\s*return;/.test(flush), 'the push to other devices waits while a delete is pending');
   const exit = sync.slice(sync.indexOf('function flushBeforeExit('), sync.indexOf('function flushBeforeExit(') + 900);
   ok(/if \(beacon\) \{ try \{ if \(typeof commitPendingUndo === 'function'\) commitPendingUndo\(\);/.test(exit),

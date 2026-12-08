@@ -87,6 +87,13 @@ var noisyPrefixes = []string{
 	"log_server_r:",
 	"slot release:",
 	"srv update:",
+	// b12774's per-reply lines (1.8.2): picking a slot, looking for a cached
+	// prefix, and the task bookkeeping, five or more per message.
+	"slot select:",
+	"slot operator():",
+	"server_strea:",
+	"update_promp:",
+	"find_better:",
 }
 
 // loadLinesWorthKeeping are load-time lines that survive the cull.
@@ -170,8 +177,30 @@ var alwaysNoise = []string{
 	// first is what the load summary line already announces. The second names
 	// the INTERNAL llama.cpp port, which is not the address the user opens and
 	// never should be -- putting it on screen invites them to try it.
+	//
+	// b12774 (1.8.2) words both differently -- "server_run_i: model loaded",
+	// "server_on_li: listening on http://127.0.0.1:11437" -- so they are
+	// matched by what follows the function name, which llama.cpp truncates to
+	// a column width that has changed before.
 	"llama_server: model loaded",
+	": model loaded",
 	"server is listening",
+	": listening on http://",
+
+	// Load-time lines b12774 added, each seen once per load in a real run of
+	// the pinned build (1.8.2) and none of them anything a user acts on:
+	// kernel fusion it enabled, its threadpool, the model path a second time,
+	// its own prompt-cache and checkpoint housekeeping, and a template kwarg
+	// GobboNet never sends.
+	"resolve_fused_ops:",
+	"threadpool init",
+	"load_model: local path",
+	"llama_server: initializing",
+	"context checkpoints enabled",
+	"idle slots will be saved",
+	"kwarg: not supported by template",
+	"logit bias = -inf",
+	"(for bugs during this step",
 }
 
 // severe matches llama.cpp's own severity markers and the words it uses when
@@ -299,6 +328,16 @@ var watchedWords = []string{
 	"offload",   // "offloaded", "offloading"
 	"accelerat", // "accelerator", "acceleration"
 	"layers to gpu",
+}
+
+// engineSeverity is the single-letter severity column of a stamped line --
+// "0.02.789.785 E srv ..." gives "E" -- or "" for a line without a stamp.
+func engineSeverity(line string) string {
+	f := strings.Fields(line)
+	if len(f) >= 2 && f[0] != "" && strings.Trim(f[0], "0123456789.") == "" && len(f[1]) == 1 {
+		return f[1]
+	}
+	return ""
 }
 
 // stripEngineStamp removes a leading "0.02.789.785 I " style stamp.

@@ -28,8 +28,8 @@
 //	/swap-model, /swap-status  model-swap contract
 //	/llm/jobs, /llm/jobs/*     detached generation (OUR routes, not llama.cpp's)
 //	/llm, /llm/*               reverse proxy -> llama.cpp
-//	/search/health             answered here; see handleSearch
-//	/search, /search/*         reverse proxy -> the web-search API
+//	/search, /search/*         web search (1.8.2): fixed routes, made here by
+//	                           internal/search; nothing is forwarded. search.go
 //	/embed, /embed/*           reverse proxy -> embedding server
 //	everything else            static files
 package server
@@ -58,6 +58,7 @@ import (
 	"github.com/ElodineOfficial/GobboNet/internal/models"
 	"github.com/ElodineOfficial/GobboNet/internal/mods"
 	"github.com/ElodineOfficial/GobboNet/internal/proxy"
+	"github.com/ElodineOfficial/GobboNet/internal/search"
 	"github.com/ElodineOfficial/GobboNet/internal/state"
 	"github.com/ElodineOfficial/GobboNet/internal/static"
 	"github.com/ElodineOfficial/GobboNet/internal/supervisor"
@@ -100,9 +101,10 @@ type Server struct {
 	llmProxy *proxy.Proxy
 	// standDown is the idle timer's mutable timeout plus its stop channel.
 	// See standdown.go.
-	standDown   standDown
-	searchProxy *proxy.Proxy
-	embedProxy  *proxy.Proxy
+	standDown  standDown
+	embedProxy *proxy.Proxy
+	// search makes the 🔍 button's lookups (1.8.2). See search.go.
+	search *search.Service
 	// embed is the managed embedding server, or nil (off, external, remote
 	// mode, a test harness). See embed.go.
 	embed *supervisor.Embedder
@@ -223,8 +225,10 @@ func New(cfg config.Config, mode config.Mode, sup *supervisor.Supervisor) (*Serv
 	}
 
 	// How long a reply may take to start (reply_start_timeout_seconds): the
-	// detached jobs every reply goes through, and the direct /llm route lore
-	// compression uses. Not /search or /embed, which keep their default.
+	// detached jobs every reply and, since 1.8.2, every lore pass goes
+	// through, and the direct /llm route a page without jobs (file://) still
+	// uses. Not /embed, which keeps its default, nor web search, which has its
+	// own.
 	s.jobs.SetReplyStartTimeout(cfg.ReplyStartTimeout())
 
 	// Only the LLM upstream gets the API key: it is the one we authenticate to.
@@ -232,8 +236,8 @@ func New(cfg config.Config, mode config.Mode, sup *supervisor.Supervisor) (*Serv
 		return nil, fmt.Errorf("llm_url: %w", err)
 	}
 	s.llmProxy.SetResponseHeaderTimeout(cfg.ReplyStartTimeout())
-	if s.searchProxy, err = proxy.New("/search", cfg.SearchURL, ""); err != nil {
-		return nil, fmt.Errorf("search_url: %w", err)
+	if s.search, err = newSearchService(cfg); err != nil {
+		return nil, fmt.Errorf("web search: %w", err)
 	}
 	if s.embedProxy, err = proxy.New("/embed", cfg.EmbedURL, ""); err != nil {
 		return nil, fmt.Errorf("embed_url: %w", err)
@@ -792,35 +796,6 @@ func (s *Server) Bind() *Bind {
 	s.bindMu.RLock()
 	defer s.bindMu.RUnlock()
 	return s.bind
-}
-
-// handleSearch forwards /search/* to the web-search API, answering /health here.
-//
-// The client (js/11-search.js) probes /search/health before every search and
-// treats a failure as "the proxy is not running". That probe made sense when a
-// relay process owned the route: upstream started one on 11435 and the health
-// check asked whether it had come up. Upstream 1.6.0 deleted the relay and
-// answers /health inside the file server; this does the same.
-//
-// What it reports is configuration, not reachability — search_url is set, so
-// the route is wired. It deliberately does not reach out to the API to find
-// out: that would spend a round trip on every search to answer a question the
-// search itself is about to answer properly, and an unauthenticated probe
-// cannot distinguish "the internet is down" from "your key is wrong" anyway.
-// A real failure surfaces on the real request, with the upstream's own status.
-func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request, path string) {
-	if path == "/search" || path == "/search/" || path == "/search/health" {
-		if s.cfg.SearchURL == "" {
-			httpx.Error(w, r, http.StatusBadGateway, "web search is switched off (search_url is empty)")
-			return
-		}
-		httpx.WriteJSON(w, r, http.StatusOK, map[string]any{
-			"status":   "ok",
-			"upstream": s.cfg.SearchURL,
-		})
-		return
-	}
-	s.searchProxy.ServeHTTP(w, r)
 }
 
 // --- Listening -------------------------------------------------------------

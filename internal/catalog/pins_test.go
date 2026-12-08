@@ -54,7 +54,7 @@ func TestFetchFillsPinsFromTheBundledList(t *testing.T) {
 	if err != nil {
 		t.Skip("catalog/models.ini not present")
 	}
-	served := map[string]any{"schema_version": 1, "min_client": "1.7.0", "models": []map[string]any{}}
+	served := map[string]any{"schema_version": 1, "release": "1.8.0", "min_client": "1.7.0", "models": []map[string]any{}}
 	var models []map[string]any
 	for _, e := range bundled.Entries {
 		m := map[string]any{"index": e.Index, "display": e.Display, "repo": e.Repo, "file": e.File,

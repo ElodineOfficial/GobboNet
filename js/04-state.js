@@ -291,7 +291,8 @@ const DEFAULT_SETTINGS = {
   // Inherited default for cards set to Auto, and the target 02-model.js
   // writes the detected model context into. No longer a UI field.
   tokenLimit: 24576,
-  apiKey: '',
+  // apiKey, the Ollama search key, went in 1.8.2 (js/11-search.js,
+  // retireSearchKey): web search needs no key now.
   cotTimeoutEnabled: false,
   cotTimeoutMinutes: 2,
   // Were constants until roadmap 1.7.7 #6b/#6c; the defaults are the old

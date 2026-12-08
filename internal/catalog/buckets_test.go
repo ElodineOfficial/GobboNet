@@ -30,6 +30,15 @@ var agreedBuckets = map[string][]string{
 	"mistralai_Mistral-Small-3.2-24B-Instruct-2506-Q4_K_M.gguf": {"roleplay", "jack-of-all-trades"},
 	"google_gemma-4-31B-it-Q4_K_M.gguf":                         {"roleplay", "jack-of-all-trades"},
 	"Qwen3-Coder-30B-A3B-Instruct-Q4_K_M.gguf":                  {"coding"},
+	// Added in 1.8.2 (item 4), as agreed with the maintainer on 2026-12-02.
+	"google_gemma-4-E2B-it-Q4_K_M.gguf":         {"jack-of-all-trades"},
+	"gemma-4-12B-it-Q4_K_M.gguf":                {"roleplay", "jack-of-all-trades"},
+	"Ministral-3-14B-Instruct-2512-Q4_K_M.gguf": {"jack-of-all-trades"},
+	"Qwen3.8-27B-Q4_K_M.gguf":                   {"coding", "jack-of-all-trades"},
+	"Muse-Glimmer-30B-KQuant-17GB-Q4_K_M.gguf":  {"roleplay", "jack-of-all-trades"},
+	"zai-org_GLM-4.7-Flash-Q4_K_M.gguf":         {"coding", "jack-of-all-trades"},
+	"Rocinante-X-12B-v1b-Q4_K_M.gguf":           {"roleplay"},
+	"Cydonia-24B-v4zg-Q4_K_M.gguf":              {"roleplay"},
 }
 
 var bundledINI = filepath.Join("..", "..", "catalog", "models.ini")
@@ -134,6 +143,8 @@ func TestALiveBucketIsKept(t *testing.T) {
 func TestFetchFillsBucketsFromTheBundledList(t *testing.T) {
 	dir := t.TempDir()
 	body, _ := os.ReadFile(filepath.Join("testdata", "live-catalog.json"))
+	// Stamped for the client: a list older than it would be set aside whole.
+	body = stamp(t, body, "1.7.7")
 	cache, _ := json.Marshal(cacheFile{FetchedAt: time.Now(), Body: string(body)})
 	if err := os.WriteFile(filepath.Join(dir, cacheName), cache, 0o600); err != nil {
 		t.Fatal(err)

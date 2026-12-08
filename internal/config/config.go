@@ -23,6 +23,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"net/url"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -35,6 +36,7 @@ import (
 	"github.com/ElodineOfficial/GobboNet/internal/catalog"
 	"github.com/ElodineOfficial/GobboNet/internal/engine"
 	"github.com/ElodineOfficial/GobboNet/internal/mods"
+	"github.com/ElodineOfficial/GobboNet/internal/search"
 	"github.com/ElodineOfficial/GobboNet/internal/update"
 )
 
@@ -62,17 +64,10 @@ const (
 	// entirely by sharing a well-known port. Upstream moved in 1.5.8; matching
 	// it keeps one llama.cpp serving whichever server is in front of it.
 	DefaultLLMURL = "http://127.0.0.1:11437"
-	// The web-search API itself, not a relay in front of it. Upstream 1.6.0
-	// deleted the relay: it was a hidden-window PowerShell started with
-	// -EncodedCommand, binding 11435 and forwarding authenticated requests to
-	// this same host. Nothing in the Go port ever started that process, so
-	// pointing at 11435 meant /search answered 502 on every install unless the
-	// user ran the launcher's relay by hand.
-	//
-	// The one thing the relay did that a plain reverse proxy does not is answer
-	// /health locally; the client checks that before every search. Server.go
-	// answers it instead — see handleSearch.
-	DefaultSearchURL  = "https://ollama.com/api"
+	// legacySearchURL is what search_url said by default until 1.8.2, when
+	// web search stopped going through Ollama. A 1.8.1 config still saying
+	// it is carried over to the new default; see settleSearch.
+	legacySearchURL   = "https://ollama.com/api"
 	DefaultEmbedURL   = "http://127.0.0.1:11436"
 	DefaultListenHost = "0.0.0.0"
 	// 9066 ("gobb" on a keypad), not 8080. 8080 is the most contended port on a
@@ -124,9 +119,24 @@ const (
 // write these names and `gobbonet config set` edits them in place.
 type Config struct {
 	// --- Upstreams ---------------------------------------------------------
-	LLMURL    string `toml:"llm_url"`
-	SearchURL string `toml:"search_url"`
-	EmbedURL  string `toml:"embed_url"`
+	LLMURL   string `toml:"llm_url"`
+	EmbedURL string `toml:"embed_url"`
+
+	// --- Web search (1.8.2) --------------------------------------------------
+	// Where the 🔍 button looks things up: "wikipedia", "searxng" or "off";
+	// which Wikipedia; and the user's own SearXNG. This server does the
+	// searching (internal/search). CONFIG > Characters & Chat changes them
+	// from the PC.
+	SearchProvider      string `toml:"search_provider"`
+	SearchWikipediaLang string `toml:"search_wikipedia_lang"`
+	SearchSearXNGURL    string `toml:"search_searxng_url"`
+
+	// SearchURL is search_url, retired in 1.8.2: it named the web-search API
+	// /search was forwarded to, ollama.com's by default. It is still read, so
+	// that a 1.8.1 config keeps its choice -- an emptied one, which switched
+	// search off, stays off (settleSearch) -- but nothing else uses it, and
+	// config get, config set and the typo check do not know it.
+	SearchURL string `toml:"search_url" retired:"1.8.2"`
 
 	// LLMAPIKey is sent upstream and never exposed to the browser.
 	// LLMAPIKeyFile is read at startup and wins over the inline value, so the
@@ -229,10 +239,10 @@ type Config struct {
 	ModListURL string `toml:"mod_list_url"`
 
 	// UpdateReleasesURL is the release list ABOUT > CHECK FOR UPDATES asks
-	// (1.8.0): GitHub's, or one shaped like it. Asked only when the button is
-	// pressed, as a plain GET with nothing about the install; only a release
-	// signed with a key built into the program can be installed from it. See
-	// internal/update. Empty switches the button off.
+	// (1.8.0): GobboNet's releases on GitHub, and since 1.8.2 nothing else
+	// (internal/update refuses another list). Asked only when the button is
+	// pressed, as a plain GET with nothing about the install. Empty switches
+	// the button off.
 	UpdateReleasesURL string `toml:"update_releases_url"`
 
 	// RequireChecksum refuses to download a model that no source can vouch
@@ -370,18 +380,19 @@ func (c *Config) Runnable() error {
 // defaults can never drift.
 func Default() Config {
 	return Config{
-		LLMURL:        DefaultLLMURL,
-		SearchURL:     DefaultSearchURL,
-		EmbedURL:      DefaultEmbedURL,
-		EmbedMode:     EmbedManaged,
-		EmbedCtx:      DefaultEmbedCtx,
-		ListenHost:    DefaultListenHost,
-		ListenPort:    DefaultListenPort,
-		GPULayers:     DefaultGPULayers,
-		GPUReserveMiB: 1024,
-		GPUDevice:     "auto",
-		CtxSize:       DefaultCtxSize,
-		KVCacheType:   DefaultKVCacheType,
+		LLMURL:              DefaultLLMURL,
+		SearchProvider:      search.DefaultProvider,
+		SearchWikipediaLang: search.DefaultWikipediaLang,
+		EmbedURL:            DefaultEmbedURL,
+		EmbedMode:           EmbedManaged,
+		EmbedCtx:            DefaultEmbedCtx,
+		ListenHost:          DefaultListenHost,
+		ListenPort:          DefaultListenPort,
+		GPULayers:           DefaultGPULayers,
+		GPUReserveMiB:       1024,
+		GPUDevice:           "auto",
+		CtxSize:             DefaultCtxSize,
+		KVCacheType:         DefaultKVCacheType,
 		// Left empty on purpose: normalise() then resolves it to
 		// <data_dir>/models, i.e. the XDG data directory. A literal "./models"
 		// here would resolve against the *config* directory and put multi-
@@ -565,10 +576,81 @@ func Load(path string) (Config, error) {
 	}
 
 	cfg.applyEnv()
+	cfg.settleSearch(md.IsDefined("search_provider") || envSet("SEARCH_PROVIDER"),
+		md.IsDefined("search_url") || envSet("SEARCH_URL"))
 	if err := cfg.normalise(); err != nil {
 		return cfg, err
 	}
 	return cfg, nil
+}
+
+// envSet reports whether GOBBONET_<key>, or the older GEMMA_<key>, is set.
+func envSet(key string) bool {
+	return os.Getenv("GOBBONET_"+key) != "" || os.Getenv("GEMMA_"+key) != ""
+}
+
+// settleSearch decides the web search settings (1.8.2).
+//
+// A config written before 1.8.2 has search_url and no search_provider. Its
+// choice is carried over rather than replaced:
+//
+//   - ollama.com's API, the old default: Wikipedia, the new default. Ollama's
+//     web search is no longer free, and without a key it never searched.
+//   - empty: in 1.8.1 that switched web search off. It stays off.
+//   - anything else, a relay of the user's own: off, and said so. GobboNet
+//     can no longer search through it, and sending the searches somewhere
+//     the user did not choose instead is the one thing not to do.
+//
+// A setting that cannot be used is warned about and read the safe way --
+// an unknown provider as off, a bad language as English, a bad SearXNG
+// address as none -- rather than stopping GobboNet from starting: search is
+// optional, and every one of those readings sends nothing anywhere new.
+func (c *Config) settleSearch(providerSet, legacySet bool) {
+	if !providerSet && legacySet {
+		legacy := normaliseBaseURL(c.SearchURL)
+		switch {
+		case legacy == "":
+			c.SearchProvider = search.ProviderOff
+		case isOllamaURL(legacy):
+			c.SearchProvider = search.DefaultProvider
+		default:
+			c.SearchProvider = search.ProviderOff
+			fmt.Fprintf(os.Stderr, " [!] search_url = %q is no longer used: web search now looks things up on Wikipedia\n"+
+				"     or your own SearXNG. It is off until you choose one in CONFIG > Characters & Chat > Web Search\n"+
+				"     (search_provider in config.toml).\n", legacy)
+		}
+	}
+	if p, err := search.NormalizeProvider(c.SearchProvider); err != nil {
+		fmt.Fprintf(os.Stderr, " [!] %v. Web search is off until it is fixed.\n", err)
+		c.SearchProvider = search.ProviderOff
+	} else {
+		c.SearchProvider = p
+	}
+	if l, err := search.NormalizeLang(c.SearchWikipediaLang); err != nil {
+		fmt.Fprintf(os.Stderr, " [!] %v. Using English (en).\n", err)
+		c.SearchWikipediaLang = search.DefaultWikipediaLang
+	} else {
+		c.SearchWikipediaLang = l
+	}
+	if u, err := search.NormalizeSearXNGURL(c.SearchSearXNGURL); err != nil {
+		fmt.Fprintf(os.Stderr, " [!] %v. No SearXNG is set up until it is fixed.\n", err)
+		c.SearchSearXNGURL = ""
+	} else {
+		c.SearchSearXNGURL = u
+	}
+}
+
+// isOllamaURL reports whether a search_url pointed at ollama.com.
+func isOllamaURL(raw string) bool {
+	if raw == legacySearchURL {
+		return true
+	}
+	u, err := url.Parse(raw)
+	if err != nil {
+		return false
+	}
+	host := strings.ToLower(u.Hostname())
+	return host == "ollama.com" || host == "www.ollama.com"
 }
 
 // nearestKey returns the known config key a misspelling was probably meant to
@@ -583,14 +665,18 @@ func Load(path string) (Config, error) {
 // A table key arrives as "ui" and "ui.auto_scroll". Neither is close to
 // anything, which is what we want -- a whole table from a newer version should
 // never stop an older binary from starting.
-func nearestKey(name string) string {
+func nearestKey(name string) string { return nearestKeyIn(name, Keys()) }
+
+// nearestKeyIn is nearestKey against a given list of keys, which is also how
+// a test asks what an older release, with its own list, makes of a new key.
+func nearestKeyIn(name string, keys []string) string {
 	// Short names are excluded from matching: at three characters or fewer,
 	// two edits reaches most of the alphabet and the guess would be noise.
 	if len(name) <= 3 {
 		return ""
 	}
 	best, bestDist := "", 1<<30
-	for _, known := range Keys() {
+	for _, known := range keys {
 		d := editDistance(name, known)
 		if d < bestDist {
 			best, bestDist = known, d
@@ -679,6 +765,10 @@ func (c *Config) applyEnv() {
 	}
 
 	envStr("LLM_URL", &c.LLMURL)
+	envStr("SEARCH_PROVIDER", &c.SearchProvider)
+	envStr("SEARCH_WIKIPEDIA_LANG", &c.SearchWikipediaLang)
+	envStr("SEARCH_SEARXNG_URL", &c.SearchSearXNGURL)
+	// Retired with search_url (1.8.2), and read only to carry it over.
 	envStr("SEARCH_URL", &c.SearchURL)
 	envStr("EMBED_URL", &c.EmbedURL)
 	envStr("EMBED_MODE", &c.EmbedMode)
@@ -728,7 +818,6 @@ func (c *Config) normalise() error {
 	base := filepath.Dir(c.Path)
 
 	c.LLMURL = normaliseBaseURL(c.LLMURL)
-	c.SearchURL = normaliseBaseURL(c.SearchURL)
 	c.EmbedURL = normaliseBaseURL(c.EmbedURL)
 
 	if c.DataDir == "" {

@@ -13,7 +13,6 @@ function openSettings() {
   // Reminder frequency, context limit and the smart reply cap have moved to
   // the character card. state.settings.tokenLimit survives as the inherited
   // default that cards set to Auto resolve against.
-  document.getElementById('set-apikey').value = state.settings.apiKey || '';
   // COT timeout
   document.getElementById('set-cot-timeout-enabled').checked = !!state.settings.cotTimeoutEnabled;
   document.getElementById('set-cot-timeout-minutes').value = state.settings.cotTimeoutMinutes || 2;
@@ -54,6 +53,7 @@ function openSettings() {
   });
   loadStandDownPanel();
   loadOpenBrowserPanel();
+  loadSearchPanel();
   loadModelFoldersPanel();
   loadNetworkHostsPanel();
   loadConfigFilePanel();
@@ -193,7 +193,6 @@ function closeSettings() {
 function saveSettings() {
   // Model selection is now in the header dropdown — no longer saved in settings
 
-  state.settings.apiKey = document.getElementById('set-apikey').value.trim();
   state.settings.cotTimeoutEnabled = document.getElementById('set-cot-timeout-enabled').checked;
   state.settings.cotTimeoutMinutes = parseInt(document.getElementById('set-cot-timeout-minutes').value) || 2;
   // A cleared or nonsense field keeps the default rather than saving NaN or 0.

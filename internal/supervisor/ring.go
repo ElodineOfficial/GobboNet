@@ -125,6 +125,14 @@ func lastErrorIn(text string) string {
 					return truncate(line, 400)
 				}
 			}
+			// The engine's own word for it. Since b10456 every line carries
+			// a severity column -- "0.00.014.482 E llama_init_from_model: K
+			// cache type q8_0 ... does not divide n_embd_head_k=16" -- and an
+			// E line is an error however it is phrased, including the many
+			// reasons that never say "error" or "failed" (1.8.2).
+			if engineSeverity(line) == "E" {
+				return truncate(line, 400)
+			}
 		}
 	}
 	return ""

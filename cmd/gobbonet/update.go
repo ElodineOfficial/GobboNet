@@ -3,15 +3,18 @@ package main
 // The update button's command-line half (1.8.0):
 //
 //   - `gobbonet update check` asks the release list what the page would.
-//   - `gobbonet update keygen | manifest | sign | verify` are the
-//     maintainer's tools for publishing a release the button can install
-//     (docs/UPDATES.md; scripts/make-update-manifest.sh runs them).
+//     With --as it answers for another version, and with --download it also
+//     downloads and checks what UPDATE NOW would install, without installing
+//     it (1.8.2): how a maintainer sees a new release work before anyone
+//     presses the button.
 //   - The restart into an installed update, and clearing what the update
 //     left behind on the next start.
+//
+// Up to 1.8.1 there were also keygen, manifest, sign and verify, for the
+// signed update file releases needed. 1.8.2 needs none (internal/update).
 
 import (
 	"context"
-	"crypto/ed25519"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -133,26 +136,22 @@ func printVersionJSON(w io.Writer) {
 
 func cmdUpdate(argv []string) error {
 	if len(argv) == 0 {
-		return errors.New("usage: gobbonet update check|keygen|manifest|sign|verify (see docs/UPDATES.md)")
+		return errors.New("usage: gobbonet update check [--as VERSION] [--download] (see docs/UPDATES.md)")
 	}
 	switch argv[0] {
 	case "check":
 		return cmdUpdateCheck(argv[1:])
-	case "keygen":
-		return cmdUpdateKeygen(argv[1:])
-	case "manifest":
-		return cmdUpdateManifest(argv[1:])
-	case "sign":
-		return cmdUpdateSign(argv[1:])
-	case "verify":
-		return cmdUpdateVerify(argv[1:])
+	case "keygen", "manifest", "sign", "verify":
+		return fmt.Errorf("gobbonet update %s is gone: since 1.8.2 a release needs no signing, only its files uploaded to GitHub (docs/UPDATES.md)", argv[0])
 	}
-	return fmt.Errorf("unknown update command %q: use check, keygen, manifest, sign or verify", argv[0])
+	return fmt.Errorf("unknown update command %q: use check", argv[0])
 }
 
 func cmdUpdateCheck(argv []string) error {
 	fs := flag.NewFlagSet("gobbonet update check", flag.ContinueOnError)
 	configPath := stringFlag(fs, "config", "path to config.toml")
+	as := fs.String("as", "", "answer as if this were another version, such as 1.8.1 (nothing is installed)")
+	download := fs.Bool("download", false, "also download and check what UPDATE NOW would install, without installing it")
 	if err := fs.Parse(argv); err != nil {
 		return err
 	}
@@ -161,19 +160,28 @@ func cmdUpdateCheck(argv []string) error {
 		return err
 	}
 	cur := update.Current()
+	if *as != "" {
+		if _, ok := update.ParseBase(*as); !ok {
+			return fmt.Errorf("--as %q is not a release number like 1.8.1", *as)
+		}
+		v := strings.TrimPrefix(strings.TrimPrefix(*as, "v"), "V")
+		cur = update.Build{Version: v, Build: v + "-go-as"}
+	}
 	place := update.Locate()
 	fmt.Printf("this build:   %s (serial %d)\n", cur.Build, cur.Serial)
+	if *as != "" {
+		fmt.Printf("              (answering as %s; this program is %s)\n", cur.Version, update.Current().Build)
+	}
 	fmt.Printf("this install: %s, %s\n", place.Kind, place.Target)
 	if place.Reason != "" {
 		fmt.Printf("              %s\n", place.Reason)
 	}
 	if !cur.Updatable() {
-		fmt.Println("an unstamped build (dev) is never updated")
+		fmt.Println("an unstamped build (dev) is never updated; try --as 1.8.1")
 		return nil
 	}
-	keys := update.TrustedKeys()
-	checker := &update.Checker{ReleasesURL: cfg.UpdateReleasesURL, Keys: keys}
-	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	checker := &update.Checker{ReleasesURL: cfg.UpdateReleasesURL}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 	defer cancel()
 	res, err := checker.Check(ctx, cur, place.Target)
 	if err != nil {
@@ -182,197 +190,35 @@ func cmdUpdateCheck(argv []string) error {
 	for _, n := range res.Notes {
 		fmt.Printf("note:         %s\n", n)
 	}
-	switch {
-	case len(keys) == 0:
-		fmt.Printf("newest:       %s %s (not checked: this build has no signing key)\n", res.NewestTag, res.NewestPage)
-	case res.Offer == nil:
+	o := res.Offer
+	if o == nil {
 		fmt.Println("up to date")
-	default:
-		o := res.Offer
-		fmt.Printf("update:       %s (serial %d) from %s\n", o.Manifest.Build, o.Manifest.Serial, o.Tag)
-		if o.TargetKey == "" {
-			fmt.Printf("              nothing in it for %s\n", place.Target)
-		} else {
-			fmt.Printf("              %s, %d bytes\n", o.Target.Asset, o.Target.Size)
-		}
+		return nil
 	}
-	return nil
-}
-
-func cmdUpdateKeygen(argv []string) error {
-	fs := flag.NewFlagSet("gobbonet update keygen", flag.ContinueOnError)
-	out := stringFlag(fs, "out", "where to write the private key (must not exist)")
-	comment := fs.String("comment", "", "a note for the public key line (default: gobbonet-update and today's date)")
-	if err := fs.Parse(argv); err != nil {
-		return err
+	fmt.Printf("update:       GobboNet %s, release %s (%s)\n", o.Version, o.Tag, o.PageURL)
+	if o.TargetKey == "" {
+		fmt.Printf("              nothing in it for %s\n", place.Target)
+		return nil
 	}
-	if *out == "" {
-		return errors.New("say where to write the private key: gobbonet update keygen --out PATH (somewhere outside the repository)")
+	fmt.Printf("              %s, %d bytes, SHA-256 %s (as GitHub lists it)\n", o.Asset.Name, o.Asset.Size, o.Asset.SHA256())
+	if !*download {
+		return nil
 	}
-	text, pub, err := update.GenerateKey()
+	work, err := os.MkdirTemp("", "gobbonet-update-check-")
 	if err != nil {
 		return err
 	}
-	f, err := os.OpenFile(*out, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
-	if err != nil {
-		return fmt.Errorf("could not create %s: %v (an existing key is never overwritten)", *out, err)
-	}
-	if _, err := f.WriteString(text); err != nil {
-		f.Close()
-		return err
-	}
-	if err := f.Close(); err != nil {
-		return err
-	}
-	if *comment == "" {
-		*comment = "gobbonet-update " + time.Now().Format("2006-01-02")
-	}
-	fmt.Printf(" [OK] private key written to %s\n", *out)
-	fmt.Println("      Keep it off GitHub and out of every release: whoever has it can sign an update")
-	fmt.Println("      that every GobboNet trusting this key will install. Back it up; without it, builds")
-	fmt.Println("      carrying this key can only be updated by hand.")
-	fmt.Println()
-	fmt.Println(" Add this line to internal/update/trusted-keys.txt and commit it BEFORE building the")
-	fmt.Println(" release that should be able to install updates:")
-	fmt.Println()
-	fmt.Println("   " + update.PublicKeyLine(pub, *comment))
-	return nil
-}
-
-// kvList is a repeated KEY=VALUE flag.
-type kvList []string
-
-func (k *kvList) String() string     { return strings.Join(*k, ",") }
-func (k *kvList) Set(v string) error { *k = append(*k, v); return nil }
-
-func cmdUpdateManifest(argv []string) error {
-	fs := flag.NewFlagSet("gobbonet update manifest", flag.ContinueOnError)
-	out := stringFlag(fs, "out", "where to write gobbonet-update.json")
-	var targets, members kvList
-	fs.Var(&targets, "target", "PLATFORM=FILE: a file attached to the release, e.g. windows-amd64=dist/GobboNet-1_8_0-update.zip (repeat)")
-	fs.Var(&members, "member", "PLATFORM=PATH: the program's path inside that platform's archive, e.g. windows-amd64=GobboNet/gobbonet.exe (repeat)")
-	notes := fs.String("notes", "", "a short description shown before installing")
-	notesFile := stringFlag(fs, "notes-file", "read the description from a file")
-	notesURL := stringFlag(fs, "notes-url", "an https page with the full release notes")
-	if err := fs.Parse(argv); err != nil {
-		return err
-	}
-	if *out == "" || len(targets) == 0 {
-		return errors.New("usage: gobbonet update manifest --out FILE --target PLATFORM=FILE [--member PLATFORM=PATH]...")
-	}
-	if *notesFile != "" {
-		raw, err := os.ReadFile(*notesFile)
-		if err != nil {
-			return err
-		}
-		*notes = string(raw)
-	}
-	memberOf := map[string]string{}
-	for _, m := range members {
-		k, v, ok := strings.Cut(m, "=")
-		if !ok {
-			return fmt.Errorf("--member %q: want PLATFORM=PATH", m)
-		}
-		memberOf[k] = v
-	}
-	in := update.ManifestInput{Notes: *notes, NotesURL: *notesURL, Published: time.Now()}
-	for _, t := range targets {
-		k, v, ok := strings.Cut(t, "=")
-		if !ok {
-			return fmt.Errorf("--target %q: want PLATFORM=FILE", t)
-		}
-		in.Targets = append(in.Targets, update.TargetInput{Key: k, Asset: v, Member: memberOf[k]})
-		delete(memberOf, k)
-	}
-	for k := range memberOf {
-		if k != "" {
-			return fmt.Errorf("--member %s has no --target", k)
-		}
-	}
-	m, err := update.BuildManifest(in)
+	defer os.RemoveAll(work)
+	client, err := update.NewClient(cfg.UpdateReleasesURL)
 	if err != nil {
 		return err
 	}
-	raw, err := update.EncodeManifest(m)
+	in := &update.Installer{Client: client, WorkDir: work}
+	stamp, err := in.Try(ctx, cur, o)
 	if err != nil {
-		return err
+		return fmt.Errorf("UPDATE NOW would not install it: %v", err)
 	}
-	if err := os.WriteFile(*out, raw, 0o644); err != nil {
-		return err
-	}
-	fmt.Printf(" [OK] %s: %s (serial %d)\n", *out, m.Build, m.Serial)
-	for k, t := range m.Targets {
-		fmt.Printf("      %-15s %s\n", k, t.Asset)
-	}
-	fmt.Println("      Sign it next: gobbonet update sign --key PATH " + *out)
-	return nil
-}
-
-func cmdUpdateSign(argv []string) error {
-	fs := flag.NewFlagSet("gobbonet update sign", flag.ContinueOnError)
-	keyPath := stringFlag(fs, "key", "the private key file from `gobbonet update keygen`")
-	if err := fs.Parse(argv); err != nil {
-		return err
-	}
-	if *keyPath == "" || fs.NArg() != 1 {
-		return errors.New("usage: gobbonet update sign --key PATH gobbonet-update.json")
-	}
-	file := fs.Arg(0)
-	keyText, err := os.ReadFile(*keyPath)
-	if err != nil {
-		return err
-	}
-	priv, err := update.ParsePrivateKey(string(keyText))
-	if err != nil {
-		return err
-	}
-	raw, err := os.ReadFile(file)
-	if err != nil {
-		return err
-	}
-	m, err := update.ParseManifest(raw)
-	if err != nil {
-		return err
-	}
-	sig := update.Sign(priv, raw)
-	if err := os.WriteFile(file+".sig", []byte(sig), 0o644); err != nil {
-		return err
-	}
-	fmt.Printf(" [OK] %s.sig: signs %s (serial %d)\n", file, m.Build, m.Serial)
-	pub, _ := priv.Public().(ed25519.PublicKey)
-	if err := update.Verify(raw, []byte(sig), update.TrustedKeys()); err != nil {
-		fmt.Printf(" [!]  This program does not trust that key (%v).\n", err)
-		fmt.Println("      Only builds whose internal/update/trusted-keys.txt has this line will install the release:")
-		fmt.Println("        " + update.PublicKeyLine(pub, ""))
-	} else {
-		fmt.Println("      This program trusts the key that signed it.")
-	}
-	fmt.Println("      Attach both files to the GitHub release, beside the downloads they name.")
-	return nil
-}
-
-func cmdUpdateVerify(argv []string) error {
-	if len(argv) != 1 {
-		return errors.New("usage: gobbonet update verify gobbonet-update.json (with its .sig beside it)")
-	}
-	raw, err := os.ReadFile(argv[0])
-	if err != nil {
-		return err
-	}
-	sig, err := os.ReadFile(argv[0] + ".sig")
-	if err != nil {
-		return err
-	}
-	if err := update.Verify(raw, sig, update.TrustedKeys()); err != nil {
-		return err
-	}
-	m, err := update.ParseManifest(raw)
-	if err != nil {
-		return err
-	}
-	fmt.Printf(" [OK] signed by a key this build trusts: %s (serial %d)\n", m.Build, m.Serial)
-	for k, t := range m.Targets {
-		fmt.Printf("      %-15s %s (%d bytes)\n", k, t.Asset, t.Size)
-	}
+	fmt.Printf("downloaded:   matches GitHub's SHA-256; the program in it starts here and is %s (serial %d)\n", stamp.Build, stamp.Serial)
+	fmt.Println("              UPDATE NOW would install it. Nothing was installed.")
 	return nil
 }

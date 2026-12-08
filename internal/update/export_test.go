@@ -4,8 +4,9 @@ import "time"
 
 // For the external tests in update_test.go.
 var (
-	LocateFor = locate
-	Swap      = swap
+	LocateFor    = locate
+	Swap         = swap
+	AllowedAsset = allowedAsset
 )
 
 func SetStallTimeout(d time.Duration) func() {

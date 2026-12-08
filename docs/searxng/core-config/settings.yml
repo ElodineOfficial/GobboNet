@@ -1,0 +1,18 @@
+# SearXNG settings for GobboNet's web search. See docs/SEARXNG.md.
+# Anything not set here keeps SearXNG's own default.
+use_default_settings: true
+
+server:
+  # Replace with your own random text (docs/SEARXNG.md, step 3).
+  secret_key: "paste-your-own-random-key-here"
+  # The limiter turns away programs that do not look like a browser, which
+  # includes GobboNet (HTTP 429). It is for instances open to the public;
+  # this one answers only this PC.
+  limiter: false
+  image_proxy: false
+
+search:
+  # GobboNet reads JSON. html keeps SearXNG's own page working in a browser.
+  formats:
+    - html
+    - json

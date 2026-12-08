@@ -133,6 +133,7 @@ Detected: 16 GB VRAM, 32 GB RAM, 423 GB free disk
   -- SMALL (fits ~6 GB VRAM) ----------------------
 
     [2] Llama 3.2 3B Instruct  Q8_0    ~3.4 GB
+   [18] Gemma 4 E2B IT         Q4_K_M  ~3.5 GB
     [1] Gemma 4 E4B IT         Q4_K_M  ~5.4 GB
 
   -- MEDIUM (fits ~8-12 GB VRAM) ------------------
@@ -146,12 +147,17 @@ Detected: 16 GB VRAM, 32 GB RAM, 423 GB free disk
     [5] Gemma 4 26B-A4B MoE    Q4_K_S  ~16 GB   [ needs ~18 GB VRAM - will be slow ]
     ...
 
+  -- OLDER MODELS ---------------------------------
+        6 more, kept for existing setups. Type O to list them.
+
   -- MANUAL ---------------------------------------
 
    [11] Skip - I'll add my own .gguf
 ```
 
 One option is marked **`[ RECOMMENDED FOR YOUR PC ]`** — that's the best fit for your hardware. Just press **Enter** to accept it, or type a number to pick a different one. Then wait while it downloads (a big model can take 10–30 minutes — this is the longest part, and it only happens once).
+
+The menu lists 18 models. Six from earlier releases (Mistral 7B, DeepSeek-R1 8B, Command R 7B and 35B, Phi-4 and Qwen3-Coder) are still there under **OLDER MODELS**: type **O** to see them, or type one's number if you already know it.
 
 Notice that the 16 GB card above is *not* offered the 16 GB model. A model needs room beyond its own size — for the conversation it is holding in memory, for the engine's working space, and for whatever your monitor is already using. Every recommendation leaves at least 2 GB spare, which is why the biggest thing that fits is rarely the right pick.
 
@@ -169,7 +175,7 @@ Once the model loads, your **web browser opens automatically** to the chat scree
 
 Every time you want to use it in the future, you just open GobboNet again. After the first setup, it starts in well under a minute and **the AI itself never needs the internet**.
 
-Two things reach out, and both are yours to turn on: web search, if you set up a key for it, and any extension you load from a web address rather than pasting in directly. Neither is on unless you switch it on.
+Two things reach out, and both are yours to turn on: web search, on any device where you switch on the 🔍 button, and any extension you load from a web address rather than pasting in directly. Neither is on unless you switch it on.
 
 ---
 
@@ -203,8 +209,8 @@ Gobbonet is more than a plain chatbox. Here are the parts you'll actually use, i
 - **Characters.** It comes with a few built-in personalities (a terse coder, a wordy lore-keeper, a riddle-speaking oracle). You can switch between them or make your own — give it a name, a description, and a style, and the AI will play that role. You can also **bring in character cards you already have, and send yours back out** (the common `.png` cards used by other AI chat apps), so your existing collection works here too. Most cards carry over cleanly, though a few may need small tweaks after importing.
 - **lorebooks.** A character can carry a lorebook — lore, world details, backstory, notes, whatever you want it to know. Rather than cramming all of that into every single message, GobboNet works out which bits are actually relevant to what you're talking about right now and quietly slips those in. It means a character can "know" far more than would ever fit in one conversation.
 - **Threads.** Each conversation is saved separately in the sidebar, like chat history. You can rename them, pin favorites, and sort them into folders.
-- **Web search (optional).** There's a search button that lets the AI look things up online. It needs a free key — see below. Off unless you turn it on, and on each device separately: switching it on at your PC does not switch it on for your phone.
-- **Adding models (optional).** Config → **Add a Model** shows a catalogue you can download from without leaving GobboNet or working out HuggingFace's interface. GobboNet downloads the file, checks it, and puts it where it belongs. The list itself is a small public file fetched from goblincorps.com so it can be kept current — a plain download with nothing about you or your machine attached, cached for a day, and switchable off with `model_catalog_remote = false`. If it can't be reached, the list that shipped with GobboNet is used instead and downloading still works.
+- **Web search (optional).** There's a search button that lets the AI look things up before it answers: on Wikipedia, with no key or account, or on the whole web through a SearXNG of your own — see below. Off unless you turn it on, and on each device separately: switching it on at your PC does not switch it on for your phone.
+- **Adding models (optional).** Config → **Add a Model** shows a catalogue you can download from without leaving GobboNet or working out HuggingFace's interface. GobboNet downloads the file, checks it, and puts it where it belongs. The list itself is a small public file fetched from goblincorps.com so it can be kept current — a plain download with nothing about you or your machine attached, cached for a day, and switchable off with `model_catalog_remote = false`. If it can't be reached, or it was made for an older version of GobboNet than yours, the list that shipped with GobboNet is used instead and downloading still works.
 - **Switching models.** If you've downloaded more than one model, you can switch between them from a dropdown at the top — no need to restart.
 - **Using a server you already run (optional).** If you already have llama.cpp or Ollama running, GobboNet can talk to that instead of starting its own engine. Open `config.toml` (on the PC running GobboNet, Config → Advanced → **Config File** opens it for you), set `server_exe = ""` and point `llm_url` at your server:
 
@@ -219,13 +225,16 @@ Gobbonet is more than a plain chatbox. Here are the parts you'll actually use, i
 
 ### Turning on web search (optional)
 
-The search button needs a free key from Ollama:
+Click the **🔍** button beside the message box. While it's lit, each message you send is looked up first and what was found goes to the AI with it. That's all: there's no key and no account.
 
-1. Go to **ollama.com**, make a free account, and get an **API key**.
-2. In Gobbonet, open **Settings** and paste the key into the API-key box.
-3. Now the search button works. (Searches go through Ollama; everything else stays on your machine.) The key and the button's on/off belong to the browser you set them in: a phone or another browser has its own, and searches only once you switch it on there.
+- **What the AI gets.** Whole Wikipedia articles, as much as your model's context can hold: the openings of the top results and the best match in full on a typical setup, several whole articles on a model with a large context. Under your message, the results show everything that went to the AI: open a result to read all of it, or open **Exact text sent to the model**.
+- **Where it looks.** Wikipedia, out of the box, in English. **CONFIG → Characters & Chat → Web Search** picks another language's Wikipedia, your own **SearXNG** (below), or **Off**, and **TEST** tries it. The choice is made on the PC running GobboNet and holds for every device; the 🔍 button is each device's own.
+- **What leaves your PC.** The key words of each message you send while 🔍 is on, from your PC to that Wikipedia, which is run by the Wikimedia Foundation, a non-profit. Nothing about you goes with them, and nothing is searched while the button is off.
+- **The whole web.** Wikipedia knows people, places, history and science, but not the news. For everything else, run **SearXNG**, a free search engine that asks the big ones for you, and put its address in Web Search. [`docs/SEARXNG.md`](docs/SEARXNG.md) sets one up in a few minutes.
 
-If you never set this up, the chat still works perfectly — you just won't have the live-search button.
+GobboNet 1.8.1 and earlier searched through Ollama with a key from each device. Ollama's search is no longer free, so 1.8.2 deletes a saved key the first time it opens, says so once, and searches Wikipedia instead.
+
+If you never switch it on, the chat works exactly the same — it just won't look anything up.
 
 ---
 
@@ -242,14 +251,18 @@ This tool was built to be private, but a few honest notes:
 
 ## Updating to a newer version
 
-**Press CHECK FOR UPDATES (1.8.0 and later).** Open the **≡** menu, choose
+**Press CHECK FOR UPDATES (1.8.2 and later).** Open the **≡** menu, choose
 **ABOUT**, and press **CHECK FOR UPDATES** under the version. If a newer
-GobboNet is out, **UPDATE NOW** asks first, then downloads it, checks that it
-really comes from GobboNet, and replaces `gobbonet.exe` for you. **RESTART
-NOW** starts the new version; you sign in again. It never installs a version
-older than yours, and nothing is checked until you press the button. Do it on
-the PC GobboNet runs on; a phone can only check. More in
-[docs/UPDATES.md](docs/UPDATES.md).
+GobboNet is out, **UPDATE NOW** asks first, then downloads it from GobboNet's
+own releases on GitHub, checks it against GitHub's fingerprint for the file,
+and replaces `gobbonet.exe` for you. **RESTART NOW** starts the new version;
+you sign in again. It never installs a version older than yours, and nothing
+is checked until you press the button. Do it on the PC GobboNet runs on; a
+phone can only check. More in [docs/UPDATES.md](docs/UPDATES.md).
+
+**On 1.8.0 or 1.8.1, update by hand once.** Their button only accepted
+releases signed with a key, which no release ever carried, so it always says
+you're up to date. Install 1.8.2 as below; from then on the button works.
 
 **By hand: replace one file, `gobbonet.exe`.** That's the whole update.
 
@@ -371,6 +384,20 @@ Nothing is listed right now. If you find something, open an issue on GitHub: the
 
 ### Recently fixed
 
+**Gemma 4 E2B, E4B and 12B called "Gemma 3"** — *fixed in 1.8.2.* GobboNet told Gemma 4 from Gemma 3 by how much context a model takes, and these three take exactly as much as Gemma 3, so they were shown and run as Gemma 3. It now goes by what the file says it is.
+
+**Long chats failing with Gemma 4 31B or Qwen3.6 35B** — *fixed in 1.8.2.* The chat screen planned every conversation around a figure for the model's whole family instead of the context the engine had actually been started with, so with these two it planned long chats at 16K tokens for an engine started at 8K, and the engine answered them with an error instead of a reply. It now uses the engine's figure, for every model.
+
+**`gobbonet engine install` failing on Linux** — *fixed in 1.8.2.* It asked GitHub for a `.zip`, and llama.cpp publishes its Linux builds only as `.tar.gz`. It now downloads the right file, checks it against the pinned checksum, and unpacks it as the packages do.
+
+**Add a Model showing an old list** — *fixed in 1.8.2.* Add a Model showed the model list at goblincorps.com, last updated in August 2026 with 10 models, instead of the newer list GobboNet ships with. The online list now says which version of GobboNet it was made for, and when the one GobboNet shipped with is newer, that one is shown, with a line saying so.
+
+**Lore stopping when you switched tabs or apps** — *fixed in 1.8.2.* Lore System's summary of older messages was the one piece of model work the page still did itself, against a 45-second page timer. Switching apps, locking the phone, or Chrome putting the tab to sleep ended it, and the messages it was summarising had already left the model's memory, so they were lost, with a "dropped without being summarised" line to say so. The summary now runs on the PC, as a reply does, and carries on while you are away. Its time limit counts from when the model is ready, so the first message after a break no longer runs out of time while the model reloads. Messages leave the model's memory only once their summary is saved, and a summary that is interrupted (Stop, the page closed or put to sleep, GobboNet restarted) loses nothing: the next message tries again.
+
+**Messages lost when you switched apps or locked the phone** — *fixed in 1.8.2.* A message, or a reply as it came in, was saved a moment after it changed: a quarter of a second later on your device, two seconds later on the PC. Locking the phone, switching apps or Chrome putting the tab to sleep could stop that moment from coming, and if the browser then closed the page, the words were gone. Now your message is saved the instant you send it, whatever has not been saved yet is saved every time the page goes out of sight, and a reply stays on the PC until it is safely saved on your device. A reply that never got started (the page closed during the web search, say) shows **REPLY NOW** under your message when you come back. A scheduled message whose time passed while the phone was locked is sent when GobboNet is open again, once, and not if another device already sent it.
+
+**Web search needing an Ollama account** — *fixed in 1.8.2.* Ollama's web search is no longer free, and GobboNet's search needed an Ollama key on every device. It now looks things up on Wikipedia with no key or account, or on your own SearXNG; a saved Ollama key is deleted the first time 1.8.2 opens.
+
 **The AppImage's and the ZIP's engine not starting on Fedora 45 and later** — *fixed in 1.8.1.* Those Fedoras keep OpenSSL 3 in a separate package, `openssl3-libs`, which an AppImage or a ZIP cannot install, and the engine needs it. Both now carry their own OpenSSL 3 and use it only when the system has none; `gobbonet doctor` and CONFIG > Model & Performance > Performance say which one the engine uses.
 
 **Web search switching on for every device** — *fixed in 1.8.1.* The 🔍 switch was saved with the chats and synced, so switching it on at the PC made a phone search the web with every message. It belongs to each browser now and starts off; after updating, switch it on again where you want it.
@@ -426,7 +453,7 @@ Between 1.6 and v2.0
 | Use it on my phone | Run **LAN Setup** from the Start Menu once, then use the address shown |
 | Change my password | Delete `.gobbonet-secret` and relaunch (or `launch.bat reset-password`) |
 | Add another AI model | Config → **Add a Model**, put a `.gguf` file in the `models` folder, or open **Setup or add a model** from the Start Menu |
-| Turn on web search | Paste a free Ollama key into Settings |
+| Turn on web search | Click 🔍 by the message box; CONFIG → Characters & Chat → **Web Search** says where it looks |
 | Shut it down | Close the green launcher window |
 
 ---
@@ -496,11 +523,11 @@ Everything GobboNet can do, grouped so it's easy to scan.
 - Model links — a chat remembers the model that wrote it, and a character can name the model it was made for. Opening the chat, or starting one with that character, offers to switch; CONFIG > Characters & Chat > Model Switching can make it switch on its own, or never.
 - GPU menu — choose which graphics card runs the model, from the list the engine itself sees, in CONFIG > Model & Performance > Performance. `gobbonet doctor` says which card and which engine build are in use, and why.
 - When a model won't load, the chat says why in plain words (not enough memory, an incomplete download, a model this engine can't read), and **CHECK FILE** in Add a Model tests a download against its checksum. Every model in the catalogue has one pinned.
-- Add a Model — sixteen models to download, filtered by what they are good at and by size (Light, Medium, Heavy, Mixture of Experts), each checked before use. **FOUND ON THIS COMPUTER** offers models you already have from HuggingFace or another app, used in place without copying.
+- Add a Model — twenty-four models to download, filtered by what they are good at and by size (Light, Medium, Heavy, Mixture of Experts), each checked before use. Six from earlier releases wait under **OLDER MODELS** (1.8.2). **FOUND ON THIS COMPUTER** offers models you already have from HuggingFace or another app, used in place without copying.
 
 **Web search (optional)**
-- Search the web — let the AI look things up online (needs a free Ollama key).
-- Privacy protection — your GobboNet session cookie and login token are dropped before a search leaves your machine, so the search provider never sees them. What does go is the search text as you typed it, along with your Ollama key, because that is what a search is. Chat messages are never included.
+- Search the web — let the AI look things up before it answers: on Wikipedia, free with no key or account, or on the whole web through your own SearXNG ([`docs/SEARXNG.md`](docs/SEARXNG.md)). Switched on per device with 🔍.
+- Privacy protection — your PC does the searching, so what leaves it is the search alone: for Wikipedia, the key words of the message you just sent. No cookie, login token, key or address of yours goes with it, and searches are never written to a log. Earlier messages are never included.
 
 **Saving & getting things out**
 - Save AI output as a `.txt` or `.json` file. (Other file types are intentionally left out for now to keep things simple and safe.)
@@ -510,7 +537,7 @@ Everything GobboNet can do, grouped so it's easy to scan.
 - Mods — stylesheets and scripts that change how the app looks and works, each with its own switch and load order. Write your own in the MODS panel (they are kept as the mod "My extensions", and each stylesheet or script in it has its own switch too), or drop a folder with a `mod.json` into GobboNet's `mods` folder. Mods are added and switched on only from the PC GobboNet runs on, so another device can never push code to you. ENDORSED MODS in the same panel lists mods Elodine endorses at [goblincorps.com/gobbonet_extras](https://goblincorps.com/gobbonet_extras), installed with one click and checked file by file against the list's SHA-256 pins. A mod that breaks while loading switches itself off.
 
 **Scheduling**
-- Scheduled tasks — set prompts to send themselves at specific times.
+- Scheduled tasks — set prompts to send themselves at specific times, from a device with GobboNet open in a browser. One whose time passed while the page was asleep (a locked phone, a tab Chrome put to sleep) is sent when it wakes, once, unless another device already sent it.
 - Copy, edit, or delete scheduled tasks.
 
 **Devices**
@@ -518,7 +545,7 @@ Everything GobboNet can do, grouped so it's easy to scan.
 - Start without a new tab — CONFIG > Basics > When GobboNet Starts turns off the browser tab GobboNet opens each time it starts, for when you keep a tab open or use it from your phone.
 
 **Updates**
-- CHECK FOR UPDATES in ABOUT — asks GitHub for a newer GobboNet, only when you press it, and installs one only if the maintainer signed it. It never goes back to an older version, and your chats, models and settings are left alone. Honest note: a `.deb` or `.rpm` install is updated with the new package; the button links the release page instead.
+- CHECK FOR UPDATES in ABOUT — asks GitHub for a newer GobboNet, only when you press it, and installs one only from GobboNet's own releases there, checked against GitHub's SHA-256 for the file. It never goes back to an older version, and your chats, models and settings are left alone. Honest note: a `.deb` or `.rpm` install is updated with the new package; the button links the release page instead. 1.8.0 and 1.8.1 can't update themselves: install 1.8.2 by hand once.
 
 ---
 

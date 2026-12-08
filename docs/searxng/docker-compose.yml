@@ -1,0 +1,18 @@
+# SearXNG for GobboNet's web search, on this PC only. See docs/SEARXNG.md.
+#
+# 127.0.0.1 keeps it off the network: only programs on this PC, GobboNet among
+# them, can reach it. To run it on another machine (a NAS, say), put that
+# machine's LAN address there instead and give GobboNet the same address.
+services:
+  searxng:
+    image: docker.io/searxng/searxng:latest
+    container_name: searxng
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8888:8080"
+    volumes:
+      - ./core-config/:/etc/searxng/
+      - searxng-data:/var/cache/searxng/
+
+volumes:
+  searxng-data:

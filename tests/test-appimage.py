@@ -17,7 +17,8 @@ GOBBONET_TEST_APPIMAGE_RUNTIME to the pinned runtime file; skipped otherwise):
   D. the build runs, in a scratch copy of the tree, and its AppImage:
      - is the pinned runtime followed by the image, with no update address;
      - holds exactly the .deb's files, with /usr/bin/gobbonet made relative
-       and no link pointing out of the image;
+       and no link pointing out of the image, and beside them openssl3/
+       (1.8.1): the libraries engine.sha256 pins, and their papers;
      - starts: `GobboNet.AppImage version` runs the program inside;
   E. a wrong runtime hash, or a .deb without the Vulkan engine, stops it.
 
@@ -27,6 +28,7 @@ docs/changelog/CHANGELOG-1.7.8-appimage.md.
 """
 from pathlib import Path
 import atexit
+import hashlib
 import os
 import re
 import shutil
@@ -42,6 +44,7 @@ SRC = BUILD.read_text()
 DEB = os.environ.get('GOBBONET_TEST_DEB', '')
 RUNTIME = os.environ.get('GOBBONET_TEST_APPIMAGE_RUNTIME', '')
 TAG = re.search(r'RUNTIME_TAG="\$\{APPIMAGE_RUNTIME_TAG:-(\w+)\}"', SRC).group(1)
+PINS = dict(re.findall(r'^(\w+)=(\S+)$', (ROOT / 'engine.sha256').read_text(), re.M))
 
 
 def have_zstd_mksquashfs():
@@ -59,14 +62,23 @@ def scratch_tree(runtime=None):
     d = Path(tempfile.mkdtemp())
     atexit.register(shutil.rmtree, d, True)
     (d / 'scripts').mkdir()
-    for name in ('verify-payload.sh', 'payload.manifest'):
+    for name in ('verify-payload.sh', 'payload.manifest', 'fetch-openssl3.sh'):
         shutil.copy(ROOT / 'scripts' / name, d / 'scripts' / name)
+    # OpenSSL 3 for systems without it (1.8.1): fetch-openssl3.sh takes the
+    # package engine.sha256 pins, and the licence beside the build script.
+    shutil.copy(ROOT / 'engine.sha256', d / 'engine.sha256')
     (d / 'installer-linux').mkdir()
-    for name in ('build-appimage.sh', 'AppRun'):
+    for name in ('build-appimage.sh', 'AppRun', 'openssl3-LICENSE.txt'):
         shutil.copy(LINUX / name, d / 'installer-linux' / name)
+    vendor = d / 'installer-linux' / 'vendor'
+    vendor.mkdir()
+    # The pinned package from this tree's cache, when it is there, so the
+    # build does not download it again; its hash is checked all the same.
+    cached = LINUX / 'vendor' / PINS['OPENSSL3_DEB']
+    if cached.is_file():
+        shutil.copy(cached, vendor / cached.name)
     if runtime:
-        (d / 'installer-linux' / 'vendor').mkdir()
-        shutil.copy(runtime, d / 'installer-linux' / 'vendor' / ('appimage-runtime-%s-x86_64' % TAG))
+        shutil.copy(runtime, vendor / ('appimage-runtime-%s-x86_64' % TAG))
     return d
 
 
@@ -185,6 +197,17 @@ class Build(unittest.TestCase):
                 return out
             got, want = listing(root, 'usr'), listing(deb, 'usr')
             want['usr/bin/gobbonet'] = ('link', '../lib/gobbonet/gobbonet-launch')
+            # Beside them, OpenSSL 3 for systems without it (1.8.1): the
+            # pinned libraries and their papers, and nothing else.
+            ssl = 'usr/lib/gobbonet/openssl3/'
+            got_ssl = {k[len(ssl):]: got.pop(k) for k in list(got) if k.startswith(ssl)}
+            self.assertEqual(sorted(got_ssl), ['COPYRIGHT', 'LICENSE.txt', 'SOURCE.txt',
+                                               'libcrypto.so.3', 'libssl.so.3'])
+            for name, pin in (('libssl.so.3', 'LIBSSL3_SHA256'), ('libcrypto.so.3', 'LIBCRYPTO3_SHA256')):
+                self.assertEqual(hashlib.sha256(got_ssl[name][2]).hexdigest(), PINS[pin], name)
+            self.assertEqual(got_ssl['LICENSE.txt'][2], (LINUX / 'openssl3-LICENSE.txt').read_bytes())
+            self.assertIn(PINS['OPENSSL3_DEB'], got_ssl['SOURCE.txt'][2].decode())
+            self.assertEqual({v[:2] for v in got_ssl.values()}, {('file', 0o644)})
             self.assertEqual(sorted(got), sorted(want))
             for k in want:
                 self.assertEqual(got[k], want[k], k)

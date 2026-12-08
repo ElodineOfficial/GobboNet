@@ -461,23 +461,24 @@ function _loreEchoesTemplate(text) {
  *
  * Failure policy, in order of what hurts the user least:
  *   - Can't borrow            -> compress on the chat model anyway. A worse
- *                                summary beats losing the messages, which is
- *                                what returning empty would do (08-rag.js
- *                                has already marked them archived).
+ *                                summary beats losing the messages, which a
+ *                                failed pass does: 08-rag.js archives them
+ *                                with a gap marker (1.8.2: once the pass has
+ *                                failed, rather than before it starts).
  *   - Compression itself fails -> summarizeForLore's own handling applies;
  *                                the finally block still returns the model.
  *   - Can't give it back       -> loud. The user's chat model is not loaded
  *                                and every following turn would run on the
  *                                summariser without this saying so.
  */
-async function compressWithCardModel(existingLore, toArchive, authored, tokenLimit, card) {
+async function compressWithCardModel(existingLore, toArchive, authored, tokenLimit, card, run) {
   const want = (card && card.loreModelFile ? String(card.loreModelFile) : '').trim();
   const have = (typeof _currentModelFile === 'string') ? _currentModelFile : '';
 
   // Nothing chosen, no file server to swap with, or it is already loaded.
   const prompt = loreSystemPrompt(card);
   if (!want || !IS_SERVED || want === have) {
-    return await summarizeForLore(existingLore, toArchive, authored, tokenLimit, prompt);
+    return await summarizeForLore(existingLore, toArchive, authored, tokenLimit, prompt, run);
   }
 
   let borrowed = false;
@@ -485,13 +486,17 @@ async function compressWithCardModel(existingLore, toArchive, authored, tokenLim
     renderLoreIndicator('loading ' + want + ' to compress...');
     await swapToModelFile(want);
     borrowed = true;
+    // Written into the pass's breadcrumb (1.8.2): if this page is frozen or
+    // thrown away before the finally below runs, whoever settles the pass
+    // puts the chat model back.
+    if (run && have) run.borrowed = { lore: want, chat: have };
   } catch (e) {
     console.warn('[lore] could not load the compression model "' + want
                + '" — falling back to the chat model for this pass:', e);
   }
 
   try {
-    return await summarizeForLore(existingLore, toArchive, authored, tokenLimit, prompt);
+    return await summarizeForLore(existingLore, toArchive, authored, tokenLimit, prompt, run);
   } finally {
     if (borrowed && have) {
       try {
@@ -632,10 +637,13 @@ let _loreLastKind = 'ok';
  * Record, in the lore itself, that messages were dropped without being
  * summarised.
  *
- * This is the honest half of the hard-trim policy. buildContextMessages
- * marks messages .archived BEFORE awaiting this module, and nothing ever
- * un-marks them, so when a pass gives up those messages are already gone
- * from the model's context. Saying nothing leaves the model with a hole
+ * This is the honest half of the hard-trim policy. When a pass fails the
+ * model's way (no room, an HTTP error from it, nothing usable written, its
+ * time limit), buildContextMessages archives the messages it held anyway, so
+ * those messages leave the model's context. (Until 1.8.2 they were archived
+ * before the pass even started, so an interrupted pass lost them too; an
+ * interruption now lets them go back -- LORE PASSES THAT OUTLIVE THE PAGE.)
+ * Saying nothing leaves the model with a hole
  * it cannot see and will confabulate across; one line tells it there is
  * missing history at that point, which is the difference between a gap
  * and amnesia.
@@ -714,13 +722,20 @@ function _cleanLoreBeat(text) {
   return t;
 }
 
-async function summarizeForLore(existingLore, messagesToSummarize, authoredLore, fallbackCtx, systemPrompt) {
+async function summarizeForLore(existingLore, messagesToSummarize, authoredLore, fallbackCtx, systemPrompt, run) {
   _loreLastOutcome = null;
   _loreLastKind = 'ok';
+  // `run` (1.8.2) is the pass as buildContextMessages started it: the thread,
+  // the pass id its held messages carry, and the lore it started from. With
+  // it, and a server that has /llm/jobs, each request is a detached job with
+  // a breadcrumb saved first (LORE PASSES THAT OUTLIVE THE PAGE, below).
+  // Without it -- file://, an old server, or a caller that only wants a
+  // summary -- the page streams the request itself, as it always did.
 
-  // How many messages the caller has already archived. Every give-up path
-  // below reports this number, because it is the thing the user actually
-  // lost -- not the size of the summary, which is what the log records.
+  // How many messages the caller picked for this pass (held while it runs;
+  // archived once it is stored, or once it fails the model's way). Every
+  // give-up path below reports this number, because it is the thing the user
+  // actually lost -- not the size of the summary, which is what the log records.
   const archivedCount = (messagesToSummarize || []).length;
 
   // The window everything below is budgeted against. Prefer what the
@@ -939,8 +954,8 @@ async function summarizeForLore(existingLore, messagesToSummarize, authoredLore,
     // reply. This is a real condition, not an error, and it gets its own
     // branch precisely so it does not arrive as a 400.
     //
-    // Policy is hard-trim: the messages the caller already archived stay
-    // archived, we write down that they are missing, and the turn goes
+    // Policy is hard-trim: the messages the caller picked are archived
+    // anyway, we write down that they are missing, and the turn goes
     // through. It is the only one of the three options that is
     // self-correcting -- dropping this batch frees the context that made
     // compression impossible, so the next pass usually succeeds on its
@@ -992,43 +1007,68 @@ async function summarizeForLore(existingLore, messagesToSummarize, authoredLore,
   const _loreAbort = new AbortController();
   // Read once per pass, so the message below reports the limit that applied.
   const _loreTimeoutMs = loreTimeoutMs();
-  const _loreTimer = setTimeout(() => _loreAbort.abort(), _loreTimeoutMs);
+  // The page's own clock runs only for a request the page streams itself. A
+  // job is timed by the server, from the moment the model is ready: a frozen
+  // tab or a model reload no longer counts against the pass (1.8.2).
+  let _loreTimer = null;
+  const _viaJobs = !!(run && run.thread && IS_SERVED && typeof startKeyedJob === 'function');
+  if (run) {
+    run.jobIds = run.jobIds || [];
+    _loreLive = { pass: run.pass, threadId: run.thread && run.thread.id, jobId: null, cancelSent: false, abort: _loreAbort };
+  }
 
-  /* One send. Extracted so the 400 handler can re-fit and try again
-     without duplicating the request body, and so a too-short entry can be
-     written again (reroll 1, 2, ...: warmer, and told why). */
-  function _loreSend(f, reroll) {
+  /* The request body, built once per send. Extracted so the 400 handler can
+     re-fit and try again without duplicating it, and so a too-short entry
+     can be written again (reroll 1, 2, ...: warmer, and told why). */
+  function _loreBody(f, reroll) {
     const again = reroll > 0
       ? '\n\nYour last entry was too short to record anything. Write one complete sentence about what happened.'
       : '';
+    return {
+      model: getRequestModelName(),
+      messages: [
+        { role: 'system', content: sys },
+        { role: 'user',   content: f.body + again }
+      ],
+      // Stream so we don't block the UI for ~30s with zero feedback.
+      // The tokens are dropped on the floor — we just want progress.
+      stream: true,
+      // Whatever is left of the context, capped at
+      // LORE_OUTPUT_TARGET_TOKENS and never below the floor -- see the
+      // constants at the top of this section for why those two numbers
+      // are what they are. On a roomy context this is 2048 and behaves
+      // exactly as it did before; on a tight one it shrinks instead of
+      // 400ing, and when it cannot reach the floor we never get here.
+      max_tokens: f.ask,
+      // Mild repeat penalty. The chat path gets one from the card's
+      // sampler settings; this request was sending temperature alone,
+      // which is the classic degenerate-loop recipe.
+      repeat_penalty: 1.1,
+      // Low temperature: we want stable, repeatable summaries. A reroll of
+      // a too-short entry runs warmer, or it would get the same one back.
+      temperature: reroll > 0 ? Math.min(0.9, 0.3 + 0.25 * reroll) : 0.3
+    };
+  }
+
+  /* One send. A detached job where the server has them, answered with the
+     same shape a fetch Response has (ok, status, body.getReader()), so
+     everything below reads both alike. A job that cannot finish for a reason
+     that is not the model's -- the page was stopped or left, the server
+     restarted, another generation took the model -- throws an interruption
+     (LORE PASSES THAT OUTLIVE THE PAGE). */
+  async function _loreSend(f, reroll) {
+    const body = _loreBody(f, reroll || 0);
+    if (_viaJobs && jobsAvailable !== false) {
+      const answered = await _loreJobSend(run, body, reroll || 0);
+      if (answered) return answered;
+      // null: there is no jobs route here after all. Stream it ourselves.
+    }
+    if (_loreTimer === null) _loreTimer = setTimeout(() => _loreAbort.abort(), _loreTimeoutMs);
     return privacyFetch(LLAMA_URL + '/v1/chat/completions', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       signal: _loreAbort.signal,
-      body: JSON.stringify({
-        model: getRequestModelName(),
-        messages: [
-          { role: 'system', content: sys },
-          { role: 'user',   content: f.body + again }
-        ],
-        // Stream so we don't block the UI for ~30s with zero feedback.
-        // The tokens are dropped on the floor — we just want progress.
-        stream: true,
-        // Whatever is left of the context, capped at
-        // LORE_OUTPUT_TARGET_TOKENS and never below the floor -- see the
-        // constants at the top of this section for why those two numbers
-        // are what they are. On a roomy context this is 2048 and behaves
-        // exactly as it did before; on a tight one it shrinks instead of
-        // 400ing, and when it cannot reach the floor we never get here.
-        max_tokens: f.ask,
-        // Mild repeat penalty. The chat path gets one from the card's
-        // sampler settings; this request was sending temperature alone,
-        // which is the classic degenerate-loop recipe.
-        repeat_penalty: 1.1,
-        // Low temperature: we want stable, repeatable summaries. A reroll of
-        // a too-short entry runs warmer, or it would get the same one back.
-        temperature: reroll > 0 ? Math.min(0.9, 0.3 + 0.25 * reroll) : 0.3
-      })
+      body: JSON.stringify(body)
     });
   }
 
@@ -1112,7 +1152,11 @@ async function summarizeForLore(existingLore, messagesToSummarize, authoredLore,
       // If parsing produced nothing, keep the prior lore rather than
       // overwriting it with an empty string (which would silently lose
       // every earlier summary).
-      summary = (tmpMsg.content || '').trim();
+      //
+      // The reading itself is _loreEntryOf (below), shared with a pass that
+      // is replayed after the page came back (1.8.2), so both read alike.
+      const _read = _loreEntryOf(tmpMsg);
+      summary = _read.raw;
 
       // Recover text that the thinking-format parser filed as reasoning.
       //
@@ -1128,22 +1172,18 @@ async function summarizeForLore(existingLore, messagesToSummarize, authoredLore,
       // For a summary the distinction does not matter. There is no user
       // watching a chain-of-thought block here; there is a paragraph we
       // asked for and we want it out of whichever bucket it landed in.
-      if (!summary) {
-        const reasoned = (tmpMsg.reasoning || '').trim();
-        if (reasoned) {
-          summary = reasoned;
-          _loreLastOutcome = 'recovered ' + reasoned.length +
-                             ' chars the parser had filed as reasoning';
-          console.warn('[lore] content was empty; recovered ' + reasoned.length +
-                       ' chars from reasoning. Parser filed the whole reply as ' +
-                       'chain-of-thought.');
-        }
+      if (_read.recovered) {
+        _loreLastOutcome = 'recovered ' + _read.recovered +
+                           ' chars the parser had filed as reasoning';
+        console.warn('[lore] content was empty; recovered ' + _read.recovered +
+                     ' chars from reasoning. Parser filed the whole reply as ' +
+                     'chain-of-thought.');
       }
 
       // Reduce whatever came back to one clean beat. Deliberately aggressive:
       // a bad line here is appended permanently, and every later pass reads it
       // as established fact.
-      summary = _cleanLoreBeat(summary);
+      summary = _read.entry;
 
       lastShort = !!summary && !/^skip\b/i.test(summary) && !_loreEchoesTemplate(summary)
                   && loreEntryWords(summary) <= LORE_MIN_WORDS;
@@ -1184,7 +1224,7 @@ async function summarizeForLore(existingLore, messagesToSummarize, authoredLore,
         + ' dropped from context without being summarised.';
       console.error('[lore] empty summary.', _loreLastOutcome,
                     '| format:', normalizeThinkingFormat(activeModel && activeModel.thinkingFormat));
-      // The messages are already archived and nothing was written down,
+      // The messages will be archived and nothing was written down,
       // so this is a gap whatever the cause. Same treatment as a failed
       // request -- the user loses the same history either way.
       return _appendLoreGapMarker(existingLore, archivedCount);
@@ -1229,28 +1269,24 @@ async function summarizeForLore(existingLore, messagesToSummarize, authoredLore,
     // pass re-interpreted the last. A beat log has neither problem. Old
     // lines are never touched so they cannot drift, and each new line
     // covers only new ground because that is all that was asked for.
-    const prior = (existingLore || '').trim();
-    let combined = prior ? (prior + '\n- ' + summary) : ('- ' + summary);
-
-    // Cap. Beats are short, so 2400 chars holds 20-25 of them, which is a
-    // lot of story. When it does overflow, drop from the MIDDLE and keep
-    // the first two: the opening beats are the premise everything later
-    // rests on (who the story is about and what set it going explains every
-    // line after it), while the middle is the most safely forgotten.
-    if (combined.length > LORE_MAX_CHARS) {
-      const lines = combined.split('\n').filter(function (l) { return l.trim(); });
-      const head = lines.slice(0, 2);
-      const tail = [];
-      let budget = LORE_MAX_CHARS - head.join('\n').length - 24;
-      for (let k = lines.length - 1; k >= 2 && budget > 0; k--) {
-        budget -= lines[k].length + 1;
-        if (budget > 0) tail.unshift(lines[k]);
-      }
-      combined = head.concat(['- [...]']).concat(tail).join('\n');
-    }
-    summary = combined;
+    summary = _loreAppendEntry(existingLore, summary);
     return summary;
   } catch (e) {
+    // Interrupted, not failed (1.8.2): the page was stopped or left, the
+    // server restarted, or another generation took the model. Nothing was
+    // archived -- the messages are only held -- so nothing is lost: no gap
+    // marker, and the next turn tries again. Stop on a page that streams the
+    // pass itself arrives as an abort, so it is caught here too.
+    const _stopped = e && e.name === 'AbortError' && _loreStopRequested(run);
+    if ((e && e.loreInterrupted) || _stopped) {
+      const why = _stopped ? 'stopped' : e.loreInterrupted;
+      _loreLastKind = 'interrupted';
+      _loreLastOutcome = 'interrupted: ' + why + '. The ' + archivedCount + ' message'
+        + (archivedCount === 1 ? ' stays' : 's stay') + ' in context and the next turn tries again.';
+      console.warn('[lore]', _loreLastOutcome);
+      renderLoreIndicator('');
+      return existingLore || '';
+    }
     // An abort is a timeout, not a crash, and saying so matters: it points
     // at a stuck or looping model rather than a bug in the request.
     const _lost = ' The ' + archivedCount + ' oldest message'
@@ -1273,6 +1309,559 @@ async function summarizeForLore(existingLore, messagesToSummarize, authoredLore,
     // later and aborts a controller nobody is listening to, or worse, keeps
     // the page awake for no reason.
     clearTimeout(_loreTimer);
+    if (run && _loreLive && _loreLive.pass === run.pass) _loreLive = null;
+  }
+}
+
+/* ================================================================
+   READING AN ENTRY (shared by a live pass and a replayed one)
+================================================================ */
+
+/** What a reply says, before any judgement of it: the content, or -- when the
+ *  thinking-format parser filed the whole reply as reasoning -- the reasoning,
+ *  cleaned to one beat. `recovered` is how much was taken from reasoning. */
+function _loreEntryOf(tmpMsg) {
+  let raw = ((tmpMsg && tmpMsg.content) || '').trim();
+  let recovered = 0;
+  if (!raw) {
+    const reasoned = ((tmpMsg && tmpMsg.reasoning) || '').trim();
+    if (reasoned) { raw = reasoned; recovered = reasoned.length; }
+  }
+  return { raw: raw, recovered: recovered, entry: _cleanLoreBeat(raw) };
+}
+
+/** The log with one entry appended. Never rewritten, only appended to (see
+ *  APPEND, never rewrite, in summarizeForLore).
+ *
+ *  Cap. Beats are short, so 2400 chars holds 20-25 of them, which is a lot of
+ *  story. When it does overflow, drop from the MIDDLE and keep the first two:
+ *  the opening beats are the premise everything later rests on (who the story
+ *  is about and what set it going explains every line after it), while the
+ *  middle is the most safely forgotten. */
+function _loreAppendEntry(existingLore, entry) {
+  const prior = (existingLore || '').trim();
+  let combined = prior ? (prior + '\n- ' + entry) : ('- ' + entry);
+  if (combined.length > LORE_MAX_CHARS) {
+    const lines = combined.split('\n').filter(function (l) { return l.trim(); });
+    const head = lines.slice(0, 2);
+    const tail = [];
+    let budget = LORE_MAX_CHARS - head.join('\n').length - 24;
+    for (let k = lines.length - 1; k >= 2 && budget > 0; k--) {
+      budget -= lines[k].length + 1;
+      if (budget > 0) tail.unshift(lines[k]);
+    }
+    combined = head.concat(['- [...]']).concat(tail).join('\n');
+  }
+  return combined;
+}
+
+/* ================================================================
+   LORE PASSES THAT OUTLIVE THE PAGE (1.8.2)
+
+   A lore pass was the one piece of model work the page still ran itself: a
+   stream from the page with a 45-second page timer. A phone suspending the
+   tab, or Chrome freezing or discarding it, ended the pass; the timer counted
+   time the tab spent frozen and any model reload; and because the messages
+   had already been archived, an interrupted pass cost them -- they left the
+   context with only a gap marker to say so.
+
+   THE PASS
+     buildContextMessages HOLDS the messages it picks (m.loreHold = the pass
+     id) rather than archiving them. Each request of the pass -- the first, a
+     60% re-fit after a 400, a reroll of a too-short entry -- is a detached job
+     (js/03-generation.js, KEYED JOBS) under a fresh key. Before each POST the
+     breadcrumb goes to this device's storage in one committed write with the
+     held messages: the pass, the key, the lore it started from. The job id is
+     added when the POST answers. The server times the pass (max_runtime_s is
+     the lore timeout), from the moment the model is ready.
+
+   HOW IT ENDS
+     stored       the entry is merged, the held messages become archived and
+                  the breadcrumb goes: one step on the state, one committed
+                  write (loreFoldPass)
+     failed       the model's own failure -- no room, an HTTP error from it,
+                  an empty, template or still-short entry, its time limit --
+                  is what it was before: archived, with a gap marker
+     interrupted  anything that is not the model's doing: Stop, the page left,
+                  the server restarted, another generation took the model, the
+                  model could not be loaded. The hold is let go: nothing is
+                  archived, there is no gap marker, and the next turn tries
+                  again. The trim safety net in buildContextMessages keeps that
+                  one turn inside its budget.
+
+   COMING BACK
+     resumePendingLore (boot and every wake, through resumePendingJobs) and
+     loreSettleThread (before a new pass in the same conversation) follow each
+     breadcrumb: a job still running is followed to its end, a finished one is
+     replayed from byte 0 through the same parser and folded in, a lost one
+     lets its hold go. A pass that borrowed a lore model which is still loaded
+     puts the chat model back.
+
+   A hold counts only with a breadcrumb for it on this device. One that synced
+   from another device, or whose breadcrumb is gone, is ignored: the messages
+   are live, and the next pass that picks them marks them again. A breadcrumb
+   that cannot be settled within loreStaleMs() is let go.
+================================================================ */
+const LORE_CRUMBS_RECORD = 'lore-pending';
+let _loreCrumbs = null;            // { [threadId]: breadcrumb } -- this device's, once read
+let _loreCrumbsLoading = null;
+let _loreLive = null;              // the pass this page is running: { pass, threadId, jobId, cancelSent, abort }
+const _loreSettling = new Map();   // pass -> promise, so boot, wake and Send never settle one pass twice
+
+function loreNewPassId() {
+  if (typeof newJobKey === 'function') { try { return newJobKey(); } catch (_) {} }
+  return 'p' + Date.now().toString(36) + Math.random().toString(36).slice(2, 12);
+}
+
+/** How long a breadcrumb may stay unsettled before it is let go: 15 minutes,
+ *  or the lore timeout plus five minutes for a model load if that is longer. */
+function loreStaleMs() {
+  return Math.max(15 * 60 * 1000, loreTimeoutMs() + 5 * 60 * 1000);
+}
+
+function _loreStopRequested(run) {
+  return !!run && typeof _turnStopRequested !== 'undefined' && !!_turnStopRequested;
+}
+
+function _loreInterruption(why) {
+  const e = new Error('lore pass interrupted: ' + why);
+  e.loreInterrupted = why;
+  return e;
+}
+
+/** The conversation as it is now, or null if it is gone: a pass must never
+ *  write back a conversation that was deleted while it ran. */
+function _loreLiveThread(threadOrId) {
+  const id = (threadOrId && typeof threadOrId === 'object') ? threadOrId.id : threadOrId;
+  if (!id || typeof state === 'undefined' || !Array.isArray(state.threads)) return null;
+  return state.threads.find(t => t && t.id === id) || null;
+}
+
+function _loreOnScreen(threadId) {
+  return typeof state !== 'undefined' && !!threadId && state.activeThreadId === threadId;
+}
+
+async function loreCrumbsLoad() {
+  if (_loreCrumbs) return _loreCrumbs;
+  if (!_loreCrumbsLoading) {
+    _loreCrumbsLoading = (async () => {
+      let rec = null;
+      try { if (typeof readLocalRecord === 'function') rec = await readLocalRecord(LORE_CRUMBS_RECORD); } catch (_) {}
+      if (!_loreCrumbs) _loreCrumbs = (rec && typeof rec === 'object' && !Array.isArray(rec)) ? rec : {};
+      return _loreCrumbs;
+    })();
+  }
+  return _loreCrumbsLoading;
+}
+
+function loreCrumbFor(threadId) {
+  return (_loreCrumbs && threadId && _loreCrumbs[threadId]) || null;
+}
+
+/** Commit the breadcrumbs, and `thread` with them when it still exists. */
+async function _loreCrumbsCommit(thread) {
+  const all = await loreCrumbsLoad();
+  if (typeof saveThreadNow !== 'function') return false;
+  const live = thread ? _loreLiveThread(thread) : null;
+  return saveThreadNow(live, { name: LORE_CRUMBS_RECORD, value: Object.keys(all).length ? all : null });
+}
+
+async function loreCrumbSave(thread, crumb) {
+  const all = await loreCrumbsLoad();
+  all[crumb.threadId] = crumb;
+  return _loreCrumbsCommit(thread);
+}
+
+/** Drop a conversation's breadcrumb -- only the given pass's, when one is named. */
+async function loreCrumbDrop(threadId, thread, pass) {
+  const all = await loreCrumbsLoad();
+  const had = all[threadId];
+  if (had && (!pass || had.pass === pass)) delete all[threadId];
+  return _loreCrumbsCommit(thread);
+}
+
+/** PURGE ALL emptied the storage under us: forget what was read from it. */
+function loreCrumbsReset() {
+  _loreCrumbs = {};
+  _loreCrumbsLoading = null;
+}
+
+/** A conversation is being deleted: stop its pass, if one is out. */
+function loreForgetThread(threadId) {
+  const crumb = loreCrumbFor(threadId);
+  if (_loreLive && _loreLive.threadId === threadId) {
+    _loreLive.cancelSent = true;
+    if (_loreLive.jobId) cancelJob(_loreLive.jobId);
+    try { if (_loreLive.abort) _loreLive.abort.abort(); } catch (_) {}
+  }
+  if (crumb) {
+    if (crumb.id) ackJob(crumb.id);
+    loreCrumbDrop(threadId, null, crumb.pass).catch(() => {});
+  }
+}
+
+/** Stop pressed (js/10-chat.js): cancel the pass this page is running. */
+function loreStopLive() {
+  if (!_loreLive) return false;
+  if (!_loreLive.cancelSent) {
+    _loreLive.cancelSent = true;
+    if (_loreLive.jobId) cancelJob(_loreLive.jobId);
+  }
+  // A pass this page streams itself (file://): the abort ends it, and the
+  // stop flag makes it an interruption rather than a timeout.
+  try { if (_loreLive.abort && !_loreLive.jobId) _loreLive.abort.abort(); } catch (_) {}
+  return true;
+}
+
+/** What a fetch Response would have been, made from a finished job, so
+ *  summarizeForLore reads a job and a stream alike. */
+function _loreResponse(ok, status, chunks, statusText) {
+  const list = chunks || [];
+  let i = 0;
+  return {
+    ok: ok, status: status, statusText: statusText || '',
+    body: { getReader: () => ({ read: async () => (i < list.length)
+      ? { done: false, value: list[i++] } : { done: true } }) }
+  };
+}
+
+/** A finished job as summarizeForLore takes it: a Response for an answer the
+ *  model gave (its words, or its HTTP refusal); an AbortError for its time
+ *  limit, which is what the page timer used to throw; an interruption for
+ *  everything that was not the model's doing. */
+function _loreAnswer(res, chunks) {
+  const st = res && res.status;
+  if (st === 'done') return _loreResponse(true, 200, chunks);
+  if (st === 'error') {
+    if (res.upstreamStatus === 503) throw _loreInterruption('the model server was busy (HTTP 503)');
+    if (res.upstreamStatus) return _loreResponse(false, res.upstreamStatus, null, String(res.error || ''));
+    if (res.cause === 'expired') {
+      const e = new Error(res.error || 'the lore pass ran past its time limit');
+      e.name = 'AbortError';
+      throw e;
+    }
+    if (res.cause === 'not_ready') throw _loreInterruption('the model could not be loaded');
+    throw _loreInterruption('the model server failed' + (res.error ? ': ' + String(res.error).slice(0, 160) : ''));
+  }
+  if (st === 'cancelled') throw _loreInterruption(res.cause === 'superseded' ? 'another generation took the model' : 'stopped');
+  if (st === 'interrupted') throw _loreInterruption('the server restarted');
+  if (st === 'lost') throw _loreInterruption('the server no longer has the job (restarted or cleaned up)');
+  if (st === 'unauthorized') throw _loreInterruption('signed out');
+  if (st === 'unreachable') throw _loreInterruption('lost contact with the server');
+  throw _loreInterruption('the job ended as "' + st + '"');
+}
+
+/**
+ * One request of a pass, as a detached job. Resolves to a Response-shaped
+ * answer, or null when this server has no jobs route (the caller then streams
+ * the request itself). Throws an interruption for anything that is not the
+ * model's answer.
+ */
+async function _loreJobSend(run, body, reroll) {
+  const thread = run.thread;
+  const key = newJobKey();
+  if (!run.startedAt) run.startedAt = Date.now();
+  const crumb = {
+    pass: run.pass, threadId: thread.id, key: key, id: null,
+    startedAt: run.startedAt, reroll: reroll || 0,
+    before: run.before || '', count: run.count || 0,
+    cardId: run.cardId || null, borrowed: run.borrowed || null
+  };
+  // The breadcrumb, and the held messages it explains, are on disk before the
+  // request leaves.
+  await loreCrumbSave(thread, crumb);
+  if (_loreStopRequested(run)) throw _loreInterruption('stopped');
+
+  let started = await startKeyedJob(thread.id, body, {
+    kind: 'lore', key: key, maxRuntimeS: Math.round(loreTimeoutMs() / 1000)
+  });
+  if (started.unavailable) {
+    await loreCrumbDrop(thread.id, thread, run.pass);
+    return null;
+  }
+  if (started.networkError) {
+    // It may have arrived. Its key says whether it did.
+    const found = await findJobByKey(key);
+    if (found && found.id) started = { id: found.id };
+    else throw _loreInterruption('the server could not be reached');
+  }
+  if (!started.id) {
+    throw _loreInterruption(started.status === 401 ? 'signed out'
+      : 'the server refused the request (HTTP ' + started.status + ')');
+  }
+  const id = started.id;
+  crumb.id = id;
+  run.jobIds.push(id);
+  if (_loreLive && _loreLive.pass === run.pass) { _loreLive.jobId = id; _loreLive.cancelSent = false; }
+  await loreCrumbSave(null, crumb);
+  if (_loreStopRequested(run)) loreStopLive();
+
+  const chunks = [];
+  let shown = '';
+  const res = await pollJobToCompletion(id, { feed(b) { chunks.push(b); }, flush() {} }, 0, {
+    cancelSent: () => !!(_loreLive && _loreLive.cancelSent),
+    onPoll: (j) => {
+      const say = (j && j.status === 'running' && j.phase === 'loading')
+        ? 'loading the model to compress...' : 'compressing older messages into lore...';
+      if (say !== shown) {
+        shown = say;
+        if (_loreOnScreen(thread.id)) renderLoreIndicator(say);
+      }
+    }
+  });
+  if (res.status === 'unauthorized') { try { noteLocked({ status: 401, url: JOBS_URL + '/' + id }); } catch (_) {} }
+  return _loreAnswer(res, chunks);
+}
+
+/* ---- Ending a pass -------------------------------------------------------- */
+
+/** Let a pass's hold go: its messages are simply live again. */
+function loreReleaseHold(thread, pass) {
+  let n = 0;
+  for (const m of (thread && thread.messages) || []) {
+    if (m && m.loreHold === pass) { delete m.loreHold; n++; }
+  }
+  return n;
+}
+
+/** Archive a pass's held messages. Returns how many there were. */
+function loreArchiveHeld(thread, pass) {
+  let n = 0;
+  for (const m of (thread && thread.messages) || []) {
+    if (m && m.loreHold === pass) { m.archived = true; delete m.loreHold; n++; }
+  }
+  return n;
+}
+
+/** One row in the lore inspector's history (js/13-dashboard.js), last 6 kept. */
+function loreLogPush(thread, row) {
+  try {
+    if (!Array.isArray(thread.loreLog)) thread.loreLog = [];
+    thread.loreLog.push(row);
+    while (thread.loreLog.length > 6) thread.loreLog.shift();
+  } catch (e) { /* the log must never break a turn */ }
+}
+
+/**
+ * Settle a breadcrumb this page is not running: a pass from before the page
+ * was frozen, reloaded or discarded. Shared by boot, wake and Send through
+ * one promise per pass, so it is never folded twice.
+ */
+function loreSettleCrumb(crumb) {
+  if (!crumb || !crumb.pass) return Promise.resolve('none');
+  if (_loreSettling.has(crumb.pass)) return _loreSettling.get(crumb.pass);
+  const p = _loreSettleCrumb(crumb)
+    .catch(e => { console.warn('[lore] could not settle a pass from before:', e && e.message); return 'later'; })
+    .finally(() => _loreSettling.delete(crumb.pass));
+  _loreSettling.set(crumb.pass, p);
+  return p;
+}
+
+/** Before a new pass in this conversation: settle the one this device left
+ *  unfinished in it, if any, so a turn never folds over one still out. */
+async function loreSettleThread(thread) {
+  if (!thread) return;
+  await loreCrumbsLoad();
+  const crumb = loreCrumbFor(thread.id);
+  if (!crumb || (_loreLive && _loreLive.pass === crumb.pass)) return;
+  if (_loreOnScreen(thread.id)) renderLoreIndicator('finishing the lore pass started before you left...');
+  try { await loreSettleCrumb(crumb); }
+  finally { if (_loreOnScreen(thread.id)) renderLoreIndicator(''); }
+}
+
+/** Every breadcrumb on this device (boot, and every wake). */
+async function resumePendingLore() {
+  const all = await loreCrumbsLoad();
+  const crumbs = Object.keys(all).map(k => all[k]).filter(Boolean);
+  if (!crumbs.length) return;
+  console.log('[lore] ' + crumbs.length + ' lore pass' + (crumbs.length === 1 ? '' : 'es') + ' from before -- settling');
+  for (const crumb of crumbs) {
+    if (_loreLive && _loreLive.pass === crumb.pass) continue;
+    await loreSettleCrumb(crumb);
+  }
+}
+
+async function _loreSettleCrumb(crumb) {
+  const thread = _loreLiveThread(crumb.threadId);
+  const stale = (Date.now() - (crumb.startedAt || 0)) > loreStaleMs();
+  if (!thread) {
+    // Deleted since. Nothing to fold into.
+    await loreCrumbDrop(crumb.threadId, null, crumb.pass);
+    ackJob(crumb.id);
+    return 'gone';
+  }
+
+  // Which job? The id, or -- if the page never got the POST's answer -- the key.
+  let id = crumb.id;
+  if (!id) {
+    const found = await findJobByKey(crumb.key);
+    if (found === null) {
+      return stale ? _loreLetGo(crumb, thread, 'the server could not be reached for ' + Math.round(loreStaleMs() / 60000) + ' minutes') : 'later';
+    }
+    if (!found.id) return _loreLetGo(crumb, thread, 'the request never reached the server');
+    id = found.id;
+    crumb.id = id;
+    await loreCrumbSave(null, crumb);
+  }
+
+  // Follow it to the end -- a running one live, a finished one replayed from
+  // byte 0. A breadcrumb past loreStaleMs() is not waited on any longer.
+  if (stale) {
+    let peek = null;
+    try {
+      const r = await privacyFetch(`${JOBS_URL}/${encodeURIComponent(id)}?from=0&max=0`, { cache: 'no-store' });
+      peek = r.status === 404 ? { status: 'lost' } : (r.ok ? await r.json() : null);
+    } catch (_) {}
+    if (!peek || peek.status === 'running' || peek.status === 'lost') {
+      if (peek && peek.status === 'running') cancelJob(id);
+      return _loreLetGo(crumb, thread, 'it was still unsettled after ' + Math.round(loreStaleMs() / 60000) + ' minutes');
+    }
+  }
+  const chunks = [];
+  const res = await pollJobToCompletion(id, { feed(b) { chunks.push(b); }, flush() {} }, 0);
+  if (res.status === 'unreachable') return stale ? _loreLetGo(crumb, thread, 'lost contact with the server') : 'later';
+
+  let answer;
+  try { answer = _loreAnswer(res, chunks); }
+  catch (e) {
+    if (e && e.loreInterrupted) return _loreLetGo(crumb, thread, e.loreInterrupted);
+    // Its time limit: the model's failure, as it would have been live.
+    if (e && e.name === 'AbortError') {
+      return _loreFoldResumed(crumb, 'failed', 'timed out after ' + Math.round(loreTimeoutMs() / 1000)
+        + 's and was cancelled.');
+    }
+    throw e;
+  }
+  if (!answer.ok) {
+    // A 400 is answered live by re-fitting the prompt, which needs the turn
+    // that built it. Let it go; the next turn fits it afresh.
+    if (answer.status === 400) return _loreLetGo(crumb, thread, 'the model server asked for a shorter prompt');
+    return _loreFoldResumed(crumb, 'failed', 'HTTP ' + answer.status + ' from the model server.');
+  }
+
+  // The same reading a live pass gives its answer.
+  const tmpMsg = { role: 'assistant', content: '', reasoning: '' };
+  const decoder = new TextDecoder();
+  let buf = '';
+  const take = (line) => {
+    const tok = extractTokenFromLine(line);
+    if (tok) processStreamDelta(tmpMsg, tok.text, tok.field);
+  };
+  for (const c of chunks) {
+    buf += decoder.decode(c, { stream: true });
+    const lines = buf.split('\n');
+    buf = lines.pop() || '';
+    lines.forEach(take);
+  }
+  buf += decoder.decode();
+  if (buf.trim()) take(buf);
+  finalizeStreamMessage(tmpMsg);
+  const read = _loreEntryOf(tmpMsg);
+  const entry = read.entry;
+
+  if (entry && _loreEchoesTemplate(entry)) {
+    return _loreFoldResumed(crumb, 'failed', 'the model repeated the prompt\'s template instead of writing an entry.');
+  }
+  if (!entry) return _loreFoldResumed(crumb, 'failed', 'model returned nothing at all.');
+  if (/^skip\b/i.test(entry)) return _loreFoldResumed(crumb, 'skip', 'nothing worth recording this pass (SKIP)', crumb.before || '');
+  if (loreEntryWords(entry) <= LORE_MIN_WORDS) {
+    // Too short. A live pass would write it again; with rerolls left, the next
+    // turn does the whole pass again instead.
+    if ((crumb.reroll || 0) < LORE_SHORT_REROLLS) return _loreLetGo(crumb, thread, 'its entry was too short and the page left before it was written again');
+    return _loreFoldResumed(crumb, 'failed', 'the model wrote only entries of ' + LORE_MIN_WORDS + ' words or fewer ("' + entry + '"); none was stored.');
+  }
+  return _loreFoldResumed(crumb, 'ok', read.recovered ? 'recovered ' + read.recovered + ' chars the parser had filed as reasoning' : null,
+                          _loreAppendEntry(crumb.before || '', entry));
+}
+
+/** Store a resumed pass: archive its held messages, merge what it produced,
+ *  drop the breadcrumb, save. `produced` is omitted for a failure, which
+ *  writes the gap marker a live failure would have. */
+async function _loreFoldResumed(crumb, kind, why, produced) {
+  const thread = _loreLiveThread(crumb.threadId);
+  if (!thread) { await loreCrumbDrop(crumb.threadId, null, crumb.pass); ackJob(crumb.id); return 'gone'; }
+  const held = thread.messages.filter(m => m && m.loreHold === crumb.pass).length;
+  if (!held) {
+    // The conversation moved on (replaced from another device, the messages
+    // deleted): nothing of this pass is left to fold.
+    await loreCrumbDrop(thread.id, thread, crumb.pass);
+    ackJob(crumb.id);
+    return 'moved on';
+  }
+  const before = crumb.before || '';
+  const failed = kind !== 'ok' && kind !== 'skip';
+  const after = failed ? _appendLoreGapMarker(before, held) : (produced === undefined ? before : produced);
+  const lost = failed ? ' The ' + held + ' oldest message' + (held === 1 ? ' was' : 's were')
+                      + ' dropped from context without being summarised.' : '';
+
+  loreArchiveHeld(thread, crumb.pass);
+  const merge = mergeLoreAfterPass(thread, before, after);
+  loreLogPush(thread, {
+    at: Date.now(), folded: held, before: before.length, after: (merge.lore || '').length,
+    summary: merge.lore || '', why: why ? (why + lost) : (failed ? lost.trim() : null), failed: failed,
+    editedDuringPass: merge.merged || merge.dropped || false, beatDropped: merge.dropped || false,
+    job: crumb.id || null, resumed: true
+  });
+  await loreCrumbDrop(thread.id, thread, crumb.pass);
+  ackJob(crumb.id);
+  saveState();
+  console.log('[lore] folded a pass from before into "' + String(thread.name || 'thread').slice(0, 40) + '" (' + kind + ')');
+  await _loreRestoreBorrowed(crumb);
+  _loreRepaint(thread);
+  return kind;
+}
+
+/** Let a resumed pass go: the hold is released, nothing archived, no marker. */
+async function _loreLetGo(crumb, thread, why) {
+  const n = loreReleaseHold(thread, crumb.pass);
+  if (n) {
+    const lore = (typeof getThreadLore === 'function') ? getThreadLore(thread) : (thread.lore || '');
+    loreLogPush(thread, {
+      at: Date.now(), folded: 0, before: lore.length, after: lore.length, summary: lore,
+      why: 'interrupted: ' + why + '. The ' + n + ' message' + (n === 1 ? ' stays' : 's stay')
+         + ' in context and the next turn tries again.',
+      failed: false, interrupted: true, job: crumb.id || null, resumed: true
+    });
+  }
+  await loreCrumbDrop(thread.id, thread, crumb.pass);
+  ackJob(crumb.id);
+  if (n) saveState();
+  console.warn('[lore] a pass from before was let go: ' + why);
+  await _loreRestoreBorrowed(crumb);
+  if (n) _loreRepaint(thread);
+  return 'released';
+}
+
+function _loreRepaint(thread) {
+  try {
+    if (_loreOnScreen(thread.id) && !(typeof isGenerating !== 'undefined' && isGenerating)) renderMessages();
+    else if (typeof renderSidebar === 'function') renderSidebar();
+  } catch (_) {}
+}
+
+/** A pass that borrowed a lore model (card.loreModelFile) puts the chat model
+ *  back when the page that would have done it is gone -- but only if the lore
+ *  model is still the one loaded: anything else was someone's choice since. */
+async function _loreRestoreBorrowed(crumb) {
+  const b = crumb && crumb.borrowed;
+  if (!b || !b.lore || !b.chat || !IS_SERVED) return;
+  if (typeof isGenerating !== 'undefined' && isGenerating) return;
+  if (typeof _swapInFlight !== 'undefined' && _swapInFlight) return;
+  let loaded = null;
+  try {
+    const r = await fetch('/swap-status', { cache: 'no-store' });
+    if (r.ok) { const s = await r.json(); loaded = (s && s.file) || null; }
+  } catch (_) {}
+  if (loaded !== b.lore) return;
+  try {
+    console.log('[lore] the lore model ' + b.lore + ' is still loaded -- putting ' + b.chat + ' back');
+    if (typeof showModelSwitchToast === 'function') showModelSwitchToast('Putting ' + b.chat + ' back after lore compression…', 'info', 4000);
+    await swapToModelFile(b.chat);
+  } catch (e) {
+    console.error('[lore] could not put the chat model back:', e);
+    if (typeof showModelSwitchToast === 'function') {
+      showModelSwitchToast('Could not reload ' + b.chat + ' — ' + b.lore + ' is still active. Re-select your model in the header.', 'err', 0);
+    }
   }
 }
 

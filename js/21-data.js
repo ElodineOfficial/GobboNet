@@ -698,6 +698,8 @@ async function purgeData(type) {
     // entire history -- the worst possible failure for the one button whose
     // whole purpose is destroying data.
     const failed = await wipeLocalStorageAll();
+    // What the lore code read from that storage goes with it (1.8.2).
+    if (typeof loreCrumbsReset === 'function') loreCrumbsReset();
 
     saveState();
     applyExtensions();

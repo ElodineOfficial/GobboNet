@@ -322,8 +322,9 @@ Made from the 1.8.0 `.deb` the way 1.7.9's was, with the same `AppRun` and the
 same pinned runtime. Two things changed:
 
 - **Its name** has no `+`: `GobboNet-1.8.0go.<commit>-1-x86_64.AppImage`, the
-  name GitHub lists it by once it is attached. The update file names it that
-  way, so the update button can find it (`docs/UPDATES.md`).
+  name GitHub lists it by once it is attached. (1.8.0's update file named it
+  that way; since 1.8.2 the update button finds it on the release by its name,
+  `docs/UPDATES.md`.)
 - **Start at login** from the AppImage starts the AppImage file, as Launching
   says.
 
@@ -340,3 +341,57 @@ SKIP_RUNTIME_FETCH=1 SOURCE_DATE_EPOCH=<the same> \
 entry against the official 1.7.9, run by ordinary users through FUSE (an
 upgrade from 1.7.9, first runs, Start at login, `gobbonet uninstall`), and the
 update button replacing it.
+
+## 1.8.2: the same package, for the 1.8.2 payload
+
+`build-deb.sh`, `postinst`, `postrm`, the menu entry and the icon are 1.8.1's
+(and 1.8.0's). What changed is what the package carries:
+
+- **`gobbonet`**, the 1.8.2 program.
+- **The engine,** llama.cpp b12774 from its pinned archive (`engine.sha256`),
+  in place of b10456. Its libraries are `.so.1` now, not `.so.0`, and it adds
+  `llama-connect` and drops `llama-debug-template-parser` and
+  `llama-template-analysis`: 87 entries in the package, one fewer than 1.8.1's
+  88. Every other entry is 1.8.1's, with the same mode and owner.
+- **`wizard.html`:** the model page lists the 1.8.2 catalogue, with its older
+  models under a closed "Older models" group.
+- **`models.ini`**, the 1.8.2 catalogue: eight models added, six moved to the
+  older group, none removed.
+- **This README.**
+
+`gobbonet-launch` and `gobbonet-setup.py` are 1.8.1's, byte for byte.
+
+**How it was built.** From the extracted 1.8.2 update ZIP, which was built
+from a copy of the tree without git: its programs say
+`1.8.2-go-nogit.20261204`, so the package is `1.8.2+go.nogit.20261204-1`.
+`SOURCE_DATE_EPOCH` is the start of that day, 2026-12-04 00:00 UTC, so the
+same command gives the same file, byte for byte:
+
+```sh
+cd GobboNet/installer-linux       # in the extracted ZIP
+mkdir -p vendor && cp /path/to/llama-b12774-bin-ubuntu-vulkan-x64.tar.gz vendor/
+GOBBONET_BIN="$PWD/../linux-amd64/gobbonet" SKIP_ENGINE_FETCH=1 \
+    SOURCE_DATE_EPOCH=1796342400 bash ./build-deb.sh
+```
+
+The same way rebuilds the official `gobbonet_1.8.1+go.f212b3c-1_amd64.deb`
+byte for byte, from `git archive` of the 1.8.1 commit on main (`2461fde`), its
+own program, the b10456 archive and `SOURCE_DATE_EPOCH=1794589088`.
+
+**How it was checked** (`docs/changelog/CHANGELOG-1.8.2-linux-installer.md`
+has the details):
+
+- entry by entry against the official 1.8.1: outside the engine folder, the
+  same 24 entries in the same order, with the same modes, owners and link
+  targets; the program, `models.ini`, `wizard.html` and this README changed,
+  each byte-for-byte the ZIP's. `postinst` and `postrm` are identical, and
+  `control` differs only in Version and Installed-Size. lintian reports 1.8.1's
+  findings but for the engine's tools: one for the new `llama-connect`, none
+  for the two it dropped;
+- installed with apt on Ubuntu 24.04 (a fresh debootstrap root; apt pulled in
+  the Recommends) and used as an ordinary user, in a browser: an upgrade over
+  the official 1.8.1 that went straight into the chat, with the same password,
+  1.8.1's conversation, the same config and model, and `dpkg -V` clean; a
+  fresh first run whose pages match 1.8.1's but for the model page; chats
+  answered by the bundled engine; `apt remove` and `apt purge`, which leave the
+  user's files alone.

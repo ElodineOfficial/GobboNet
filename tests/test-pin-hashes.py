@@ -40,7 +40,9 @@ class PinHashes(unittest.TestCase):
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, self.tmp)
-        for name in ('launch.bat', 'hw-recommend.ps1'):
+        # VERSION too: the live list is stamped with the release it is made
+        # for (1.8.2), and gen-remote-catalog.py will not write one without.
+        for name in ('launch.bat', 'hw-recommend.ps1', 'VERSION'):
             shutil.copy(ROOT / name, self.tmp / name)
         shutil.copytree(ROOT / 'catalog', self.tmp / 'catalog')
         (self.tmp / 'linux-amd64').mkdir()
@@ -133,7 +135,8 @@ class PinHashes(unittest.TestCase):
         doc = json.loads(out.read_text())
         self.assertEqual(len(doc['models']), len(self.models))
         self.assertTrue(all(m['sha256'] and len(m['sha256']) == 64 for m in doc['models']))
-        self.assertEqual({m['index']: m['tier'] for m in doc['models'] if m['tier'] == 'moe'}, {5: 'moe', 6: 'moe', 8: 'moe', 17: 'moe'})
+        self.assertEqual({m['index']: m['tier'] for m in doc['models'] if m['tier'] == 'moe'},
+                         {5: 'moe', 6: 'moe', 8: 'moe', 17: 'moe', 23: 'moe'})
 
     # 1.8.0: the upload file used to be left behind by a pinning run, so the
     # live list served without the pins the catalogue already had.
@@ -158,6 +161,29 @@ class PinHashes(unittest.TestCase):
         self.assertEqual(p.returncode, 0, p.stderr)
         self.assertIn('already current', p.stdout)
         self.assertEqual(live.read_bytes(), before, 'regenerating an unchanged list must not touch it')
+
+    # 1.8.2: a client newer than the list's release uses its bundled list, so
+    # the list says which release it is for -- and is not written without one.
+    def test_the_live_list_names_its_release(self):
+        doc = json.loads((self.tmp / 'catalog' / 'gobbonet_model_list.json').read_text())
+        self.assertEqual(doc['release'], (ROOT / 'VERSION').read_text().strip())
+        (self.tmp / 'VERSION').write_text('1.9.0\n')
+        p = subprocess.run([sys.executable, str(self.tmp / 'catalog' / 'gen-remote-catalog.py')],
+                           capture_output=True, text=True)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertIn('wrote', p.stdout, 'a new release is a new list to upload, even with the same models')
+        self.assertEqual(json.loads((self.tmp / 'catalog' / 'gobbonet_model_list.json').read_text())['release'], '1.9.0')
+        before = (self.tmp / 'catalog' / 'gobbonet_model_list.json').read_bytes()
+        for bad in (None, '', 'dev\n'):
+            if bad is None:
+                (self.tmp / 'VERSION').unlink()
+            else:
+                (self.tmp / 'VERSION').write_text(bad)
+            p = subprocess.run([sys.executable, str(self.tmp / 'catalog' / 'gen-remote-catalog.py')],
+                               capture_output=True, text=True)
+            self.assertNotEqual(p.returncode, 0, 'VERSION %r: wrote a list with no release' % bad)
+            self.assertIn('VERSION', p.stderr)
+        self.assertEqual((self.tmp / 'catalog' / 'gobbonet_model_list.json').read_bytes(), before)
 
     def test_saved_pointers_pin_through_this_same_script(self):
         # Machine A can reach HuggingFace: --check --save-pointers. Machine B
@@ -203,6 +229,9 @@ class Committed(unittest.TestCase):
             fresh = json.loads(out.read_text())
         committed = json.loads((ROOT / 'catalog' / 'gobbonet_model_list.json').read_text())
         fresh.pop('generated'); committed.pop('generated')
+        self.assertEqual(committed.get('release'), (ROOT / 'VERSION').read_text().strip(),
+                         'VERSION changed and the live list was not regenerated: a build of this tree would '
+                         'set it aside. Re-run gen-remote-catalog.py.')
         self.assertEqual(committed, fresh, 'catalog/gobbonet_model_list.json is stale: re-run gen-remote-catalog.py')
 
 

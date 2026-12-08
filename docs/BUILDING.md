@@ -55,16 +55,22 @@ It used to be the literal `-3`, left over from 1.7.3's three packaging repairs,
 which meant 1.7.4 shipped claiming two earlier Debian revisions that never
 existed.
 
-`VERSION` is the single input to all three. Tag `v` + `VERSION` (for 1.8.1,
-`v1.8.1`) before building, or `TestVersionFileMatchesUpstreamRelease` will fail:
+`VERSION` is the single input to all three. Tag `v` + `VERSION` (for 1.8.2,
+`v1.8.2`) before building, or `TestVersionFileMatchesUpstreamRelease` will fail:
 it compares `VERSION` against the nearest git tag, on purpose.
 
-Two places carry the number as a literal and move with `VERSION`. A test fails
-if either is left behind:
+Three places carry the number as a literal and move with `VERSION`. A test
+fails if any is left behind:
 
 - `GOBBONET_UI_VERSION` in `js/01-config.js` (`tests/test-version-stamp.mjs`);
 - `APPVER`, `OutFile` and `VIProductVersion` in `installer-win/gobbonet.nsi`
-  (`tests/test-version-strings.py`).
+  (`tests/test-version-strings.py`);
+- `release` in `catalog/gobbonet_model_list.json`, the online model list:
+  re-run `python3 catalog/gen-remote-catalog.py`, which writes it from
+  `VERSION` (`tests/test-pin-hashes.py`, and `TestTheGeneratedListIsMadeForThisTree`
+  in `internal/catalog`). Upload that file to goblincorps.com with the release:
+  since 1.8.2 a GobboNet newer than the online list's `release` shows the list
+  it shipped with instead.
 
 ---
 

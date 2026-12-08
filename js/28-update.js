@@ -6,10 +6,12 @@
    The page never talks to GitHub. It asks this server (/update/check), and
    the server asks GitHub -- only then, never on its own, which is the promise
    PRIVATE BY DESIGN makes in the same panel. Everything that decides what is
-   safe to install happens in the server (internal/update): the signature
-   built into the program, the SHA-256 of every download, and the rule that
-   nothing older than the running build is ever offered. What the page adds
-   is the question the person answers before anything is downloaded.
+   safe to install happens in the server (internal/update): only GobboNet's
+   own releases on GitHub, each download checked against the SHA-256 GitHub
+   lists for it, the program in it run once to see that it is the version
+   the release says, and nothing but a higher version ever offered (1.8.2;
+   up to 1.8.1 a release also needed a signed update file). What the page
+   adds is the question the person answers before anything is downloaded.
 
    Installing and restarting are for a browser on the PC GobboNet runs on;
    the server refuses them from anywhere else, and the page says so instead
@@ -127,24 +129,17 @@ function renderUpdateCheck(body) {
     case 'current':
       _updateShow('You have the newest GobboNet (' + (cur.version || '?') + ').', { kind: 'ok', notes: skipped });
       return;
-    case 'unverifiable': {
-      const newest = b.newest || {};
-      _updateShow('This copy of GobboNet cannot install updates itself, because it was built without the update signing key.' +
-        (newest.tag ? ' The newest release on GitHub is ' + newest.tag + '.' : ''), { kind: 'warn',
-        actions: [_updateLinkAction('OPEN RELEASES PAGE', newest.page_url || b.releases_page)].filter(Boolean) });
-      return;
-    }
   }
 
   const o = b.offer || {};
-  const what = o.hotfix
-    ? 'A fix for GobboNet ' + o.version + ' is out: build ' + o.build + ' (you have ' + (cur.build || '?') + ').'
-    : 'GobboNet ' + o.version + ' is out (you have ' + (cur.version || '?') + ').';
-  const page = _updateLinkAction('WHAT’S NEW', o.notes_url || o.page_url);
+  const what = 'GobboNet ' + o.version + ' is out (you have ' + (cur.version || '?') + ').';
+  const page = _updateLinkAction('WHAT’S NEW', o.page_url);
 
   if (b.status === 'manual') {
-    _updateShow(what + ' ' + (b.reason || ''), { kind: 'warn', notes: o.notes,
-      actions: [_updateLinkAction('OPEN RELEASE PAGE', o.page_url || b.releases_page), page].filter(Boolean) });
+    // Why it cannot be installed here: this copy's own reason, or the notes
+    // on the release (no file this copy can take).
+    _updateShow(what + ' ' + (b.reason || 'Get it from the release page.'), { kind: 'warn', notes: skipped,
+      actions: [_updateLinkAction('OPEN RELEASE PAGE', o.page_url || b.releases_page)].filter(Boolean) });
     return;
   }
   if (b.status !== 'available') {
@@ -154,10 +149,10 @@ function renderUpdateCheck(body) {
   const size = _updateSize(o.size);
   if (!b.on_this_pc) {
     _updateShow(what + ' Updates are installed from GobboNet on the PC it runs on; open ABOUT there to install it.',
-      { kind: 'ok', notes: o.notes, actions: [page].filter(Boolean) });
+      { kind: 'ok', notes: o.title, actions: [page].filter(Boolean) });
     return;
   }
-  _updateShow(what + (size ? ' The download is ' + size + '.' : ''), { kind: 'ok', notes: o.notes,
+  _updateShow(what + (size ? ' The download is ' + size + '.' : ''), { kind: 'ok', notes: o.title,
     actions: [{ label: 'UPDATE NOW', fill: true, onClick: () => installUpdate() }, page].filter(Boolean) });
 }
 
@@ -169,12 +164,10 @@ function updateConfirmText(body) {
   const size = _updateSize(o.size);
   // An AppImage is replaced whole, not the program inside it (1.8.0).
   const what = (b.install && b.install.kind === 'appimage') ? 'the GobboNet AppImage' : 'the gobbonet program file';
-  const head = o.hotfix
-    ? 'Install the fix for GobboNet ' + o.version + '?'
-    : 'Update GobboNet from ' + (cur.version || '?') + ' to ' + o.version + '?';
-  return head + '\n\n' +
-    'This downloads ' + (size || 'the release') + ' from GitHub, checks it against the GobboNet maintainer’s ' +
-    'signature, and replaces ' + what + ' (' + (cur.build || '?') + ' → ' + o.build + '). ' +
+  return 'Update GobboNet from ' + (cur.version || '?') + ' to ' + o.version + '?\n\n' +
+    'This downloads ' + (o.asset || 'the release') + (size ? ' (' + size + ')' : '') +
+    ' from GobboNet’s releases on GitHub, checks it against the SHA-256 GitHub lists for it, ' +
+    'makes sure the program in it starts and is ' + o.version + ', and replaces ' + what + '. ' +
     'Your chats, characters, models and settings are not touched.\n\n' +
     'Afterwards GobboNet restarts: a reply being written stops, the model loads again, and you sign in again.';
 }
@@ -182,14 +175,14 @@ function updateConfirmText(body) {
 async function installUpdate() {
   const b = _updateCheck;
   const o = b && b.offer;
-  if (!o || !o.build) return;
+  if (!o || !o.version || !o.tag) return;
   if (!confirm(updateConfirmText(b))) return;
   _updateShow('Starting the download…', { progress: 0 });
   try {
     const resp = await fetch(window.location.origin + '/update/install', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ build: o.build, serial: o.serial })
+      body: JSON.stringify({ version: o.version, tag: o.tag })
     });
     const out = await resp.json().catch(() => ({}));
     if (!resp.ok) throw new Error(out.error || ('HTTP ' + resp.status));

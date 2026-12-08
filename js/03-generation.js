@@ -353,6 +353,18 @@ function autoRerollFrozen(msg) {
    starts after one. */
 let _genStopRequested = false;
 
+/* The same stop, for the whole turn (1.8.2). Stop shows from the moment a
+   turn starts, so it can be pressed during the web search or the lore pass,
+   before there is a reply to stop: this is how the turn finds out, and ends
+   there. Cleared when a turn starts (beginTurn, js/10-chat.js). */
+let _turnStopRequested = false;
+
+/* Which part of a turn is running (1.8.2): 'prepare' (web search, lore) or
+   'reply'. Empty between turns. isGenerating is up for both; a few readers
+   need to tell them apart -- the server push, which a reply in progress
+   defers and a lore pass need not. */
+let turnPhase = '';
+
 /** Put a reply back to empty for the next try. */
 function _resetForReroll(thread, msg) {
   msg.content = '';
@@ -603,6 +615,8 @@ function makeStreamFeeder(assistantMsg, thread) {
         firstLogged = true;
       }
       lineBuf += text;
+      // Moved since its last write: the hide flush writes it (1.8.2).
+      if (typeof markThreadDirty === 'function') markThreadDirty(thread);
       const lines = lineBuf.split('\n');
       lineBuf = lines.pop() || '';
       for (const line of lines) {
@@ -669,8 +683,11 @@ function makeStreamFeeder(assistantMsg, thread) {
  * isn't available (file://, old fileserver) — callers then use the legacy
  * direct stream.
  */
-async function startGenerationJob(thread, requestBody) {
+async function startGenerationJob(thread, requestBody, key) {
   if (jobsAvailable === false) return null;
+  // The page's own key for this job (1.8.2), saved before this request: a
+  // POST whose answer was lost is found by it, never sent twice.
+  const keyQS = key ? `&key=${encodeURIComponent(key)}` : '';
   // The user's runtime limit rides along so the server enforces it too, and it
   // still holds once this tab is closed (roadmap 1.7.7 #4). Off sends nothing,
   // and a job with no limit has none. A server older than 1.7.7 ignores the
@@ -678,7 +695,7 @@ async function startGenerationJob(thread, requestBody) {
   const limitMin = (typeof cotTimeoutLimitMinutes === 'function') ? cotTimeoutLimitMinutes() : 0;
   const limitQS = limitMin > 0 ? `&max_runtime_s=${limitMin * 60}` : '';
   try {
-    const r = await privacyFetch(`${JOBS_URL}?thread=${encodeURIComponent(thread.id)}${limitQS}`, {
+    const r = await privacyFetch(`${JOBS_URL}?thread=${encodeURIComponent(thread.id)}${limitQS}${keyQS}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(requestBody)
@@ -699,6 +716,12 @@ async function startGenerationJob(thread, requestBody) {
     jobsAvailable = true;
     return j.id;
   } catch (err) {
+    // No answer, or a refused one: the job may exist all the same. Its key
+    // says (1.8.2).
+    if (key && typeof findJobByKey === 'function') {
+      const found = await findJobByKey(key);
+      if (found && found.id) { jobsAvailable = true; return found.id; }
+    }
     if (jobsAvailable === true) throw err;   // relay is known-good → surface the real error
     console.warn('[jobs] probe failed, falling back to direct stream this turn:', err.message);
     return null;                             // stays null → re-probe next send
@@ -711,10 +734,15 @@ async function startGenerationJob(thread, requestBody) {
  * surviving flaky moments) — but ~30s of continuous unreachability returns
  * 'unreachable' so the UI can tell the user to reload-and-reattach.
  */
-async function pollJobToCompletion(jobId, feeder, startOffset = 0) {
+async function pollJobToCompletion(jobId, feeder, startOffset = 0, opts = {}) {
   let offset = startOffset;
   let idleDelay = 120;
   let consecutiveFailures = 0;
+  // 1.8.2: opts.onPoll sees each poll's envelope (a lore pass reads "phase"
+  // from it to say when the model is still loading); opts.cancelSent says a
+  // cancel has gone out for a job that is not currentJob, so the loop looks
+  // for the end sooner, as it does for a reply.
+  const onPoll = (opts && typeof opts.onPoll === 'function') ? opts.onPoll : null;
   while (true) {
     let r, j;
     try {
@@ -735,10 +763,12 @@ async function pollJobToCompletion(jobId, feeder, startOffset = 0) {
       offset = (typeof j.next === 'number') ? j.next : offset;
       idleDelay = 120;
     }
+    if (onPoll) { try { onPoll(j); } catch (e) { /* a display hook never stops the poll */ } }
     const drained = (typeof j.size === 'number') ? (offset >= j.size) : !j.chunk_b64;
     if (j.status === 'running') {
       if (!drained) continue;                       // backlog: pull again immediately
-      const cancelPending = currentJob && currentJob.id === jobId && currentJob.cancelSent;
+      const cancelPending = (currentJob && currentJob.id === jobId && currentJob.cancelSent) ||
+                            !!(opts && typeof opts.cancelSent === 'function' && opts.cancelSent());
       await _wakeableSleep(j.chunk_b64 ? 90 : (cancelPending ? 120 : Math.min(idleDelay += 40, 450)));
       continue;
     }
@@ -749,8 +779,114 @@ async function pollJobToCompletion(jobId, feeder, startOffset = 0) {
     // tab was away. Absent on pre-timing fileservers; callers fall back.
     return { status: j.status, error: j.error, offset,
              startedAt: (typeof j.started_at === 'number') ? j.started_at : null,
-             updatedAt: (typeof j.updated_at === 'number') ? j.updated_at : null };
+             updatedAt: (typeof j.updated_at === 'number') ? j.updated_at : null,
+             // Why it ended (1.8.2): superseded, cancelled, expired, stalled,
+             // reply_start, not_ready, upstream, connection or shutdown; and
+             // the model server's own status code when it refused the request.
+             cause: (typeof j.cause === 'string') ? j.cause : null,
+             upstreamStatus: (typeof j.upstream_status === 'number') ? j.upstream_status : null };
   }
+}
+
+/* ================================================================
+   KEYED JOBS (1.8.2)
+
+   What a job needs when the page may be frozen or thrown away while it waits
+   -- which lore passes now are, and item 3 brings replies along. The page
+   picks a key BEFORE it sends the POST and saves it, so whatever happens next
+   it can find the job again:
+
+     startKeyedJob   POST /llm/jobs?key=...   the same key twice is the same
+                                              job, never a second generation
+     findJobByKey    GET  /llm/jobs?key=...   the job a key started, for a page
+                                              that never received the answer
+     cancelJob       POST /llm/jobs/<id>/cancel
+     ackJob          DELETE /llm/jobs/<id>    done with it; the server forgets it
+
+   The POST answers at once. Waking a stood-down model is the job's wait, not
+   the request's, and a poll says "phase":"loading" while it lasts.
+================================================================ */
+
+/** A fresh job key. crypto.randomUUID needs a secure context, and a phone on
+ *  the LAN reaches GobboNet over plain http; getRandomValues does not. */
+function newJobKey() {
+  try {
+    if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function' &&
+        (typeof isSecureContext === 'undefined' || isSecureContext)) return crypto.randomUUID();
+  } catch (_) {}
+  const b = new Uint8Array(16);
+  crypto.getRandomValues(b);
+  return Array.from(b, x => x.toString(16).padStart(2, '0')).join('');
+}
+
+/**
+ * Start a job under `opts.key`. Resolves to one of:
+ *   { id, existing }          started (or found: the key was already in use)
+ *   { unavailable: true }     no jobs route here (file://, an old server)
+ *   { status, error }         refused: HTTP status and the server's words
+ *   { networkError }          no answer -- it may or may not have arrived;
+ *                             findJobByKey(key) settles which
+ * Never throws.
+ */
+async function startKeyedJob(threadId, requestBody, opts) {
+  opts = opts || {};
+  if (jobsAvailable === false) return { unavailable: true };
+  let qs = 'thread=' + encodeURIComponent(threadId || '') + '&key=' + encodeURIComponent(opts.key);
+  if (opts.kind) qs += '&kind=' + encodeURIComponent(opts.kind);
+  if (opts.maxRuntimeS > 0) qs += '&max_runtime_s=' + Math.round(opts.maxRuntimeS);
+  let r;
+  try {
+    r = await privacyFetch(`${JOBS_URL}?${qs}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(requestBody)
+    });
+  } catch (err) {
+    return { networkError: err };
+  }
+  if (r.status === 404 || r.status === 405) {
+    jobsAvailable = false;
+    console.log('[jobs] /llm/jobs not available — using the direct stream');
+    return { unavailable: true };
+  }
+  if (r.status === 401) {
+    try { noteLocked({ status: 401, url: JOBS_URL }); } catch (_) {}
+    return { status: 401, error: 'signed out' };
+  }
+  if (!r.ok) {
+    const body = await r.text().catch(() => '');
+    return { status: r.status, error: body.slice(0, 300) };
+  }
+  let j = null;
+  try { j = await r.json(); } catch (_) {}
+  if (!j || !j.id) return { status: r.status, error: 'malformed response' };
+  jobsAvailable = true;
+  return { id: j.id, existing: !!j.existing };
+}
+
+/** The job `key` started: its poll envelope, { status: 'lost' } when the
+ *  server has no such key, or null when the server could not be asked. */
+async function findJobByKey(key) {
+  try {
+    const r = await privacyFetch(`${JOBS_URL}?key=${encodeURIComponent(key)}`, { cache: 'no-store' });
+    if (r.status === 404) return { status: 'lost' };
+    if (!r.ok) return null;
+    const j = await r.json();
+    return (j && j.id) ? j : null;
+  } catch (_) { return null; }
+}
+
+function cancelJob(jobId) {
+  if (!jobId) return Promise.resolve();
+  // Tiny JSON body: some HTTP stacks 411 a bodyless POST; '{}' is universal.
+  return privacyFetch(`${JOBS_URL}/${encodeURIComponent(jobId)}/cancel`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}'
+  }).catch(() => {});
+}
+
+function ackJob(jobId) {
+  if (!jobId) return Promise.resolve();
+  return privacyFetch(`${JOBS_URL}/${encodeURIComponent(jobId)}`, { method: 'DELETE' }).catch(() => {});
 }
 
 /**
@@ -769,12 +905,23 @@ async function runGenerationStream(thread, assistantMsg, requestBody, opts = {})
   let errored = false, aborted = false, errorMessage = null, errorObj = null;
 
   let jobId = opts.resumeJobId || null;
+  let jobKey = null;
   if (!jobId && requestBody) {
+    // The job's key first, committed with the reply slot (1.8.2): a page that
+    // is frozen or discarded while the POST is out comes back to a key it can
+    // find the job by, instead of a reply nobody collects.
+    if (jobsAvailable !== false && IS_SERVED && typeof newJobKey === 'function') {
+      jobKey = newJobKey();
+      thread.pendingJob = { key: jobKey, startedAt: Date.now() };
+      if (typeof saveNow === 'function') await saveNow(thread);
+    }
     try {
-      jobId = await startGenerationJob(thread, requestBody);
+      jobId = await startGenerationJob(thread, requestBody, jobKey);
     } catch (err) {
+      if (jobKey) delete thread.pendingJob;
       return { errored: true, aborted: false, errorMessage: err.message, errorObj: err, jobMode: true };
     }
+    if (!jobId && jobKey) delete thread.pendingJob;   // no jobs route: streamed below, as before
   }
 
   if (jobId) {
@@ -782,7 +929,9 @@ async function runGenerationStream(thread, assistantMsg, requestBody, opts = {})
     // Breadcrumbs for resume-after-navigation. Persisted immediately: if the
     // user navigates one second from now, these are what boot follows back.
     assistantMsg.jobId = jobId;
-    thread.pendingJob = { id: jobId, startedAt: Date.now() };
+    const prior = thread.pendingJob || {};
+    thread.pendingJob = { id: jobId, startedAt: prior.startedAt || Date.now() };
+    if (prior.key || jobKey) thread.pendingJob.key = prior.key || jobKey;
     saveState({ skipServerSchedule: true, thread });
     renderSidebar();   // surface the generating dot right away
 
@@ -811,10 +960,16 @@ async function runGenerationStream(thread, assistantMsg, requestBody, opts = {})
     // 'unreachable' keeps the breadcrumb ON PURPOSE: the job is likely still
     // running server-side and a reload should re-attach. Every other outcome
     // is terminal — clear the markers and ack so the spool gets cleaned up.
+    //
+    // The ack waits for the reply to be on disk (1.8.2): until a committed
+    // write has the whole reply, the server's transcript is the copy a
+    // reloaded page replays. Acknowledging at once left a window in which the
+    // job was gone and the page's copy was the last 2.5-second save.
     if (res.status !== 'unreachable') {
       delete thread.pendingJob;
       delete assistantMsg.jobId;
-      privacyFetch(`${JOBS_URL}/${encodeURIComponent(jobId)}`, { method: 'DELETE' }).catch(() => {});
+      if (typeof ackJobAfterSave === 'function') ackJobAfterSave(thread, jobId);
+      else privacyFetch(`${JOBS_URL}/${encodeURIComponent(jobId)}`, { method: 'DELETE' }).catch(() => {});
     }
     if (currentJob && currentJob.id === jobId) currentJob = null;
     return { errored, aborted, errorMessage, errorObj, jobMode: true,

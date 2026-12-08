@@ -21,7 +21,9 @@
 package engine
 
 import (
+	"archive/tar"
 	"archive/zip"
+	"compress/gzip"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -37,7 +39,7 @@ import (
 
 // Pin is the engine build every GobboNet artifact is supposed to carry.
 type Pin struct {
-	Build  string // e.g. "b10456"
+	Build  string // e.g. "b12774"
 	Asset  string // the release asset filename
 	SHA256 string // lower-case hex
 	URL    string
@@ -86,7 +88,10 @@ func ParsePin(path string) (Pin, error) {
 	case "windows":
 		asset, shaKey = "llama-"+build+"-bin-win-vulkan-x64.zip", "WIN_GPU_SHA256"
 	case "linux":
-		asset, shaKey = "llama-"+build+"-bin-ubuntu-vulkan-x64.zip", "GPU_SHA256"
+		// .tar.gz: upstream has never published a Linux .zip, so this used to
+		// ask for a file that does not exist and `gobbonet engine install`
+		// failed with a 404 on every Linux machine (fixed 1.8.2).
+		asset, shaKey = "llama-"+build+"-bin-ubuntu-vulkan-x64.tar.gz", "GPU_SHA256"
 	default:
 		return Pin{}, fmt.Errorf("no pinned llama.cpp build for %s; install one yourself and "+
 			"point server_exe at it", runtime.GOOS)
@@ -180,7 +185,7 @@ func Install(pin Pin, dir string, progress func(string)) (string, error) {
 	defer os.Remove(archive)
 
 	say("extracting")
-	if err := unzip(archive, dir); err != nil {
+	if err := extract(archive, dir); err != nil {
 		return "", err
 	}
 
@@ -268,6 +273,99 @@ func sha256File(path string) (string, error) {
 	return hex.EncodeToString(h.Sum(nil)), nil
 }
 
+// extract unpacks the archive by its kind: upstream publishes its Windows
+// builds as .zip and its Linux builds as .tar.gz.
+func extract(archive, dir string) error {
+	switch {
+	case strings.HasSuffix(archive, ".zip"):
+		return unzip(archive, dir)
+	case strings.HasSuffix(archive, ".tar.gz"), strings.HasSuffix(archive, ".tgz"):
+		return untarGz(archive, dir)
+	}
+	return fmt.Errorf("do not know how to unpack %s", filepath.Base(archive))
+}
+
+// untarGz extracts a .tar.gz into dir, flattened the way unzip flattens.
+//
+// Upstream's Linux archives keep everything under llama-<build>/, and carry
+// each shared library under three names: the file itself and two symlinks for
+// its soname (libllama.so -> libllama.so.1 -> libllama.so.1.1.0). llama-server
+// is linked against the middle name, so the links have to come too. A link is
+// made only when it points at a plain name in the same folder: a target with a
+// separator or "..", like an entry name with one, could reach outside dir, and
+// nothing upstream ships needs one. Hard links, devices and the rest are left
+// out; an engine archive has none.
+func untarGz(archive, dir string) error {
+	f, err := os.Open(archive)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	gz, err := gzip.NewReader(f)
+	if err != nil {
+		return fmt.Errorf("%s is not a gzip archive: %w", filepath.Base(archive), err)
+	}
+	defer gz.Close()
+
+	tr := tar.NewReader(gz)
+	for {
+		h, err := tr.Next()
+		if err == io.EOF {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		// Same zip-slip rule as unzip: the name comes out of a downloaded file.
+		name := strings.ReplaceAll(h.Name, "\\", "/")
+		if strings.Contains(name, "..") || strings.HasPrefix(name, "/") {
+			continue
+		}
+		base := filepath.Base(filepath.FromSlash(strings.TrimSuffix(name, "/")))
+		if base == "." || base == string(filepath.Separator) || base == "" {
+			continue
+		}
+		target := filepath.Join(dir, base)
+		switch h.Typeflag {
+		case tar.TypeReg:
+			// Removed first, so an old symlink of the same name is replaced
+			// rather than written through.
+			_ = os.Remove(target)
+			mode := os.FileMode(0o644)
+			if h.FileInfo().Mode()&0o111 != 0 || looksExecutable(base) {
+				mode = 0o755
+			}
+			out, err := os.OpenFile(target, os.O_CREATE|os.O_EXCL|os.O_WRONLY, mode)
+			if err != nil {
+				return err
+			}
+			_, cerr := io.Copy(out, tr)
+			if err := out.Close(); cerr == nil {
+				cerr = err
+			}
+			if cerr != nil {
+				return cerr
+			}
+		case tar.TypeSymlink:
+			link := h.Linkname
+			if link == "" || link == "." || link == ".." || strings.ContainsAny(link, "/\\") {
+				continue
+			}
+			_ = os.Remove(target)
+			if err := os.Symlink(link, target); err != nil {
+				return err
+			}
+		}
+	}
+}
+
+// looksExecutable is modeFor's name rule, for archives that do not record a
+// mode the way a zip from Windows does not.
+func looksExecutable(base string) bool {
+	name := strings.ToLower(base)
+	return strings.HasPrefix(name, "llama-") || strings.Contains(name, ".so")
+}
+
 // unzip extracts into dir, flattening the archive's own top-level folder.
 //
 // Upstream's archives put everything under build/bin/, and the rest of GobboNet
@@ -320,8 +418,7 @@ func modeFor(f *zip.File) os.FileMode {
 	if m := f.Mode(); m&0o111 != 0 {
 		return 0o755
 	}
-	name := strings.ToLower(filepath.Base(f.Name))
-	if strings.HasPrefix(name, "llama-") || strings.Contains(name, ".so") {
+	if looksExecutable(filepath.Base(f.Name)) {
 		return 0o755
 	}
 	return 0o644

@@ -187,7 +187,8 @@ func (s *Server) configFileGet(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var env []string
-	for _, key := range []string{"LLM_URL", "SEARCH_URL", "EMBED_URL", "LLM_API_KEY", "LISTEN_HOST", "LISTEN_PORT",
+	for _, key := range []string{"LLM_URL", "SEARCH_PROVIDER", "SEARCH_WIKIPEDIA_LANG", "SEARCH_SEARXNG_URL", "SEARCH_URL",
+		"EMBED_URL", "LLM_API_KEY", "LISTEN_HOST", "LISTEN_PORT",
 		"SERVER_EXE", "MODEL_DIR", "WEB_ROOT", "DATA_DIR", "CTX_SIZE", "GPU_LAYERS", "KV_CACHE_TYPE", "ACCESS_SECRET"} {
 		for _, prefix := range []string{"GOBBONET_", "GEMMA_"} {
 			if os.Getenv(prefix+key) != "" {

@@ -85,12 +85,13 @@ func borrowBuckets(c, bundled *Catalog) int {
 }
 
 // withBundledBuckets fills a remote or cached catalogue's missing buckets, its
-// missing MoE allowances (moe.go) and its missing pins (pins.go) from the
-// bundled models.ini, and says so in the notes.
+// missing MoE allowances (moe.go), its missing pins (pins.go) and its missing
+// older-model marks (legacy.go) from the bundled models.ini, and says so in
+// the notes.
 func withBundledBuckets(c *Catalog, bundledPath string, notes []string) []string {
 	needs := false
 	for _, e := range c.Entries {
-		if len(e.BucketTags()) == 0 || (e.MoEMinVRAM == 0 && e.MinRAM == 0) || e.SHA256 == "" {
+		if len(e.BucketTags()) == 0 || (e.MoEMinVRAM == 0 && e.MinRAM == 0) || e.SHA256 == "" || !e.legacyStated {
 			needs = true
 			break
 		}
@@ -116,6 +117,9 @@ func withBundledBuckets(c *Catalog, bundledPath string, notes []string) []string
 	}
 	if n := borrowPins(c, bundled); n > 0 {
 		notes = append(notes, fmt.Sprintf("took the SHA-256 pin for %d model(s) from the bundled list", n))
+	}
+	if n := borrowLegacy(c, bundled); n > 0 {
+		notes = append(notes, fmt.Sprintf("took the older-model mark for %d model(s) from the bundled list", n))
 	}
 	return notes
 }

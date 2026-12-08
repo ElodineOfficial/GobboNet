@@ -144,7 +144,7 @@
       <input type="file" id="attach-input" multiple style="display:none" onchange="onAttachInput(this)">
       <button class="attach-btn" id="attach-btn" onclick="document.getElementById('attach-input').click()" title="Attach files (or drag & drop onto the chat)">&#128206;</button>
       <textarea id="msg-input" placeholder="Type your message... (Enter to send, Shift+Enter for newline)" rows="1"></textarea>
-      <button class="search-toggle" id="search-toggle" onclick="toggleSearch()" title="Web search is off on this device. Click to search online before each message." aria-pressed="false">&#128269;</button>
+      <button class="search-toggle" id="search-toggle" onclick="toggleSearch()" title="Web search is off on this device. Click to look each message up online first." aria-pressed="false">&#128269;</button>
       <button class="btn btn-fill" id="send-btn" onclick="sendMessage()">Send</button>
       <button class="btn" id="stop-btn" onclick="stopGeneration()" style="display:none;">Stop</button>
     </div>
@@ -380,21 +380,37 @@
       <div class="form-hint">Off, an HTML preview waits for <strong>RUN SCRIPTS</strong>; either way it cannot reach the internet or GobboNet.</div>
     </div>
 
-    <div class="form-group">
-      <label for="set-apikey">Search API Key (web search)</label>
-      <!-- autocomplete="new-password": this is an API key, not a sign-in.
-           Without it Chrome's password manager counted this field as the
-           page's login password, filled the GobboNet password into it on
-           load, and the saved username into the conversation search. "off"
-           does not stop that -- Chrome ignores it on password fields. -->
-      <input type="password" id="set-apikey" autocomplete="new-password" placeholder="Get a free key at ollama.com/settings/keys">
-      <div style="margin-top:6px; display:flex; gap:8px; align-items:center;">
-        <button class="btn btn-sm" type="button" onclick="testSearchConnection()">Test Connection</button>
-        <span id="search-test-status" style="font-size:12px;color:var(--cyan-dim);"></span>
+    <!-- 1.8.2: Web Search. Where the search button looks things up, read from
+         /search/settings when CONFIG opens and saved on its own button, never
+         by SAVE. A server setting, like Model Folders: one choice for every
+         device, made on the PC GobboNet runs on (internal/server/search.go);
+         another device sees it and can TEST it. Replaces 1.8.1's per-device
+         Ollama key: Ollama's search is no longer free. -->
+    <div class="form-group" id="web-search-group" style="margin-top:12px; padding:12px; border:1px solid rgba(0,243,255,0.18); border-radius:var(--radius); background:rgba(0,243,255,0.02);">
+      <label for="set-search-provider">&#128269; Web Search</label>
+      <div class="form-hint" style="margin-top:2px;margin-bottom:10px;">Where &#128269; looks things up: free, with no account or key.<button type="button" class="tip-btn" aria-label="More about Web Search" aria-describedby="tip-web-search" aria-expanded="false">?</button></div>
+      <div class="tip-body" id="tip-web-search" hidden>Nothing is searched until you switch &#128269; on, on the device you are typing on; then each message you send is looked up first. The PC GobboNet runs on does the searching, so a phone searches the same way. <strong>Wikipedia</strong> is run by the Wikimedia Foundation, a non-profit: the key words of each message go from this PC to that Wikipedia and nowhere else. It knows people, places, history and science, but not the news. <strong>SearXNG</strong> is a search engine you run yourself that asks the big ones for you, for the whole web; docs/SEARXNG.md, in the GobboNet ZIP and on its GitHub page, sets one up in a few minutes. These are <code>search_provider</code>, <code>search_wikipedia_lang</code> and <code>search_searxng_url</code> in <code>config.toml</code>, and can be changed only on the PC GobboNet runs on.</div>
+      <select id="set-search-provider" onchange="showSearchProviderFields()">
+        <option value="wikipedia">Wikipedia &mdash; built in</option>
+        <option value="searxng">SearXNG &mdash; your own, the whole web</option>
+        <option value="off">Off &mdash; never search</option>
+      </select>
+      <div id="search-wikipedia-row" style="margin-top:10px;">
+        <label for="set-search-wikipedia-lang">Wikipedia language</label>
+        <input type="text" id="set-search-wikipedia-lang" spellcheck="false" autocomplete="off" maxlength="40" placeholder="en">
+        <div class="form-hint">The code at the start of its address: en, de, fr, es, ja, simple&hellip;</div>
       </div>
-      <pre id="search-test-output" style="display:none; margin-top:8px; max-height:200px; overflow:auto; font-size:11px; padding:8px; background:var(--black); border:1px solid var(--border); border-radius:var(--radius); color:var(--cyan-mid);"></pre>
-      <div class="form-hint">Web search needs a free key from ollama.com/settings/keys.<button type="button" class="tip-btn" aria-label="More about the search key" aria-describedby="tip-search-key" aria-expanded="false">?</button></div>
-      <div class="tip-body" id="tip-search-key" hidden>Free key from ollama.com/settings/keys. GobboNet passes each search to ollama.com with your key and keeps neither; with search off, nothing is sent. llama.cpp itself is fully offline.</div>
+      <div id="search-searxng-row" style="margin-top:10px;">
+        <label for="set-search-searxng-url">SearXNG address</label>
+        <input type="text" id="set-search-searxng-url" spellcheck="false" autocomplete="off" maxlength="300" placeholder="http://127.0.0.1:8888">
+        <div class="form-hint">The address you open it at. Its settings must allow JSON; docs/SEARXNG.md shows how.</div>
+      </div>
+      <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:10px;">
+        <button class="btn btn-sm" id="search-settings-save" type="button" onclick="saveSearchSettings()">SAVE WEB SEARCH</button>
+        <button class="btn btn-sm" id="search-test-btn" type="button" onclick="testSearchConnection()">TEST</button>
+      </div>
+      <div class="standdown-status" id="search-test-status" aria-live="polite"></div>
+      <pre id="search-test-output" style="display:none; margin-top:8px; max-height:200px; overflow:auto; font-size:11px; padding:8px; background:var(--black); border:1px solid var(--border); border-radius:var(--radius); color:var(--cyan-mid); white-space:pre-wrap;"></pre>
     </div>
 
     <div class="form-group" style="margin-top:12px; padding:12px; border:1px solid var(--green-dim); border-radius:var(--radius); background:rgba(0,255,65,0.03);">
@@ -626,7 +642,7 @@
     <div class="form-group" style="margin-top:12px; padding:12px; border:1px solid rgba(0,243,255,0.18); border-radius:var(--radius); background:rgba(0,243,255,0.02);">
       <label>&#128221; Lore Compression</label>
       <div class="form-hint" style="margin-top:2px;margin-bottom:10px;">How long summarising older messages may take before your message goes without it.<button type="button" class="tip-btn" aria-label="More about the Lore Compression time limit" aria-describedby="tip-lore-timeout" aria-expanded="false">?</button></div>
-      <div class="tip-body" id="tip-lore-timeout" hidden>When a chat outgrows the model's context, the oldest messages are summarised into the lore log before your message is sent. If that takes longer than this, it is cancelled so your message can go through &mdash; and those oldest messages leave the context without a summary. Slow or CPU-only computers may need longer.</div>
+      <div class="tip-body" id="tip-lore-timeout" hidden>When a chat outgrows the model's context, the oldest messages are summarised into the lore log before your message is sent. If that takes longer than this, it is cancelled so your message can go through &mdash; and those oldest messages leave the context without a summary. Slow or CPU-only computers may need longer. The time counts from when the model is ready, so reloading it after a break does not use any of it, and a summary that is under way carries on while you are in another tab or app. If it is interrupted &mdash; you press Stop, leave, or the server restarts &mdash; nothing is lost: the messages stay and the next message tries again.</div>
       <div style="display:flex;align-items:center;gap:8px;">
         <span style="font-size:12px;color:rgba(255,255,255,0.5);">Give up after:</span>
         <input type="number" id="set-lore-timeout" min="5" step="5" value="45" style="width:62px;text-align:center;font-size:13px;">
@@ -705,7 +721,9 @@
       <div class="tip-body" id="tip-privacy" hidden>llama.cpp runs 100% offline &mdash; no accounts, no telemetry, no tracking.
         Your model and conversations never leave your machine.
         Two things can reach the internet, both optional and both listed here:
-        the web search proxy, which you control with the search toggle, and the
+        web search, which each device switches on with &#128269; and which looks
+        things up on Wikipedia, your own SearXNG or nowhere, as Web Search above
+        says, and the
         model catalogue above, which is a plain download of a public list with
         nothing about you or your hardware attached. Turn it off in
         <code>config.toml</code> with <code>model_catalog_remote = false</code>.
@@ -769,6 +787,13 @@
         <button class="btn btn-sm" type="button" data-kind="size" data-value="medium" onclick="setCatalogFilter('size','medium')" title="Needs 9 to 16 GB of GPU memory">MEDIUM</button>
         <button class="btn btn-sm" type="button" data-kind="size" data-value="heavy" onclick="setCatalogFilter('size','heavy')" title="Needs more than 16 GB of GPU memory">HEAVY</button>
         <button class="btn btn-sm" type="button" data-kind="size" data-value="moe" onclick="setCatalogFilter('size','moe')" title="Mixture of Experts: big models that also run on a smaller card beside system RAM">MOE</button>
+      </div>
+      <!-- 1.8.2: the models launch.bat's menu keeps under OLDER MODELS. Shown
+           only when the catalogue has one (showCatalogFilters). -->
+      <div id="model-catalog-list-row" style="display:none;align-items:center;gap:10px;flex-wrap:wrap;margin-top:8px;">
+        <span style="font-size:12px;color:rgba(255,255,255,0.5);min-width:38px;">List:</span>
+        <button class="btn btn-sm" type="button" data-kind="list" data-value="current" onclick="setCatalogFilter('list','current')">CURRENT MODELS</button>
+        <button class="btn btn-sm" type="button" data-kind="list" data-value="older" onclick="setCatalogFilter('list','older')" title="Models from earlier releases, kept for setups that already use them">OLDER MODELS</button>
       </div>
     </div>
 
@@ -1951,23 +1976,23 @@ gobbo.tool(&#39;roll_dice&#39;, {
             <div class="dl-bar" id="about-update-bar-wrap" hidden><i id="about-update-bar"></i></div>
             <div class="about-update-actions" id="about-update-actions"></div>
           </div>
-          <div class="form-hint" id="about-update-hint">GitHub is asked only when you press CHECK FOR UPDATES, and only releases the maintainer signed are installed.<button type="button" class="tip-btn" aria-label="More about updates" aria-describedby="tip-update" aria-expanded="false">?</button></div>
-          <div class="tip-body" id="tip-update" hidden>CHECK FOR UPDATES asks GitHub for the list of GobboNet releases. Nothing about
-            you or this install is sent; the comparison happens here. UPDATE NOW asks
-            first, then downloads the release, checks it against an update file signed
-            with the GobboNet maintainer's key, which is built into this program, and
-            replaces the gobbonet program file. Nothing older than the version you have
-            is ever installed; a later build of the same version, a fix, is. Your
-            chats, characters, models and settings are not touched. Updates are
-            installed from the PC GobboNet runs on; a phone can check. A copy installed
-            from a .deb or .rpm package is updated with the new package instead.
-            <code>update_releases_url</code> in <code>config.toml</code> points the check
-            elsewhere, or empty switches it off.</div>
+          <div class="form-hint" id="about-update-hint">GitHub is asked only when you press CHECK FOR UPDATES, and updates come only from GobboNet's own releases there.<button type="button" class="tip-btn" aria-label="More about updates" aria-describedby="tip-update" aria-expanded="false">?</button></div>
+          <div class="tip-body" id="tip-update" hidden>CHECK FOR UPDATES asks GitHub for the list of GobboNet releases
+            (ElodineOfficial/gobbonet). Nothing about you or this install is sent; the
+            comparison happens here. UPDATE NOW asks first, then downloads the release's
+            file from GitHub, checks it against the SHA-256 GitHub lists for it, makes
+            sure the program in it starts and is the version the release says, and
+            replaces the gobbonet program file. Only a higher version than the one you
+            have is ever installed. Your chats, characters, models and settings are not
+            touched. Updates are installed from the PC GobboNet runs on; a phone can
+            check. A copy installed from a .deb or .rpm package is updated with the new
+            package instead. <code>update_releases_url = ""</code> in
+            <code>config.toml</code> switches it off.</div>
         </div>
 
         <div style="padding:10px 12px;border:1px solid rgba(0,255,65,0.15);border-radius:var(--radius);background:rgba(0,255,65,0.03);">
           <div style="color:var(--green-neon);font-size:11px;font-weight:700;letter-spacing:1px;margin-bottom:6px;">&#128274; PRIVATE BY DESIGN</div>
-          <div style="color:rgba(255,255,255,0.55);line-height:1.6;">No accounts, no telemetry, no cloud round-trips. Two downloads get you set up &mdash; llama.cpp and whichever model you pick &mdash; and after that you can unplug the internet and it keeps working. The only network calls left are ones you ask for: the optional web-search proxy, CHECK FOR UPDATES when you press it, and reaching the chat from another device on your own network.</div>
+          <div style="color:rgba(255,255,255,0.55);line-height:1.6;">No accounts, no telemetry, no cloud round-trips. Two downloads get you set up &mdash; llama.cpp and whichever model you pick &mdash; and after that you can unplug the internet and it keeps working. The only network calls left are ones you ask for: optional web search on Wikipedia or your own SearXNG, CHECK FOR UPDATES when you press it, and reaching the chat from another device on your own network.</div>
         </div>
 
         <div style="padding:12px 14px;border:1px solid rgba(0,243,255,0.12);border-radius:var(--radius);background:rgba(0,243,255,0.02);">

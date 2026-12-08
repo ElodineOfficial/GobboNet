@@ -31,12 +31,22 @@ const CONFIG = HTML.slice(a, b);
 const IDS_178 = ["settings-modal", "tip-avatar-size", "set-avatar-scale", "avatar-scale-val", "tip-reply-delivery", "set-stream-replies", "tip-auto-scroll", "tip-auto-continue", "set-auto-continue-delay", "set-auto-continue-max", "tip-sticky-cards", "set-sticky-cards", "tip-personas-moved", "set-apikey", "search-test-status", "search-test-output", "tip-search-key", "prompt-order-group", "tip-prompt-order", "set-retrieval-near-end", "tip-prompt-order-switch", "tip-performance", "perf-ctx", "perf-gpu", "tip-gpu-layers", "perf-kv", "perf-status", "lan-group", "tip-phone", "lan-addr-list", "lan-addr-note", "tip-lan-addresses", "lan-host", "lan-port", "lan-preview", "lan-save", "lan-status", "network-hosts-group", "tip-network-hosts", "set-network-hosts", "tip-network-hosts-scope", "network-hosts-save", "network-hosts-status", "config-file-group", "tip-config-file", "config-file-path", "config-file-open", "config-file-editor", "config-file-text", "config-file-notes", "config-file-save", "config-file-reload", "config-file-undo", "config-file-status", "tip-remote-images", "set-allow-remote-images", "tip-cot-timeout", "set-cot-timeout-enabled", "cot-timeout-timer-wrap", "set-cot-timeout-minutes", "tip-lore-timeout", "set-lore-timeout", "add-model-block", "add-model-unavailable", "standdown-group", "tip-standdown", "standdown-row", "set-standdown-minutes", "standdown-apply", "standdown-status", "tip-privacy"];
 const LABELS_178 = ["Avatar Size", "Reply Delivery", "Stream replies as they're written", "Follow, but let go  stops as soon as you scroll up or touch the messages (default)", "Always follow  stays glued to the newest text. You won't be able to read back until the reply finishes.", "Don't follow  the view never moves on its own. Use the jump button to catch up.", "Auto-Continue", "Character Editor", "Sticky character editor", "Search API Key (web search)", "Prompt Order  less work per message", "Put lorebook snippets just before my newest message", "Performance  llama.cpp tuning", "Context size (tokens)", "GPU layers", "KV cache type", "Phone  Other Devices", "Answer on", "Port", "Network access  custom hostnames", "Config File  config.toml", "Remote Images In Cards", "Allow remote images", "Infinite Runtime Bug Fix", "Enable auto-cull", "Lore Compression", "Add a Model", "Idle Stand-Down", "Privacy Status"];
 
+// Removed on purpose since 1.7.8, and nothing else: 1.8.2 took out the Ollama
+// search key with Ollama's search (no longer free), and its note. Web Search
+// (1.8.2) is where that box was, and keeps its TEST status and output.
+const REMOVED_182 = ['set-apikey', 'tip-search-key'];
+const REMOVED_LABELS_182 = ['Search API Key (web search)'];
+const IDS_182 = ['web-search-group', 'tip-web-search', 'set-search-provider', 'search-wikipedia-row', 'set-search-wikipedia-lang',
+  'search-searxng-row', 'set-search-searxng-url', 'search-settings-save', 'search-test-btn'];
+const ADDED_182 = ['Web Search', 'Wikipedia language', 'SearXNG address'];
+
 console.log('\n=== A. nothing lost, nothing doubled ===');
 {
   const ids = [...CONFIG.matchAll(/\bid="([^"]+)"/g)].map(m => m[1]);
-  const missing = IDS_178.filter(id => !ids.includes(id));
+  ok(REMOVED_182.every(id => !ids.includes(id)), '1.8.2 removed the search key box: ' + REMOVED_182.join(', '));
+  const missing = IDS_178.filter(id => !REMOVED_182.includes(id) && !ids.includes(id));
   ok(missing.length === 0, `all ${IDS_178.length} ids from 1.7.8 are still in CONFIG`, missing);
-  const twice = IDS_178.filter(id => ids.filter(x => x === id).length !== 1);
+  const twice = IDS_178.filter(id => !REMOVED_182.includes(id) && ids.filter(x => x === id).length !== 1);
   ok(twice.length === 0, 'each exactly once', twice);
   // Added on purpose since 1.7.9: When GobboNet Starts (1.8.0, PR #58).
   // And Model Folders (1.8.0, issue #68).
@@ -58,12 +68,14 @@ console.log('\n=== A. nothing lost, nothing doubled ===');
     // And the Files Panel box (1.8.0).
     'files-panel-group', 'tip-files-panel', 'set-files-auto-open', 'set-files-fold', 'set-files-run-scripts'];
   ok(IDS_180.every(id => ids.filter(x => x === id).length === 1), `the ${IDS_180.length} ids added in 1.8.0 are there, once each`, IDS_180.filter(id => !ids.includes(id)));
-  const extra = ids.filter(id => !IDS_178.includes(id) && !IDS_180.includes(id));
+  ok(IDS_182.every(id => ids.filter(x => x === id).length === 1), `the ${IDS_182.length} ids added in 1.8.2 (Web Search) are there, once each`, IDS_182.filter(id => !ids.includes(id)));
+  const extra = ids.filter(id => !IDS_178.includes(id) && !IDS_180.includes(id) && !IDS_182.includes(id));
   ok(extra.every(id => id.startsWith('cfg-')), 'the only other new ids are cfg-* (sections, search, the tour box)', extra);
   const labels = [...CONFIG.matchAll(/<label[^>]*>([\s\S]*?)<\/label>/g)]
     .map(m => m[1].replace(/&[#\w]+;|<[^>]+>/g, '').trim());
-  const lost = LABELS_178.filter(l => !labels.includes(l));
-  ok(lost.length === 0, `all ${LABELS_178.length} labels are unchanged: nothing renamed`, lost);
+  const lost = LABELS_178.filter(l => !REMOVED_LABELS_182.includes(l) && !labels.includes(l));
+  ok(lost.length === 0, `all ${LABELS_178.length - REMOVED_LABELS_182.length} labels kept are unchanged: nothing renamed`, lost);
+  ok(REMOVED_LABELS_182.every(l => !labels.includes(l)), 'and the search key\'s label went with it (1.8.2)');
   // Added on purpose since 1.7.8, and nothing else: the tour's replay box (step 11).
   const ADDED_179 = ['Tour'];
   ok(ADDED_179.every(l => labels.includes(l)), 'the 1.7.9 additions are there: ' + ADDED_179.join(', '));
@@ -77,7 +89,9 @@ console.log('\n=== A. nothing lost, nothing doubled ===');
     'Files Panel', 'Open the panel when a reply writes a file (on a wide screen)',
     'Fold long files in the chat (the panel shows them whole)', 'Run scripts in previews without asking'];
   ok(ADDED_180.every(l => labels.includes(l)), 'the 1.8.0 additions are there: ' + ADDED_180.join(', '));
-  ok(labels.length === LABELS_178.length + ADDED_179.length + ADDED_180.length, 'and no other label was added or doubled', labels.length);
+  ok(ADDED_182.every(l => labels.includes(l)), 'the 1.8.2 additions are there: ' + ADDED_182.join(', '));
+  ok(labels.length === LABELS_178.length - REMOVED_LABELS_182.length + ADDED_179.length + ADDED_180.length + ADDED_182.length,
+     'and no other label was added or doubled', labels.length);
 }
 
 console.log('\n=== B. the sections ===');
@@ -102,7 +116,7 @@ const SECTIONS = [
   };
   const PLACES = {
     basics: ['&#128100; Avatar Size', '&#128172; Reply Delivery', '&#127760; When GobboNet Starts', 'your persona card', '&#129517; Tour'],
-    chat: ['&#9906; Character Editor', '&#8635; Auto-Continue', '&#128260; Model Switching', '&#128295; Card Tools', 'Search API Key (web search)', 'Remote Images In Cards'],
+    chat: ['&#9906; Character Editor', '&#8635; Auto-Continue', '&#128260; Model Switching', '&#128295; Card Tools', '&#128269; Web Search', 'Remote Images In Cards'],
     model: ['&#128229; Add a Model', '&#128193; Model Folders', 'Performance &mdash; llama.cpp tuning', '&#128268; Idle Stand-Down', '&#9201; Infinite Runtime Bug Fix'],
     network: ['&#128241; Phone &amp; Other Devices', 'Network access &mdash; custom hostnames'],
     advanced: ['Prompt Order &mdash; less work per message', '&#128221; Lore Compression', 'Config File &mdash; config.toml'],

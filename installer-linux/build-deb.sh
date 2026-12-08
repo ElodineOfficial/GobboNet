@@ -64,7 +64,7 @@ OUT="$(pwd)/dist"
 # one-off build someone asked for on the command line.
 _env_llama_build="${LLAMA_BUILD:-}"
 [ -f "$ROOT/engine.sha256" ] && . "$ROOT/engine.sha256"
-LLAMA_BUILD="${_env_llama_build:-${LLAMA_BUILD:-b10456}}"
+LLAMA_BUILD="${_env_llama_build:-${LLAMA_BUILD:-b12774}}"
 LLAMA_BASE="https://github.com/ggml-org/llama.cpp/releases/download/${LLAMA_BUILD}"
 BUNDLE_CPU="${BUNDLE_CPU_ENGINE:-0}"
 
@@ -247,9 +247,10 @@ guard_engine() {
 
     local size
     # Follow versioned library symlinks: their link text is not the payload.
-    # b10456 ships libllama.so -> libllama.so.0 -> libllama.so.0.1.0, and find
-    # lists them in directory order, so the first match can be a 13-byte link
-    # (1.7.6 hotfix, packaging).
+    # b10456 shipped libllama.so -> libllama.so.0 -> libllama.so.0.1.0 and b12774
+    # ships libllama.so -> libllama.so.1 -> libllama.so.1.1.0; find lists them
+    # in directory order, so the first match can be a 13-byte link (1.7.6
+    # hotfix, packaging).
     size="$(stat -Lc %s "$impl")"
     [ "$size" -ge 1000000 ] \
         || fail "$label: $(basename "$impl") is only $((size / 1024)) KB.

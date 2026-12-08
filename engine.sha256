@@ -12,20 +12,27 @@
 # is the point of pinning: a deliberate change, not a silent fetch of whatever
 # upstream published this morning.
 #
-# Verified against https://github.com/ggml-org/llama.cpp/releases/tag/b10456
+# Verified against https://github.com/ggml-org/llama.cpp/releases/tag/b12774
+# (the build llama.cpp's stable release v1.1.0 of 26 November 2026 points at;
+# commit 1715275). Moved from b10456 in 1.8.2: b7118 to b12604 hang on one
+# /completion request with a malformed grammar (CVE-2026-137057), and the
+# 1.8.2 catalogue's Muse Glimmer needs b10353 or later.
 #
 # Asset naming differs per platform and is not guessable from one to the other:
 # Linux archives are .tar.gz and the CPU one is "-bin-ubuntu-x64" rather than
 # "-bin-ubuntu-cpu-x64"; the Windows archive is .zip and "-bin-win-vulkan-x64".
-LLAMA_BUILD=b10456
+LLAMA_BUILD=b12774
 
-# Linux (installer-linux/build-deb.sh)
-GPU_SHA256=856fcfe9b273e6e813c8d5745396693080ce1cca8134b1180f0e8e2f22b21772
-CPU_SHA256=d07b3f80f3a1ed1de46bfba5671b4af40a87417e1dbf35d0603ad2d623ddc577
+# Linux (installer-linux/build-deb.sh, installer-fedora/build-rpm.sh, and
+# `gobbonet engine install` on Linux)
+# llama-b12774-bin-ubuntu-vulkan-x64.tar.gz
+GPU_SHA256=75b7044df1232bd5bc78ffc753f14a5a44d9f3b5c67228b6103705c57084d02d
+# llama-b12774-bin-ubuntu-x64.tar.gz
+CPU_SHA256=ab5837cca2317cfb7ecb5f85b550934e7355cd9df74cdde6e106581457034dbb
 
 # Windows (`gobbonet engine install`; launch.bat carries its own pin)
-# llama-b10456-bin-win-vulkan-x64.zip
-WIN_GPU_SHA256=60f3d31cc7c2fe62de8f34f8d75ffd06655b4de83bcc5aa6f08df56be42ebb91
+# llama-b12774-bin-win-vulkan-x64.zip
+WIN_GPU_SHA256=d29a16265d26ef7598209caaf1a544cbfa6abe2858c24b0ce4ae6bff87a76f22
 
 # OpenSSL 3 for the AppImage and the ZIP (1.8.1; scripts/fetch-openssl3.sh).
 #
@@ -37,15 +44,20 @@ WIN_GPU_SHA256=60f3d31cc7c2fe62de8f34f8d75ffd06655b4de83bcc5aa6f08df56be42ebb91
 # them only when the dynamic loader cannot find the system's own. The .deb and
 # the .rpm never carry them.
 #
-# The package is Ubuntu 22.04's, the system b10456 is built on, so the engine
-# gets the OpenSSL it was linked against; it needs glibc 2.34, the AppImage's
-# floor. Its hash was taken from jammy-updates' Packages index, whose own hash
+# The package is Ubuntu 22.04's, the system b12774 is built on (as b10456 was),
+# so the engine gets the OpenSSL it was linked against; it needs glibc 2.34,
+# the AppImage's floor. Its hash was taken from jammy-updates' Packages index, whose own hash
 # is in the InRelease file signed by the Ubuntu Archive Automatic Signing Key
 # (2018), checked with gpgv against ubuntu-archive-keyring.gpg; jammy-security
 # lists the same file. Plain http, as apt uses it: the hash is what is trusted.
 # Moving to a newer build means the same check and all five values together.
-OPENSSL3_DEB=libssl3_3.0.2-0ubuntu1.30_amd64.deb
-OPENSSL3_DEB_URL=http://archive.ubuntu.com/ubuntu/pool/main/o/openssl/libssl3_3.0.2-0ubuntu1.30_amd64.deb
-OPENSSL3_DEB_SHA256=d1b4636e32ac6d3b95d583ac05ac548b1aa248414bae1c51b14f54be0f8fd7bc
-LIBSSL3_SHA256=51fc92556f11ddce62f3f988d3fe973fab8fb4742032e61a713688581c924262
-LIBCRYPTO3_SHA256=7cc817ff1841b59516d684f357bc0c3fc2cc52c3fa9b4ffb8ce8bdc215f02915
+#
+# 1.8.2: 3.0.2-0ubuntu1.31, Ubuntu's security update of 26 November 2026 (four
+# denial-of-service fixes), checked that way on 4 December 2026. Ubuntu deletes
+# a superseded build from its pool, and 1.8.1's .30 was gone: when a fetch here
+# fails with 404, the pin has to move (or OPENSSL3_DEB_URL name a mirror).
+OPENSSL3_DEB=libssl3_3.0.2-0ubuntu1.31_amd64.deb
+OPENSSL3_DEB_URL=http://archive.ubuntu.com/ubuntu/pool/main/o/openssl/libssl3_3.0.2-0ubuntu1.31_amd64.deb
+OPENSSL3_DEB_SHA256=b8ace115e360edf9e1da646a5a3c8f5fa8f721b9db613081a81634039b7a868e
+LIBSSL3_SHA256=c0ff4ac5446ce2a1dda048803894cd9fcb342cb40429838bcbcb137768694a54
+LIBCRYPTO3_SHA256=338c34b423a37327ae73cf312e77e8407b78c8e66f0bcdbf49a4c0e2d8986818
