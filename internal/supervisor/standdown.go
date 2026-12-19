@@ -180,8 +180,42 @@ func (s *Supervisor) StandDown() error {
 	return s.standDown()
 }
 
+// PauseForPicture unloads the model so ComfyUI has the whole graphics card
+// while it makes a picture (comfyui_pause_chat, 1.8.4 step 4). It never
+// waits: a model loading, swapping or answering a message keeps running,
+// and false says so. A model already stood down counts as paused. The next
+// message brings it back, through BeforeWake.
+func (s *Supervisor) PauseForPicture() (bool, error) {
+	if !s.opMu.TryLock() {
+		return false, nil
+	}
+	defer s.opMu.Unlock()
+	s.mu.Lock()
+	busy := s.closed || s.swapping || s.inFlight > 0
+	down := s.stoodDown
+	usable := s.usable || s.status.Phase == PhaseReady
+	s.mu.Unlock()
+	if down {
+		return true, nil
+	}
+	if busy || !usable {
+		return false, nil
+	}
+	if err := s.standDownWith(pausedForPicture); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+// What the status line says while a picture has the graphics card.
+const pausedForPicture = "Paused while ComfyUI makes a picture. It will reload on the next message."
+
 // Caller owns opMu, including the idle decision that led here.
 func (s *Supervisor) standDown() error {
+	return s.standDownWith("Model unloaded to free VRAM. It will reload on the next message.")
+}
+
+func (s *Supervisor) standDownWith(detail string) error {
 	s.mu.Lock()
 	if s.stoodDown {
 		s.mu.Unlock()
@@ -197,7 +231,7 @@ func (s *Supervisor) standDown() error {
 	s.stoodDown = true
 	s.standFile = file
 	s.mu.Unlock()
-	s.setStatus(PhaseStoodDown, file, name, "Model unloaded to free VRAM. It will reload on the next message.", 0)
+	s.setStatus(PhaseStoodDown, file, name, detail, 0)
 	if s.OnStandDown != nil {
 		s.OnStandDown()
 	}
@@ -251,6 +285,13 @@ func (s *Supervisor) ensureAwake() error {
 func (s *Supervisor) wake(file string) error {
 	if file == "" {
 		return fmt.Errorf("nothing to reload: no model was loaded before standing down")
+	}
+	if s.BeforeWake != nil {
+		// A picture may still have the graphics card; the status line says
+		// why the message waits.
+		s.BeforeWake(func(detail string) {
+			s.setStatus(PhaseStarting, file, file, detail, time.Now().Unix())
+		})
 	}
 	began := time.Now()
 	startedAt := began.Unix()

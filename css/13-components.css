@@ -356,6 +356,10 @@ input[type="range"]::-moz-range-thumb {
   transition: opacity 0.2s;
 }
 #model-switch-toast.visible { opacity: 1; }
+/* A "reply finished" toast opens its chat (showModelSwitchToast, opts.threadId).
+   Only while it shows: a faded toast must not catch clicks meant for the header. */
+#model-switch-toast.visible.t-link { pointer-events: auto; cursor: pointer; }
+#model-switch-toast.t-link:hover { text-decoration: underline; }
 /* Variant colours for hot-swap feedback */
 #model-switch-toast.t-info { border-color: rgba(0,243,255,0.5);  color: rgba(0,243,255,0.95); }
 #model-switch-toast.t-ok   { border-color: rgba(0,255,65,0.5);   color: rgba(0,255,65,0.95);  }
@@ -566,6 +570,30 @@ input[type="range"]::-moz-range-thumb {
   color: var(--cyan-dim);
 }
 .msg-attach-thumb { width: 28px; height: 28px; object-fit: cover; border-radius: 3px; border: 1px solid var(--border); }
+
+/* A picture ComfyUI made, kept in the chat (1.8.4, js/32-pictures.js). */
+.msg-picture { margin: 10px 0 0; max-width: min(100%, 640px); }
+.msg-picture-img {
+  display: block; width: 100%; height: auto; max-height: 70vh; object-fit: contain;
+  border-radius: var(--radius); border: 1px solid var(--border); background: rgba(0,0,0,0.35); cursor: zoom-in;
+}
+.msg-picture-cap { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 6px 10px; margin-top: 4px; font-size: 11px; color: var(--cyan-dim); }
+.msg-picture-cap details { flex: 1 1 200px; min-width: 0; }
+.msg-picture-cap summary { cursor: pointer; }
+.msg-picture-prompt { white-space: pre-wrap; overflow-wrap: anywhere; margin-top: 4px; }
+.msg-picture-facts { opacity: 0.75; margin-top: 2px; overflow-wrap: anywhere; }
+.msg-picture-btns { display: inline-flex; gap: 6px; margin-left: auto; }
+.msg-picture-wait {
+  display: flex; align-items: center; gap: 10px; padding: 10px 12px; font-size: 12px; color: var(--cyan-dim);
+  border: 1px dashed var(--border); border-radius: var(--radius); background: rgba(0,0,0,0.25);
+}
+.msg-picture-wait-text { flex: 1; }
+.msg-picture-spin {
+  width: 14px; height: 14px; flex: none; border-radius: 50%;
+  border: 2px solid var(--border); border-top-color: var(--cyan-bright); animation: msg-picture-spin 0.9s linear infinite;
+}
+@keyframes msg-picture-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .msg-picture-spin { animation: none; } }
 
 /* Drag & drop overlay */
 #drop-overlay {
@@ -1085,6 +1113,10 @@ input[type="range"]::-moz-range-thumb {
 .standdown-status[data-tone="ok"]  { color: var(--green-neon); }
 .standdown-status[data-tone="err"] { color: var(--red-neon); }
 
+/* ComfyUI's workflow summary (1.8.4, js/31-comfyui.js): one fact a line. */
+.comfy-workflow { font-size: 12px; line-height: 1.5; color: rgba(255,255,255,0.75); white-space: pre-line; }
+.comfy-workflow[data-tone="err"] { color: var(--red-neon); }
+
 /* Privacy Status: whether the embedding server runs (1.8.0, #15). Green like
    the box when it does; the dimmer text colour, not red, when it does not --
    chat works either way. */
@@ -1142,6 +1174,17 @@ input[type="range"]::-moz-range-thumb {
 #tip-pop[hidden] { display: none; }
 #tip-pop strong, #tip-pop b { color: var(--cyan-bright); }
 #tip-pop code { font-size: 11.5px; }
+/* A worked example inside a note (the RAG Storybook's): kept as written, line
+   breaks and all, set apart from the explanation above it. */
+.tip-example {
+  margin: 8px 0 0; padding: 7px 9px;
+  white-space: pre-wrap; overflow-wrap: anywhere;
+  font: 11.5px/1.5 var(--font);
+  color: var(--cyan-mid, #9fe8ef);
+  background: rgba(0,243,255,0.05);
+  border-left: 2px solid var(--cyan-dim);
+  border-radius: 0 var(--radius, 6px) var(--radius, 6px) 0;
+}
 
 /* UNDO toast (1.7.9, F8; js/18-utils.js UNDO). Bottom centre, above the input,
    clickable -- unlike the status toast above, which ignores the pointer. */
@@ -1184,6 +1227,25 @@ input[type="range"]::-moz-range-thumb {
   cursor: pointer;
 }
 .undo-toast-btn:focus-visible { outline: 2px solid var(--white, #fff); outline-offset: 2px; }
+/* Swipe it away, or press x, to hide it; Ctrl+Z still undoes until the ten
+   seconds run out (js/18-utils.js, undoDismiss).
+   touch-action: none so a phone hands the drag to the toast, not the page. */
+#undo-toast { touch-action: none; user-select: none; -webkit-user-select: none; cursor: grab; }
+#undo-toast.swiping { cursor: grabbing; }
+.undo-toast-close {
+  flex-shrink: 0;
+  width: 24px; height: 24px;
+  margin-left: -6px;
+  padding: 0;
+  font: 400 18px/1 var(--font, monospace);
+  color: rgba(224, 248, 255, 0.55);
+  background: transparent;
+  border: none;
+  border-radius: 4px;
+  cursor: pointer;
+}
+.undo-toast-close:hover { color: rgba(224, 248, 255, 0.95); background: rgba(0, 243, 255, 0.08); }
+.undo-toast-close:focus-visible { outline: 2px solid var(--cyan-bright, #00f3ff); outline-offset: 1px; }
 .undo-toast-bar {
   position: absolute;
   left: 0; bottom: 0;

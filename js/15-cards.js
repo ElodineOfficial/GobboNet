@@ -58,6 +58,7 @@ function openSettings() {
   loadNetworkHostsPanel();
   loadConfigFilePanel();
   loadMCPPanel();
+  if (typeof loadComfyPanel === 'function') loadComfyPanel();
   document.getElementById('avatar-scale-val').textContent = Math.round(aScale * 100) + '%';
   // The Add a Model button needs a server to download with; in file:// mode it
   // is hidden with an explanation instead. Runs on open rather than at boot so
@@ -76,19 +77,21 @@ function openSettings() {
    Devices & Network and Advanced (chat.html). Nothing was renamed or
    removed, only moved; tests/test-config-sections.mjs holds that.
 
-   - Advanced is a <details>, closed until asked for. Whether it is open is
-     remembered on this device: a per-viewer convenience, so localStorage,
-     wrapped like every other optional storage read.
+   - Every section is a <details> whose heading folds it (Discord request,
+     Dec 2026). The four standard ones start open and Advanced starts
+     closed; each remembers how it was left, on this device (sectionRemember
+     in js/18-utils.js). Advanced keeps its 1.7.9 key.
    - The search box at the top finds a setting by any word of its title,
      note or "?" text, across every section, Advanced included. Typing opens
-     Advanced while a match is inside it and puts it back as it was when the
-     box is cleared. Esc clears.
+     any folded section while a match is inside it and puts them all back as
+     they were when the box is cleared. Esc clears.
    - Hiding is a class (.cfg-hide), never style.display, so search cannot
      fight the panels that show or hide themselves.
 ================================================================ */
 const CFG_ADVANCED_KEY = 'gobbonet.cfg.advancedOpen';
+const CFG_SECTION_KEY = 'gobbonet.cfg.open.';     // + data-cfg-section
 let _cfgInit = false;
-let _cfgAdvancedBeforeSearch = null;
+let _cfgOpenBeforeSearch = null;                   // Map(section -> open), while searching
 
 /** Every setting box CONFIG holds, in order, with the section it is in. */
 function configBlocks() {
@@ -112,17 +115,21 @@ function _cfgNorm(s) {
   return String(s || '').toLowerCase().replace(/\s+/g, ' ').trim();
 }
 
+/** The sections, each with the key it is remembered under and how it starts. */
+function configSections() {
+  return [...document.querySelectorAll('#settings-modal details.cfg-section')].map(det => {
+    const advanced = det.classList.contains('cfg-advanced');
+    return { det, key: advanced ? CFG_ADVANCED_KEY : CFG_SECTION_KEY + det.getAttribute('data-cfg-section'), defOpen: !advanced };
+  });
+}
+
 function initConfigSections() {
-  const adv = document.getElementById('cfg-advanced');
   const box = document.getElementById('cfg-search');
-  if (!adv || !box) return;
+  if (!box) return;
+  const sections = configSections();
+  for (const s of sections) sectionRemember(s.det, s.key);
   if (!_cfgInit) {
     _cfgInit = true;
-    adv.addEventListener('toggle', () => {
-      // Opening it by searching is not a choice to remember.
-      if (_cfgAdvancedBeforeSearch !== null) return;
-      try { localStorage.setItem(CFG_ADVANCED_KEY, adv.open ? '1' : '0'); } catch (_) {}
-    });
     box.addEventListener('input', () => filterConfig(box.value));
     box.addEventListener('keydown', (e) => {
       if (e.key === 'Escape' && box.value) {
@@ -131,11 +138,10 @@ function initConfigSections() {
       }
     });
   }
-  // Each opening starts with the whole panel showing.
+  // Each opening starts with the whole panel showing, folded as it was left.
   if (box.value) { box.value = ''; filterConfig(''); }
-  let open = false;
-  try { open = localStorage.getItem(CFG_ADVANCED_KEY) === '1'; } catch (_) {}
-  adv.open = open;
+  _cfgOpenBeforeSearch = null;
+  for (const s of sections) sectionRestore(s.det, s.key, s.defOpen);
 }
 
 /**
@@ -144,33 +150,32 @@ function initConfigSections() {
  */
 function filterConfig(query) {
   const words = _cfgNorm(query).split(' ').filter(Boolean);
-  const adv = document.getElementById('cfg-advanced');
   const empty = document.getElementById('cfg-search-empty');
   const blocks = configBlocks();
-  let shown = 0, advHit = false;
+  const hitIn = new Set();
+  let shown = 0;
 
   for (const { el, section } of blocks) {
     const title = section ? section.querySelector('.cfg-section-title') : null;
     const hay = _cfgNorm((title ? title.textContent : '') + ' ' + el.textContent);
     const hit = words.every(w => hay.includes(w));
     el.classList.toggle('cfg-hide', !hit);
-    if (hit) { shown++; if (section && section === adv) advHit = true; }
+    if (hit) { shown++; if (section) hitIn.add(section); }
   }
   document.querySelectorAll('#settings-modal .cfg-section').forEach(sec => {
     const any = [...sec.children].some(c => c.classList.contains('form-group') && !c.classList.contains('cfg-hide'));
     sec.classList.toggle('cfg-hide', words.length > 0 && !any);
   });
 
-  if (adv) {
-    if (words.length) {
-      if (_cfgAdvancedBeforeSearch === null) _cfgAdvancedBeforeSearch = adv.open;
-      if (advHit && !adv.open) adv.open = true;
-    } else if (_cfgAdvancedBeforeSearch !== null) {
-      const was = _cfgAdvancedBeforeSearch;
-      adv.open = was;
-      // Cleared after the toggle event this may fire, so it is not saved.
-      setTimeout(() => { _cfgAdvancedBeforeSearch = null; }, 0);
-    }
+  // A match inside a folded section opens it; clearing puts every section
+  // back as it was. Neither is remembered as a choice (sectionSetOpen).
+  const sections = configSections();
+  if (words.length) {
+    if (!_cfgOpenBeforeSearch) _cfgOpenBeforeSearch = new Map(sections.map(s => [s.det, !!s.det.open]));
+    for (const s of sections) if (hitIn.has(s.det) && !s.det.open) sectionSetOpen(s.det, true);
+  } else if (_cfgOpenBeforeSearch) {
+    for (const [det, was] of _cfgOpenBeforeSearch) sectionSetOpen(det, was);
+    _cfgOpenBeforeSearch = null;
   }
   if (empty) {
     empty.textContent = !words.length ? ''
@@ -325,23 +330,33 @@ function closeCharacters() {
    button under the pointer, and keeps focus for the keyboard path.
    The array is still the source of truth: if the DOM has drifted from it for
    any reason, this bails to a full render rather than guessing. */
-function moveCastEntry(list, id, delta, gridId, rerender, btn) {
+function moveCastEntry(list, id, delta, gridId, rerender, btn, keyOf) {
   if (!Array.isArray(list)) return;
   const from = list.findIndex(x => x && x.id === id);
   if (from === -1) return;
-  const to = from + delta;
-  if (to < 0 || to >= list.length) return;   // already at an end
+  // Folders (see CAST FOLDERS below): an entry moves past the next member of
+  // its own folder, so the arrows work inside one folder's list. With no
+  // keyOf every entry is in the same list and this is the plain neighbour.
+  const key = keyOf || (() => '');
+  const k = key(list[from]);
+  const members = list.filter(x => key(x) === k);   // in order, before the move
+  const fromIn = members.indexOf(list[from]);
+  const toIn = fromIn + delta;
+  if (toIn < 0 || toIn >= members.length) return;   // already at an end
+  const to = list.indexOf(members[toIn]);
 
   const [moved] = list.splice(from, 1);
   list.splice(to, 0, moved);
   saveState();
 
-  const grid = document.getElementById(gridId);
-  const rows = grid ? Array.from(grid.children) : [];
-  if (!grid || rows.length !== list.length) { rerender(); return; }
+  // The rows to move are the ones in this entry's own list: the whole grid
+  // when there are no folders, or the folder's body when there are.
+  const holder = document.getElementById(keyOf && keyOf.sectioned ? castSectionId(gridId, k) : gridId);
+  const rows = holder ? Array.from(holder.children) : [];
+  if (!holder || rows.length !== members.length) { rerender(); return; }
 
-  grid.insertBefore(rows[from], delta < 0 ? rows[to] : rows[to].nextSibling);
-  refreshMoveButtons(grid);
+  holder.insertBefore(rows[fromIn], delta < 0 ? rows[toIn] : rows[toIn].nextSibling);
+  refreshMoveButtons(holder);
 
   // The clicked arrow travelled with its row. Put focus back on it, or on
   // its partner if this move disabled it, so the keyboard path doesn't drop
@@ -383,31 +398,358 @@ function moveColumnHtml(id, name, idx, total, fn) {
       </div>`;
 }
 
+/* ── Cast folders ─────────────────────────────────────────────────
+   Characters and personas can be filed in folders, like chats in the
+   sidebar. Each kind has its own list (state.cardFolders and
+   state.personaFolders, each entry { id, name, collapsed }), and a character
+   or persona names its folder by `folderId`. A folderId that names no folder
+   here counts as no folder, decided when the list is drawn, as for chats
+   (issue #61): the stored value is left alone, so sync sees no change and the
+   entry drops back into place if the folder turns up later.
+
+   With no folders the grid is exactly the flat list it always was. Array
+   position is still the order: a folder shows its members in array order,
+   and the arrows move an entry past the next member of its own folder.
+   Putting something in a folder does not move it in the array. */
+const CAST_KINDS = {
+  card:    { list: () => state.characterCards, folders: 'cardFolders',    grid: 'card-grid',
+             render: () => { renderCardGrid(); castRefreshLanding(); }, noun: 'character' },
+  persona: { list: () => state.personaCards,   folders: 'personaFolders', grid: 'persona-grid',
+             render: () => renderPersonaGrid(), noun: 'persona' },
+};
+
+/** The home screen lists characters in the same folders, open or closed alike
+    (landingCharsHtml in js/13-dashboard.js), so a change to the character
+    folders redraws it too when it is the page showing. */
+function castRefreshLanding() {
+  if (state.activeThreadId || typeof renderMessages !== 'function') return;
+  if (typeof document === 'undefined' || !document.querySelector || !document.querySelector('.landing-page')) return;
+  renderMessages();
+}
+
+/** The folders of one kind, in their order. Read-only: [] when there are none. */
+function castFolders(kind) {
+  const k = CAST_KINDS[kind];
+  return (k && Array.isArray(state[k.folders])) ? state[k.folders] : [];
+}
+
+/** The same list, created if it is missing, for the paths that add to it. */
+function castFoldersForWrite(kind) {
+  const k = CAST_KINDS[kind];
+  if (!Array.isArray(state[k.folders])) state[k.folders] = [];
+  return state[k.folders];
+}
+
+/** entry -> the id of the folder it shows in, or '' for none. `sectioned` says
+ *  whether the grid is drawn in folders at all (moveCastEntry reads it). */
+function castFolderKeyFn(kind) {
+  const folders = castFolders(kind);
+  const ids = new Set(folders.map(f => f && f.id));
+  const fn = e => (e && e.folderId && ids.has(e.folderId)) ? e.folderId : '';
+  fn.sectioned = folders.length > 0;
+  return fn;
+}
+
+/** The element id of one folder's list of rows ('' is the no-folder list). */
+function castSectionId(gridId, key) { return gridId + '--' + (key || 'none'); }
+
+/** The grid's markup: flat rows with no folders, otherwise a section per
+ *  folder (header, then its rows) and the rows in no folder last.
+ *  rowHtml(entry, indexInItsList, sizeOfItsList). */
+function renderCastGrid(kind, entries, rowHtml) {
+  const folders = castFolders(kind);
+  if (!folders.length) return entries.map((e, i) => rowHtml(e, i, entries.length)).join('');
+  const k = CAST_KINDS[kind];
+  const keyOf = castFolderKeyFn(kind);
+  const body = (key, members) =>
+    `<div class="cast-folder-body" id="${escapeHtml(castSectionId(k.grid, key))}">${members.map((e, i) => rowHtml(e, i, members.length)).join('')}</div>`;
+  let html = '';
+  for (const f of folders) {
+    if (!f || !f.id) continue;
+    const members = entries.filter(e => keyOf(e) === f.id);
+    const open = !f.collapsed;
+    const name = escapeHtml(f.name || 'Folder');
+    html += `
+    <div class="cast-folder${open ? '' : ' folder-collapsed'}" data-folder-id="${escapeHtml(f.id)}">
+      <div class="folder-hdr cast-folder-hdr" onclick="toggleCastFolder('${escapeJsAttr(kind)}','${escapeJsAttr(f.id)}')"
+           ondragover="onCastTargetDragOver('${escapeJsAttr(kind)}',event)" ondragleave="onCastTargetDragLeave(event)"
+           ondrop="onCastFolderDrop('${escapeJsAttr(kind)}','${escapeJsAttr(f.id)}',event)">
+        <span class="folder-chevron">${open ? '&#9660;' : '&#9658;'}</span>
+        <span class="folder-icon">&#128193;</span>
+        <span class="folder-name-text" role="button" tabindex="0" aria-expanded="${open ? 'true' : 'false'}">${name}</span>
+        <span class="folder-count">${members.length}</span>
+        <div class="folder-hdr-btns">
+          <button class="folder-btn" onclick="event.stopPropagation();startCastFolderRename('${escapeJsAttr(kind)}','${escapeJsAttr(f.id)}')" title="Rename" aria-label="Rename folder ${name}">&#9998;</button>
+          <button class="folder-btn folder-del" onclick="event.stopPropagation();deleteCastFolder('${escapeJsAttr(kind)}','${escapeJsAttr(f.id)}')" title="Delete the folder (what is in it is kept)" aria-label="Delete folder ${name}">&times;</button>
+        </div>
+      </div>
+      ${!open ? '' : members.length ? body(f.id, members)
+        : `<div class="folder-empty">// empty: use FOLDER on a ${k.noun} to put it here</div>`}
+    </div>`;
+  }
+  // NO FOLDER is always shown once there are folders: it is where an entry is
+  // dragged to take it out of one.
+  const loose = entries.filter(e => !keyOf(e));
+  html += `<div class="unfiled-label cast-unfiled-label" ondragover="onCastTargetDragOver('${escapeJsAttr(kind)}',event)" ondragleave="onCastTargetDragLeave(event)" ondrop="onCastFolderDrop('${escapeJsAttr(kind)}','',event)">// NO FOLDER</div>`
+    + (loose.length ? body('', loose) : `<div class="folder-empty">// drag one here to take it out of its folder</div>`);
+  return html;
+}
+
+/** The FOLDER button on a row. */
+function castFolderButtonHtml(kind, id) {
+  return `<button class="msg-action-btn" onclick="event.stopPropagation();openCastFolderPicker('${escapeJsAttr(kind)}','${escapeJsAttr(id)}',event)" title="Put this ${CAST_KINDS[kind].noun} in a folder">Folder</button>`;
+}
+
+/** The folder picker: no folder, each folder, and a box to make a new one. */
+function openCastFolderPicker(kind, id, event) {
+  if (event && event.stopPropagation) event.stopPropagation();
+  const entry = (CAST_KINDS[kind].list() || []).find(e => e && e.id === id);
+  if (!entry || typeof openPopover !== 'function') return;
+  const cur = castFolderKeyFn(kind)(entry);
+  const item = (fid, label, active) =>
+    `<button class="pop-item${active ? ' pop-item-active' : ''}" onclick="moveToCastFolder('${escapeJsAttr(kind)}','${escapeJsAttr(id)}','${escapeJsAttr(fid)}')">&#128193; ${escapeHtml(label)}</button>`;
+  const items = item('', 'No folder', !cur)
+    + castFolders(kind).filter(f => f && f.id).map(f => item(f.id, f.name || 'Folder', cur === f.id)).join('')
+    + `<input type="text" class="rename-input cast-new-folder-input" placeholder="New folder..." aria-label="New folder name">`;
+  openPopover((event && (event.currentTarget || event.target)) || document.body, `<div class="pop-list">${items}</div>`);
+  const input = (typeof _popover !== 'undefined' && _popover) ? _popover.querySelector('.cast-new-folder-input') : null;
+  if (!input) return;
+  input.addEventListener('click', e => e.stopPropagation());
+  input.addEventListener('keydown', e => {
+    e.stopPropagation();
+    if (e.key === 'Escape') { closePopover(); return; }
+    if (e.key !== 'Enter') return;
+    const name = input.value.trim();
+    if (!name) return;
+    const f = createCastFolder(kind, name);
+    moveToCastFolder(kind, id, f.id);
+  });
+}
+
+/** Put one character or persona in a folder ('' takes it out of any). */
+function moveToCastFolder(kind, id, folderId) {
+  const entry = (CAST_KINDS[kind].list() || []).find(e => e && e.id === id);
+  if (typeof closePopover === 'function') closePopover();
+  if (!entry) return;
+  const target = folderId && castFolders(kind).some(f => f && f.id === folderId) ? folderId : null;
+  if (target) {
+    entry.folderId = target;
+    // Open the folder it went into, so the move can be seen.
+    const f = castFolders(kind).find(x => x.id === target);
+    if (f) f.collapsed = false;
+  } else delete entry.folderId;
+  saveState();
+  CAST_KINDS[kind].render();
+}
+
+/** A new, empty folder at the end of the list. Does not draw. */
+function createCastFolder(kind, name) {
+  const folder = { id: generateId(), name: String(name || '').trim() || 'New folder', collapsed: false };
+  castFoldersForWrite(kind).push(folder);
+  saveState();
+  return folder;
+}
+
+/** + FOLDER: make one, draw it, and put its name up for editing. */
+function newCastFolder(kind) {
+  const f = createCastFolder(kind, 'New folder');
+  CAST_KINDS[kind].render();
+  startCastFolderRename(kind, f.id);
+}
+
+function toggleCastFolder(kind, id) {
+  const f = castFolders(kind).find(x => x && x.id === id);
+  if (!f) return;
+  f.collapsed = !f.collapsed;
+  saveState();
+  CAST_KINDS[kind].render();
+}
+
+function startCastFolderRename(kind, id) {
+  if (typeof closePopover === 'function') closePopover();
+  const grid = document.getElementById(CAST_KINDS[kind].grid);
+  const folder = castFolders(kind).find(x => x && x.id === id);
+  const esc = v => (typeof CSS !== 'undefined' && CSS.escape) ? CSS.escape(v) : String(v).replace(/["\\]/g, '\\$&');
+  const el = grid && folder ? grid.querySelector(`[data-folder-id="${esc(id)}"] .folder-name-text`) : null;
+  if (!el) return;
+  const input = document.createElement('input');
+  input.type = 'text';
+  input.className = 'rename-input';
+  input.value = folder.name;
+  input.setAttribute('aria-label', 'Folder name');
+  let done = false;
+  const finish = (name) => {
+    if (done) return;
+    done = true;
+    if (name && name.trim()) folder.name = name.trim();
+    saveState();
+    CAST_KINDS[kind].render();
+  };
+  input.addEventListener('click', e => e.stopPropagation());
+  input.addEventListener('blur', () => finish(input.value));
+  input.addEventListener('keydown', e => {
+    e.stopPropagation();
+    if (e.key === 'Enter') input.blur();
+    if (e.key === 'Escape') { input.value = folder.name; input.blur(); }
+  });
+  el.replaceWith(input);
+  if (input.scrollIntoView) input.scrollIntoView({ block: 'nearest' });
+  input.focus();
+  input.select();
+}
+
+/** Delete a folder. What was in it is kept, back in no folder; UNDO puts
+ *  the folder back with the same members, unless one was filed elsewhere since. */
+function deleteCastFolder(kind, id) {
+  const k = CAST_KINDS[kind];
+  const list = castFoldersForWrite(kind);
+  const at = list.findIndex(f => f && f.id === id);
+  if (at < 0) return;
+  const folder = list[at];
+  const entries = k.list() || [];
+  const members = entries.filter(e => e && e.folderId === id).map(e => e.id);
+  for (const e of entries) if (e && e.folderId === id) delete e.folderId;
+  state[k.folders] = list.filter(f => f && f.id !== id);
+  saveState();
+  k.render();
+  if (typeof undoable === 'function') undoable({
+    label: 'Deleted folder "' + String(folder.name || 'Folder').slice(0, 40) + '"',
+    undo: () => {
+      const now = castFoldersForWrite(kind);
+      if (!now.some(f => f.id === id)) now.splice(Math.min(at, now.length), 0, folder);
+      for (const e of (k.list() || [])) if (e && members.includes(e.id) && !e.folderId) e.folderId = id;
+      k.render();
+    },
+  });
+}
+
+/* ── Dragging in CAST ──────────────────────────────────────────────
+   A character or persona can be dragged onto a folder's header to file it
+   there, onto NO FOLDER to take it out, or onto another entry of its kind to
+   put it just above or below that one, in that one's folder. Characters and
+   personas only drop on their own kind. On a touch screen, where dragging
+   does not start, the Folder button and the arrows do the same. */
+let _castDrag = null;   // { kind, id } while a drag is under way
+
+/** The drag attributes for one row. */
+function castDragAttrs(kind, id) {
+  return `draggable="true" ondragstart="onCastDragStart('${escapeJsAttr(kind)}','${escapeJsAttr(id)}',event)" ondragend="onCastDragEnd()"
+       ondragover="onCastRowDragOver('${escapeJsAttr(kind)}','${escapeJsAttr(id)}',event)" ondragleave="onCastRowDragLeave(event)"
+       ondrop="onCastRowDrop('${escapeJsAttr(kind)}','${escapeJsAttr(id)}',event)"`;
+}
+
+function onCastDragStart(kind, id, event) {
+  _castDrag = { kind, id };
+  if (event && event.dataTransfer) {
+    event.dataTransfer.effectAllowed = 'move';
+    try { event.dataTransfer.setData('text/plain', String(id)); } catch (_) {}
+  }
+  if (event && event.currentTarget && event.currentTarget.classList) event.currentTarget.classList.add('dragging');
+}
+
+function _castClearDragMarks() {
+  if (typeof document === 'undefined' || !document.querySelectorAll) return;
+  document.querySelectorAll('.card-item.dragging,.card-item.drag-over-before,.card-item.drag-over-after,.cast-folder-hdr.drag-folder-over,.cast-unfiled-label.drag-folder-over')
+    .forEach(el => el.classList.remove('dragging', 'drag-over-before', 'drag-over-after', 'drag-folder-over'));
+}
+
+function onCastDragEnd() {
+  _castDrag = null;
+  _castClearDragMarks();
+}
+
+function _castDragging(kind) { return !!(_castDrag && _castDrag.kind === kind); }
+
+/** Over a folder header or NO FOLDER. */
+function onCastTargetDragOver(kind, event) {
+  if (!_castDragging(kind)) return;
+  event.preventDefault();
+  if (event.dataTransfer) event.dataTransfer.dropEffect = 'move';
+  _castClearDragMarks();
+  event.currentTarget.classList.add('drag-folder-over');
+}
+
+function onCastTargetDragLeave(event) {
+  if (!event.currentTarget.contains(event.relatedTarget)) event.currentTarget.classList.remove('drag-folder-over');
+}
+
+function onCastFolderDrop(kind, folderId, event) {
+  if (event) event.preventDefault();
+  if (!_castDragging(kind)) return;
+  const id = _castDrag.id;
+  onCastDragEnd();
+  moveToCastFolder(kind, id, folderId);
+}
+
+/** Over another entry: a line above or below it shows where it would go. */
+function onCastRowDragOver(kind, id, event) {
+  if (!_castDragging(kind) || _castDrag.id === id) return;
+  event.preventDefault();
+  if (event.dataTransfer) event.dataTransfer.dropEffect = 'move';
+  const el = event.currentTarget;
+  const rect = el.getBoundingClientRect();
+  _castClearDragMarks();
+  el.classList.add(event.clientY < rect.top + rect.height / 2 ? 'drag-over-before' : 'drag-over-after');
+}
+
+function onCastRowDragLeave(event) {
+  if (!event.currentTarget.contains(event.relatedTarget))
+    event.currentTarget.classList.remove('drag-over-before', 'drag-over-after');
+}
+
+function onCastRowDrop(kind, targetId, event) {
+  if (event) event.preventDefault();
+  if (!_castDragging(kind)) return;
+  const id = _castDrag.id;
+  onCastDragEnd();
+  if (id === targetId) return;
+  const rect = event.currentTarget.getBoundingClientRect();
+  castPlaceBeside(kind, id, targetId, event.clientY < rect.top + rect.height / 2 ? 'before' : 'after');
+}
+
+/** Move one entry to just before or after another, into that one's folder. */
+function castPlaceBeside(kind, id, targetId, pos) {
+  const k = CAST_KINDS[kind];
+  const list = k.list();
+  if (!Array.isArray(list) || id === targetId) return;
+  const from = list.findIndex(e => e && e.id === id);
+  const target = list.find(e => e && e.id === targetId);
+  if (from < 0 || !target) return;
+  const [moved] = list.splice(from, 1);
+  list.splice(list.indexOf(target) + (pos === 'after' ? 1 : 0), 0, moved);
+  const key = castFolderKeyFn(kind)(target);
+  if (key) moved.folderId = key; else delete moved.folderId;
+  saveState();
+  k.render();
+}
+
 function moveCard(id, delta, btn) {
-  moveCastEntry(state.characterCards, id, delta, 'card-grid', renderCardGrid, btn);
+  moveCastEntry(state.characterCards, id, delta, 'card-grid', renderCardGrid, btn, castFolderKeyFn('card'));
 }
 
 function renderCardGrid() {
   const grid = document.getElementById('card-grid');
-  const total = state.characterCards.length;
-  grid.innerHTML = state.characterCards.map((c, i) => {
+  const paint = () => { grid.innerHTML = renderCastGrid('card', state.characterCards, (c, i, total) => {
     const av = renderAvatar(c.avatar, c.name);
     return `
-    <div class="card-item ${c.id === state.activeCardId ? 'active' : ''}" onclick="activateCard('${escapeJsAttr(c.id)}')">
+    <div class="card-item ${c.id === state.activeCardId ? 'active' : ''}" data-card-id="${escapeHtml(c.id)}" onclick="activateCard('${escapeJsAttr(c.id)}')"
+       ${castDragAttrs('card', c.id)}>
       ${moveColumnHtml(c.id, c.name, i, total, 'moveCard')}
       <div class="card-avatar">${av}</div>
       <div class="card-info">
-        <div class="card-name">${escapeHtml(c.name)}</div>
+        <div role="button" tabindex="0"${c.id === state.activeCardId ? ' aria-current="true"' : ''} class="card-name">${escapeHtml(c.name)}</div>
         <div class="card-desc">${escapeHtml((c.writingStyle || '').slice(0, 60))}</div>
       </div>
       <div class="card-actions">
         <button class="msg-action-btn btn-edit" onclick="event.stopPropagation();editCard('${escapeJsAttr(c.id)}')">Edit</button>
+        ${castFolderButtonHtml('card', c.id)}
         <button class="msg-action-btn" onclick="event.stopPropagation();copyCard('${escapeJsAttr(c.id)}')" title="Duplicate this character">Copy</button>
         <button class="msg-action-btn" onclick="event.stopPropagation();exportCharacter('${escapeJsAttr(c.id)}')" title="Export this character as JSON — GobboNet's own format, nothing lost. For sharing with other apps, open Edit and use EXPORT V3 or FOR SHARING.">Save</button>
         ${state.characterCards.length > 1 ? `<button class="msg-action-btn btn-delete" onclick="event.stopPropagation();deleteCardById('${escapeJsAttr(c.id)}')" title="Delete this character">Del</button>` : ''}
       </div>
     </div>`;
-  }).join('');
+  }); };
+  if (typeof keepFocusAcross === 'function') keepFocusAcross(grid, paint); else paint();
   // The groups list shows its members' names and faces, so it is redrawn
   // whenever the characters are (1.8.0, js/29-groups.js).
   if (typeof renderGroupGrid === 'function') { try { renderGroupGrid(); } catch (e) { console.error('[group]', e); } }
@@ -470,11 +812,73 @@ function createCard() {
     smartLimitTokens: 300,
     thinkingEnabled: true,
     toolsEnabled: false,
+    truncateFrom: 'oldest',
     preferredModel: ''
   };
   state.characterCards.push(card);
   saveState();
   editCard(card.id);
+}
+
+/* ================================================================
+   CARD EDITOR SECTIONS (Discord request, 11 Dec 2026)
+
+   The character editor is two folding sections (chat.html): Standard (who
+   the character is, how they look, what they know) starts open; Advanced
+   (lore tuning, custom code, context, samplers, Auto Reroll) starts closed.
+   Each remembers how it was left, on this device (sectionRemember in
+   js/18-utils.js). Every field kept its id and handler, so saving, export,
+   the unsaved-changes guard and the tests read them as before.
+
+   So that nothing switched on runs unseen, Advanced's heading lists what is
+   on inside it ("On here: custom code, auto reroll"), folded or not.
+================================================================ */
+const CARD_SECTION_KEY = 'gobbonet.card.open.';   // + data-card-section
+
+function cardEditorSections() {
+  return [...document.querySelectorAll('#card-editor details.card-section')];
+}
+
+/** What is switched on under Advanced, in words, for its heading. */
+function cardAdvancedInUse() {
+  const el = (id) => document.getElementById(id);
+  const on = [];
+  const val = (id) => { const e = el(id); return e ? String(e.value || '').trim() : ''; };
+  const chk = (id) => { const e = el(id); return !!(e && e.checked); };
+  if (val('card-lore-model')) on.push('compression model');
+  if (chk('card-lore-prompt-custom')) on.push('own lore prompt');
+  if (chk('card-code-enabled')) on.push('custom code');
+  if (chk('card-tools-enabled')) on.push('card tools');
+  if ((parseInt(val('card-context-limit'), 10) || 0) > 0) on.push('context limit');
+  if (chk('card-smart-limit-enabled')) on.push('reply cap');
+  if (el('card-thinking-enabled') && !chk('card-thinking-enabled')) on.push('thinking off');
+  if (val('card-truncate-from') === 'middle') on.push('drops from the middle');
+  if (val('card-banned-phrases')) on.push('banned phrases');
+  if (chk('card-auto-reroll-enabled')) on.push('auto reroll');
+  return on;
+}
+
+function updateCardAdvancedInUse() {
+  const out = document.getElementById('card-adv-inuse');
+  if (!out) return;
+  const on = cardAdvancedInUse();
+  out.textContent = on.length ? 'On here: ' + on.join(', ') : '';
+}
+
+/** Called by editCard once every field is filled. */
+function cardSectionsOnOpen() {
+  for (const det of cardEditorSections()) {
+    const name = det.getAttribute('data-card-section');
+    sectionRemember(det, CARD_SECTION_KEY + name);
+    sectionRestore(det, CARD_SECTION_KEY + name, name !== 'advanced');
+  }
+  const adv = document.getElementById('card-sec-advanced');
+  if (adv && !adv._inUseWired && adv.addEventListener) {
+    adv._inUseWired = true;
+    adv.addEventListener('input', updateCardAdvancedInUse);
+    adv.addEventListener('change', updateCardAdvancedInUse);
+  }
+  updateCardAdvancedInUse();
 }
 
 function editCard(id) {
@@ -578,6 +982,8 @@ function editCard(id) {
   // `!== false`: a card with no field (older, or imported) thinks, as it always did.
   document.getElementById('card-thinking-enabled').checked = (card.thinkingEnabled !== false);
   loadCardBudgetFields(card);
+  // Anything but 'middle' shows as oldest first (cardTruncateFrom, js/08-rag.js).
+  document.getElementById('card-truncate-from').value = cardTruncateFrom(card);
   updateCardCtxHint();
   document.getElementById('card-custom-code').value = card.customCode || '';
   document.getElementById('card-code-enabled').checked = !!card.customCodeEnabled;
@@ -587,6 +993,7 @@ function editCard(id) {
   previewAvatar('card-avatar', 'card-avatar-preview');
   previewBg();
   loadCardMemoryEditor(card);
+  try { cardSectionsOnOpen(); } catch (e) { console.error('[card-sections]', e); }
   // Snapshot AFTER every field is populated, so "clean" means "exactly as
   // loaded". A card the user created and has not typed into is clean, and
   // backing out of it costs no confirm. See charEditorOpened in
@@ -819,6 +1226,7 @@ function saveCard() {
   card.smartLimitEnabled = document.getElementById('card-smart-limit-enabled').checked;
   card.thinkingEnabled = document.getElementById('card-thinking-enabled').checked;
   Object.assign(card, readCardBudgetFields());
+  card.truncateFrom = document.getElementById('card-truncate-from').value === 'middle' ? 'middle' : 'oldest';
   card.customCode = document.getElementById('card-custom-code').value;
   card.customCodeEnabled = document.getElementById('card-code-enabled').checked;
   card.toolsEnabled = document.getElementById('card-tools-enabled').checked;
@@ -957,6 +1365,7 @@ async function populateLoreModelSelect(selected) {
     sel.appendChild(o);
   }
   sel.value = want;
+  try { updateCardAdvancedInUse(); } catch (_) {}   // the menu fills after the editor opens
 }
 
 /**
@@ -2019,6 +2428,7 @@ function _cfgSavedMessage(data, verb) {
   if (live.length) {
     msg += ' ' + live.join(', ') + ' applied now.';
     try { loadMCPPanel(); } catch (_) {}
+    try { if (typeof loadComfyPanel === 'function') loadComfyPanel(); } catch (_) {}
   }
   if (Array.isArray(data.warnings) && data.warnings.length) {
     msg += ' This version does not know ' + data.warnings.join(', ') + ' and will ignore it.';

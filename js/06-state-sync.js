@@ -887,7 +887,7 @@ function validateServerSnapshot(snapshot) {
   if (!snapshot || typeof snapshot !== 'object' || Array.isArray(snapshot)) throw new Error('Malformed server state');
   if (!['threads', 'characterCards', 'personaCards', 'settings'].some(key => Object.prototype.hasOwnProperty.call(snapshot, key))) throw new Error('Malformed server state: missing state fields');
   if (snapshot.threads === undefined) snapshot.threads = [];
-  for (const key of ['threads', 'characterCards', 'personaCards', 'groups', 'folders', 'macros', 'schedules']) {
+  for (const key of ['threads', 'characterCards', 'personaCards', 'groups', 'folders', 'cardFolders', 'personaFolders', 'macros', 'schedules']) {
     if (snapshot[key] !== undefined && (!Array.isArray(snapshot[key]) || snapshot[key].some(x => !x || typeof x !== 'object' || Array.isArray(x)))) {
       throw new Error('Malformed server state: ' + key);
     }
@@ -953,6 +953,8 @@ function updateSyncIndicator() {
     el.id = 'sync-indicator';
     el.className = 'sync-indicator';
     el.title = 'Click to manually restore from the server backup';
+    el.setAttribute('role', 'button');
+    el.tabIndex = 0;
     el.addEventListener('click', () => {
       if (stateSync.status === 'locked') {
         // Offering a restore here would be answering the wrong question: the
@@ -1114,7 +1116,7 @@ function getCardSamplerParams(card) {
 /* The per-character thinking switch (roadmap 1.7.7 #9), as request fields.
 
    Off sends chat_template_kwargs.enable_thinking = false. llama-server (pinned
-   b12774, tools/server/server-common.cpp) reads that per request and hands it
+   b12977, tools/server/server-common.cpp) reads that per request and hands it
    to the model's chat template; a template that supports it answers without
    its reasoning step, and one that does not ignores it. It must be a real JSON
    boolean -- the engine REJECTS the request if it arrives as the string

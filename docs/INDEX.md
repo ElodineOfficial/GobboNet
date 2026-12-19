@@ -52,6 +52,7 @@ shell below line 1394 stayed in `chat.html`).
 | `js/27-files-panel.js` | — (1.8.0) | 753 |
 | `js/28-update.js` | — (1.8.0) | 299 |
 | `js/29-groups.js` | — (1.8.0) | 1835 |
+| `js/30-inspire.js` | — (#80) | 320 |
 
 ## Stylesheets
 
@@ -74,11 +75,12 @@ Files panel) and `21-groups` (1.8.0, group chats).
   `js/26-mcp.js`, MCP servers (1.8.0), `js/27-files-panel.js`, the Files
   panel (1.8.0), and `js/28-update.js`, the update button (1.8.0), come after
   it; nothing calls them before the page is in use. `js/29-groups.js`, group
-  chats (1.8.0), is last. Earlier modules do call into it (the reply paths in
+  chats (1.8.0), comes next. Earlier modules do call into it (the reply paths in
   `10-chat.js`, the prompt in `08-rag.js`, the renderers), each call behind a
   `typeof` check, and it renders once more after boot in case the first
-  render ran before it loaded.
-- `js/23-card-code.js`, `js/25-tutorial.js`, `js/26-mcp.js`, `js/27-files-panel.js`, `js/28-update.js` and `js/29-groups.js` are the hand-written modules — the other 23 were
+  render ran before it loaded. `js/30-inspire.js`, chat inspiration (#80),
+  comes after it, and its two callers check `typeof` too.
+- `js/23-card-code.js`, `js/25-tutorial.js`, `js/26-mcp.js`, `js/27-files-panel.js`, `js/28-update.js`, `js/29-groups.js` and `js/30-inspire.js` are the hand-written modules — the other 23 were
   mechanically extracted, which is why their headers carry line ranges.
 - Adding a module means editing `chat.html`'s `<script>` list. `stage-web.sh`
   refuses to stage a frontend whose file count disagrees with what `chat.html`

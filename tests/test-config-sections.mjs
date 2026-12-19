@@ -39,6 +39,20 @@ const REMOVED_LABELS_182 = ['Search API Key (web search)'];
 const IDS_182 = ['web-search-group', 'tip-web-search', 'set-search-provider', 'search-wikipedia-row', 'set-search-wikipedia-lang',
   'search-searxng-row', 'set-search-searxng-url', 'search-settings-save', 'search-test-btn'];
 const ADDED_182 = ['Web Search', 'Wikipedia language', 'SearXNG address'];
+// ComfyUI in Advanced (1.8.4), and nothing else.
+const IDS_184 = ['comfy-group', 'tip-comfy', 'set-comfy-enabled', 'set-comfy-url', 'comfy-workflow-summary', 'comfy-wf-upload',
+  'comfy-wf-reset', 'comfy-wf-file', 'comfy-ckpt-row', 'set-comfy-checkpoint', 'comfy-ckpt-hint', 'comfy-save', 'comfy-test',
+  'comfy-status', 'comfy-test-output',
+  // GobboNet setting ComfyUI up itself.
+  'set-comfy-mode-gobbonet', 'set-comfy-mode-own', 'comfy-managed', 'comfy-setup-info', 'comfy-starter-row', 'comfy-starter',
+  'comfy-starter-hint', 'comfy-progress', 'comfy-progress-label', 'comfy-progress-bar', 'comfy-progress-msg', 'comfy-setup-btn',
+  'comfy-cancel-btn', 'comfy-start-btn', 'comfy-stop-btn', 'comfy-open-btn', 'comfy-repair-btn', 'comfy-remove-btn',
+  'comfy-setup-status', 'comfy-own',
+  // Pausing the chat model while a picture is made (step 4).
+  'comfy-pause-row', 'set-comfy-pause-chat', 'comfy-pause-hint'];
+const ADDED_184 = ['ComfyUI  pictures in your chats', 'Use ComfyUI for pictures', 'ComfyUI address', 'Workflow', 'Model for the built-in workflow',
+  'GobboNet sets it up and runs it (recommended)', 'I already run ComfyUI myself', 'Starter model',
+  'Pause the chat model while a picture is made'];
 
 console.log('\n=== A. nothing lost, nothing doubled ===');
 {
@@ -69,7 +83,8 @@ console.log('\n=== A. nothing lost, nothing doubled ===');
     'files-panel-group', 'tip-files-panel', 'set-files-auto-open', 'set-files-fold', 'set-files-run-scripts'];
   ok(IDS_180.every(id => ids.filter(x => x === id).length === 1), `the ${IDS_180.length} ids added in 1.8.0 are there, once each`, IDS_180.filter(id => !ids.includes(id)));
   ok(IDS_182.every(id => ids.filter(x => x === id).length === 1), `the ${IDS_182.length} ids added in 1.8.2 (Web Search) are there, once each`, IDS_182.filter(id => !ids.includes(id)));
-  const extra = ids.filter(id => !IDS_178.includes(id) && !IDS_180.includes(id) && !IDS_182.includes(id));
+  ok(IDS_184.every(id => ids.filter(x => x === id).length === 1), `the ${IDS_184.length} ids added in 1.8.4 (ComfyUI) are there, once each`, IDS_184.filter(id => !ids.includes(id)));
+  const extra = ids.filter(id => !IDS_178.includes(id) && !IDS_180.includes(id) && !IDS_182.includes(id) && !IDS_184.includes(id));
   ok(extra.every(id => id.startsWith('cfg-')), 'the only other new ids are cfg-* (sections, search, the tour box)', extra);
   const labels = [...CONFIG.matchAll(/<label[^>]*>([\s\S]*?)<\/label>/g)]
     .map(m => m[1].replace(/&[#\w]+;|<[^>]+>/g, '').trim());
@@ -90,7 +105,8 @@ console.log('\n=== A. nothing lost, nothing doubled ===');
     'Fold long files in the chat (the panel shows them whole)', 'Run scripts in previews without asking'];
   ok(ADDED_180.every(l => labels.includes(l)), 'the 1.8.0 additions are there: ' + ADDED_180.join(', '));
   ok(ADDED_182.every(l => labels.includes(l)), 'the 1.8.2 additions are there: ' + ADDED_182.join(', '));
-  ok(labels.length === LABELS_178.length - REMOVED_LABELS_182.length + ADDED_179.length + ADDED_180.length + ADDED_182.length,
+  ok(ADDED_184.every(l => labels.includes(l)), 'the 1.8.4 additions are there: ' + ADDED_184.join(', '));
+  ok(labels.length === LABELS_178.length - REMOVED_LABELS_182.length + ADDED_179.length + ADDED_180.length + ADDED_182.length + ADDED_184.length,
      'and no other label was added or doubled', labels.length);
 }
 
@@ -109,6 +125,11 @@ const SECTIONS = [
   }
   ok(/<details class="cfg-section cfg-advanced" id="cfg-advanced" data-cfg-section="advanced">/.test(CONFIG),
      'Advanced is a <details>, and starts closed (no open attribute)');
+  for (const [id] of SECTIONS.slice(0, 4)) {
+    ok(new RegExp(`<details class="cfg-section cfg-standard" id="cfg-${id}" data-cfg-section="${id}" open>\\n\\s*<summary class="cfg-section-title" id="cfg-h-${id}">`).test(CONFIG),
+       `  ${id} folds too, and starts open`);
+  }
+  ok(!/<section class="cfg-section"/.test(CONFIG) && !/<h3 class="cfg-section-title"/.test(CONFIG), 'no section is left that cannot fold');
   const where = (marker) => {
     const at = CONFIG.indexOf(marker);
     for (const [id] of [...SECTIONS].reverse()) if (CONFIG.lastIndexOf(`data-cfg-section="${id}"`, at) !== -1) return id;
@@ -134,9 +155,14 @@ console.log('\n=== C. search and memory ===');
   ok(CONFIG.indexOf('id="cfg-search"') < CONFIG.indexOf('data-cfg-section="basics"'), 'at the top, above every section');
   ok(/id="cfg-search-empty" role="status" aria-live="polite"/.test(CONFIG), 'its result is announced');
   ok(/try \{ initConfigSections\(\); \}/.test(CARDS), 'openSettings sets it up, and a failure cannot stop CONFIG opening');
-  ok(/localStorage\.setItem\(CFG_ADVANCED_KEY/.test(CARDS) && /try \{ open = localStorage\.getItem\(CFG_ADVANCED_KEY\) === '1'; \} catch/.test(CARDS),
-     'Advanced remembers how it was left, and storage that throws is tolerated');
-  ok(/_cfgAdvancedBeforeSearch !== null\) return;/.test(CARDS), 'opening Advanced by searching is not remembered as a choice');
+  // Since Dec 2026 every section folds and remembers itself through
+  // sectionRemember / sectionRestore (js/18-utils.js); Advanced keeps its key.
+  // tests/test-folding-sections.mjs drives them for real.
+  ok(/advanced \? CFG_ADVANCED_KEY : CFG_SECTION_KEY/.test(CARDS) && /sectionRemember\(s\.det, s\.key\)/.test(CARDS)
+     && /sectionRestore\(s\.det, s\.key, s\.defOpen\)/.test(CARDS),
+     'every section remembers how it was left (Advanced under its old key)');
+  ok(/sectionSetOpen\(s\.det, true\)/.test(CARDS) && /sectionSetOpen\(det, was\)/.test(CARDS),
+     'opening a section by searching is not remembered as a choice, and clearing puts them back');
   ok(/\.cfg-hide \{ display: none !important; \}/.test(CSS) && !/style\.display/.test(CARDS.slice(CARDS.indexOf('function filterConfig'), CARDS.indexOf('function filterConfig') + 2500)),
      'search hides with a class, never style.display, so it cannot fight panels that hide themselves');
   ok(HTML.includes('<link rel="stylesheet" href="css/18-config-sections.css">'), 'the stylesheet is linked');

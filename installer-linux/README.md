@@ -395,3 +395,55 @@ has the details):
   fresh first run whose pages match 1.8.1's but for the model page; chats
   answered by the bundled engine; `apt remove` and `apt purge`, which leave the
   user's files alone.
+
+## 1.8.4: the same package, for the 1.8.4 payload
+
+`build-deb.sh`, `postinst`, `postrm`, the menu entry and the icon are 1.8.2's
+(1.8.3 shipped no new section here). Two things in `build-deb.sh` moved, neither
+of which changes a package built from a release: the fallback build, used only
+when `engine.sha256` is missing, is b12977 rather than b12774, and a comment
+names b12977's library versions. What changed is what the package carries:
+
+- **`gobbonet`**, the 1.8.4 program.
+- **The engine,** llama.cpp b12977 from its pinned archive (`engine.sha256`),
+  in place of b12774. The same 87 entries; five libraries move on a version
+  (`libggml` and `libggml-base` to `.1.2.0`, `libllama`, `libllama-common` and
+  `libmtmd` to `.1.1.1`), with their links. Every entry keeps its mode and
+  owner.
+- **This README.**
+
+`gobbonet-launch`, `gobbonet-setup.py`, `wizard.html` and `models.ini` are
+1.8.3's, byte for byte.
+
+**How it was built.** From the extracted 1.8.4 ZIP, made from a copy of the
+tree without git: its programs say `1.8.4-go-nogit.20261213`, so the package is
+`1.8.4+go.nogit.20261213-1`. `SOURCE_DATE_EPOCH` is the start of that day,
+2026-12-13 00:00 UTC:
+
+```sh
+cd GobboNet/installer-linux       # in the extracted ZIP
+mkdir -p vendor && cp /path/to/llama-b12977-bin-ubuntu-vulkan-x64.tar.gz vendor/
+GOBBONET_BIN="$PWD/../linux-amd64/gobbonet" SKIP_ENGINE_FETCH=1 \
+    SOURCE_DATE_EPOCH=1797120000 bash ./build-deb.sh
+```
+
+The official 1.8.3 package could not be fetched from the build machine, so
+the baseline is a 1.8.3 package built the same way from GitHub's v1.8.3 source
+(`030c0f6`), its own program and the b12774 archive.
+
+**How it was checked** (`docs/changelog/CHANGELOG-1.8.4-linux-installer.md`
+has the details):
+
+- entry by entry against that 1.8.3: outside the engine folder, the same
+  entries in the same order, with the same modes, owners and link targets; only
+  the program differs (and this README in the final build), byte-for-byte the
+  ZIP's. The engine folder is the pinned archive's, file for file. `postinst`
+  and `postrm` are identical, and `control` differs only in Version and
+  Installed-Size. lintian reports 1.8.3's findings, renamed with the libraries;
+- installed with apt on Ubuntu 24.04 (a fresh debootstrap root; apt pulled in
+  the Recommends) and used as an ordinary user: an upgrade over 1.8.3 that kept
+  the password, the chats, the config and the model, with `dpkg -V` clean and
+  chats answered by the bundled b12977; the first-run test
+  (`tests/test-linux-onboarding.py`) against the installed package, before and
+  after; `apt remove` and `apt purge`, which leave the user's files alone; a
+  fresh install afterwards.

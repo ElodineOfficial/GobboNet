@@ -76,6 +76,11 @@ def cmd_for_f(text, eol, delims, keys):
 
 print("\n=== launch.bat takes its pin from engine.sha256 ===")
 ok(BUILD and re.fullmatch(r"[0-9a-f]{64}", WIN_SHA), "engine.sha256 names a build and a Windows SHA-256", (BUILD, WIN_SHA))
+# Qwen 4 needs b12969 or later (ggml-org/llama.cpp#33626, "model: qwen4": its
+# tokenizer, chat template and reasoning parser). An older pin loads the
+# architecture and then stops on "unknown pre-tokenizer type: 'qwen4'".
+m = re.fullmatch(r"b(\d+)", BUILD or "")
+ok(m is not None and int(m.group(1)) >= 12969, "the pinned build runs Qwen 4 (b12969 or later)", BUILD)
 loop = next((l for l in LINES if "%~dp0engine.sha256" in l and l.lstrip().startswith("for /f")), "")
 opts = re.search(r'for /f "([^"]*)"', loop)
 ok(opts is not None, "launch.bat reads engine.sha256 with for /f", loop)

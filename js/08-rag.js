@@ -1124,6 +1124,79 @@ function ragScrubWeightAnnotations(text, terms) {
   return out;
 }
 
+/* ================================================================
+   WHICH MESSAGES LEAVE FIRST (per character)
+
+   When a chat outgrows its context, messages leave it: folded into lore by a
+   compression pass, or, with lore off, left out of what is sent. Until now
+   that was always the oldest first. A character can now choose:
+
+     'oldest'  the oldest messages go first. The default, and what every
+               card without the field does, so nothing moves for anyone.
+     'middle'  the opening of the chat stays word for word -- the first
+               TRUNCATE_OPENING_MESSAGES messages of the conversation, the
+               greeting and the first answer to it, the scene everything else
+               grew from -- and messages are taken from just after it
+               instead. The recent turns stay as they always have.
+
+   The opening is kept only while it is small: together it may use at most
+   TRUNCATE_OPENING_SHARE of the input budget, or it is not kept and the
+   card behaves as 'oldest'. A giant pasted first message would otherwise sit
+   in every prompt forever and leave compression nothing to work with.
+
+   Messages already folded into lore stay folded: switching a card to
+   'middle' keeps the opening only if it is still in the conversation.
+================================================================ */
+const TRUNCATE_OPENING_MESSAGES = 2;
+const TRUNCATE_OPENING_SHARE = 0.15;
+
+/** 'middle' or 'oldest' (anything else, absent included, is 'oldest'). */
+function cardTruncateFrom(card) {
+  return (card && card.truncateFrom === 'middle') ? 'middle' : 'oldest';
+}
+
+/** How many of liveMsgs, counted from the front, are the opening that a
+ *  'middle' card keeps. 0 for an 'oldest' card, for an opening already gone,
+ *  and for an opening bigger than openingBudget tokens. */
+function truncateOpeningCount(thread, liveMsgs, liveCosts, mode, openingBudget) {
+  if (mode !== 'middle' || !thread || !Array.isArray(thread.messages)) return 0;
+  const opening = new Set(thread.messages
+    .filter(m => m && m.role !== 'system' && !m.cardNote)
+    .slice(0, TRUNCATE_OPENING_MESSAGES));
+  let n = 0, used = 0;
+  while (n < liveMsgs.length && opening.has(liveMsgs[n])) {
+    used += liveCosts[n];
+    n++;
+  }
+  return (n > 0 && used <= openingBudget) ? n : 0;
+}
+
+/** The order compression takes messages in: indexes into liveMsgs, before
+ *  `end` (where the verbatim tail starts). The opening, when kept, is left
+ *  out. */
+function truncateArchiveOrder(end, opening) {
+  const out = [];
+  for (let i = Math.min(opening, end); i < end; i++) out.push(i);
+  return out;
+}
+
+/** The order the safety nets take messages in when nothing else frees enough:
+ *  everything but the last two, the opening last of all. */
+function truncateLastResortOrder(len, opening) {
+  const end = Math.max(0, len - 2);
+  const head = Math.min(opening, end);
+  const out = [];
+  for (let i = head; i < end; i++) out.push(i);
+  for (let i = 0; i < head; i++) out.push(i);
+  return out;
+}
+
+/** Where the send-time trim removes its next message from a list of `len`:
+ *  just after the opening while there is a middle to take, else the front. */
+function truncateTrimIndex(len, opening) {
+  return (opening > 0 && opening < len - 2) ? opening : 0;
+}
+
 async function buildContextMessages(thread, card, opts) {
   opts = opts || {};
   // A lore pass this device left unfinished in this conversation -- the page
@@ -1257,6 +1330,12 @@ async function buildContextMessages(thread, card, opts) {
   const liveTokens = liveCosts.reduce((a, b) => a + b, 0);
   const projected  = usedTokens + liveTokens;
 
+  // Oldest first, or keep the opening and take from the middle (per card;
+  // see WHICH MESSAGES LEAVE FIRST above).
+  const truncateFrom = cardTruncateFrom(card);
+  const openingBudget = Math.floor(budget * TRUNCATE_OPENING_SHARE);
+  let opening = truncateOpeningCount(thread, liveMsgs, liveCosts, truncateFrom, openingBudget);
+
   // Trigger: would sending right now leave too little room for the
   // model's reply? `effectiveBudget` = `budget` minus the response
   // reserve, so we fire earlier than the raw input ceiling and the AI
@@ -1298,7 +1377,8 @@ async function buildContextMessages(thread, card, opts) {
     const _pass = (typeof loreNewPassId === 'function') ? loreNewPassId() : String(Date.now());
     const toArchive = [];
     let freed = 0;
-    for (let i = 0; i < firstArchivable; i++) {
+    // A 'middle' card skips its opening here, so the walk starts just after it.
+    for (const i of truncateArchiveOrder(firstArchivable, opening)) {
       const m = liveMsgs[i];
       m.loreHold = _pass;
       toArchive.push(m);
@@ -1325,13 +1405,17 @@ async function buildContextMessages(thread, card, opts) {
     // model always has the exchange it is replying to, and we stop as soon
     // as we are back under the ceiling rather than clearing the board.
     if (toArchive.length === 0 && (usedTokens + liveTokens) > budget && liveMsgs.length > 2) {
-      for (let i = 0; i < liveMsgs.length - 2; i++) {
+      // The middle first and the opening last, for a 'middle' card; for
+      // every other card this is the oldest first, as it always was.
+      for (const i of truncateLastResortOrder(liveMsgs.length, opening)) {
         const m = liveMsgs[i];
         m.loreHold = _pass;
         toArchive.push(m);
         freed += liveCosts[i];
         if ((usedTokens + liveTokens - freed) <= budget) break;
       }
+      // Compression reads its batch as one stretch of story, in order.
+      toArchive.sort((a, b) => liveMsgs.indexOf(a) - liveMsgs.indexOf(b));
       if (toArchive.length) {
         console.warn('[lore] the trailing reserve covered the whole live window but '
           + 'the context is over budget — folding the ' + toArchive.length
@@ -1480,10 +1564,19 @@ async function buildContextMessages(thread, card, opts) {
   // the trailing reserve itself is over budget). We trim what we send
   // to the API but do NOT archive these — they remain visible and
   // unfaded in the scrollback.
+  //
+  // A 'middle' card trims from just after its opening, while there is a
+  // middle to take; the opening goes last, the final two messages never.
   let finalRecent = [...liveMsgs];
   let recentTotal = estimateMessagesTokens(finalRecent);
+  if (opening > 0) {
+    opening = truncateOpeningCount(thread, finalRecent,
+      finalRecent.map(m => estimateMessagesTokens([m])), truncateFrom, openingBudget);
+  }
   while (finalRecent.length > 2 && (usedTokens + recentTotal) > budget) {
-    finalRecent.shift();
+    const at = truncateTrimIndex(finalRecent.length, opening);
+    finalRecent.splice(at, 1);
+    if (at < opening) opening--;
     recentTotal = estimateMessagesTokens(finalRecent);
   }
 
@@ -1527,9 +1620,19 @@ async function buildContextMessages(thread, card, opts) {
   if (groupCtx) apiMessages.push({ role: 'system', content: groupCtx.block });
 
   // ---- 3. AUTO-SUMMARY (running summary of older, archived turns) ----
+  // The summary sits above the conversation. When the opening was kept and
+  // what it covers came after it, the header says so, or the model would
+  // read the summary as coming before the opening it is shown next.
   if (summary && card.loreEnabled) {
+    const _cut = opening > 0 && finalRecent.length > opening
+      ? thread.messages.indexOf(finalRecent[opening - 1]) : -1;
+    const _afterOpening = _cut >= 0
+      && thread.messages.some((m, i) => i > _cut && m.archived && !m.cardNote);
+    const _head = _afterOpening
+      ? '[Story so far \u2014 summary of the messages between the opening below and the most recent ones]'
+      : '[Story so far \u2014 summary of earlier messages]';
     apiMessages.push({ role: 'system',
-      content: '[Story so far \u2014 summary of earlier messages]\n' + translateTemplates(summary, charName, userName) });
+      content: _head + '\n' + translateTemplates(summary, charName, userName) });
   }
 
   // ---- RAG retrieval (Stage 1) ----

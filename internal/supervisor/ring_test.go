@@ -128,3 +128,19 @@ func TestCauseOfFollowsWrappedErrors(t *testing.T) {
 		t.Error("causeOf(nil)")
 	}
 }
+
+// Qwen 4 on an engine older than b12969: b12774 knows the architecture
+// (qwen4exp) but not the tokenizer, so the load stops at the vocabulary.
+func TestAnUnknownTokenizerIsAnOldEngine(t *testing.T) {
+	log := "llama_model_loader: - kv   0: general.architecture str = qwen4exp\n" +
+		"llama_model_load: error loading model: error loading model vocabulary: unknown pre-tokenizer type: 'qwen4'\n" +
+		"llama_model_load_from_file_impl: failed to load model\n" +
+		"common_init_from_params: failed to load model 'Qwen4-35B-A3B-Q4_K_M.gguf'\n"
+	cause, line := findCause(log)
+	if cause != CauseEngineTooOld || !strings.Contains(line, "unknown pre-tokenizer type") {
+		t.Fatalf("cause %q from %q", cause, line)
+	}
+	if a := CauseAdvice(cause); !strings.Contains(a, "llama-cpp folder") || !strings.Contains(a, "gobbonet engine install") {
+		t.Errorf("the advice does not say how to replace the engine: %q", a)
+	}
+}

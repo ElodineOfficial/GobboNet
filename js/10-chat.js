@@ -6,6 +6,23 @@
 /* ================================================================
    CHAT / STREAMING
 ================================================================ */
+/**
+ * A reply finished in a chat the user is not looking at: say so in the header
+ * toast, and let a click on the toast open that chat (showModelSwitchToast's
+ * opts.threadId, js/02-model.js). Nothing is shown for the chat on screen,
+ * which already shows its reply, or for a reply that errored or was stopped
+ * (a smart cap that stopped it on purpose still counts as finished).
+ * `label` is the toast's text before the chat's name.
+ */
+function notifyReplyFinishedElsewhere(thread, outcome, msg, label) {
+  if (!thread || thread.id === state.activeThreadId) return;
+  if (outcome && (outcome.errored || (outcome.aborted && !(msg && msg.smartCapped)))) return;
+  if (typeof showModelSwitchToast !== 'function') return;
+  const name = (thread.name || 'thread').slice(0, 32);
+  showModelSwitchToast(`${label || 'Reply finished in'} "${name}" — click to open`, 'ok', 8000,
+                       { threadId: thread.id });
+}
+
 async function sendMessage(overrideContent) {
   const input = document.getElementById('msg-input');
   // overrideContent is passed by the auto-continue chain to fire a
@@ -22,6 +39,13 @@ async function sendMessage(overrideContent) {
     return;
   }
   if ((!content && !hasAttachments) || isGenerating) return;
+  // Chat inspiration (#80, js/30-inspire.js): its ideas were for the moment
+  // before this message, and its request must not run beside the reply.
+  if (typeof inspireClose === 'function') { try { inspireClose(false); } catch (e) {} }
+  // ComfyUI pictures (1.8.4, js/32-pictures.js): a message that starts with
+  // ImageGen asks for a picture of the chat instead of a reply, and is not
+  // sent to the model. Staged attachments stay staged.
+  if (!isProgrammatic && content && typeof pictureFromMessage === 'function' && pictureFromMessage(content, input)) return;
 
   // Manual send while a chain is mid-countdown → user is taking back
   // control. Drop the chain before proceeding with their message.
@@ -317,8 +341,10 @@ async function sendMessage(overrideContent) {
   } else {
     // The user wandered to another thread while this one finished (now
     // possible: generations keep running when you look away). Refresh the
-    // sidebar preview; the settled reply is waiting when they return.
+    // sidebar preview; the settled reply is waiting when they return, and
+    // the toast takes them there in one click.
     renderSidebar();
+    notifyReplyFinishedElsewhere(thread, outcome, assistantMsg);
   }
   updateContextInfo();
   // A reply that wrote a file opens it in the Files panel (1.8.0).
@@ -1189,6 +1215,7 @@ async function regenerateFromThread(options = {}) {
     settleScrollAfterGeneration(scrollAnchor);   // pin-aware end-of-stream scroll (see sendMessage)
   } else {
     renderSidebar();   // finished off-screen — refresh the preview, leave the view alone
+    notifyReplyFinishedElsewhere(thread, outcome, assistantMsg);
   }
   updateContextInfo();
   if (typeof filesPanelAfterReply === 'function') filesPanelAfterReply(thread, assistantMsg);
@@ -1356,6 +1383,9 @@ async function finalizeJobIntoThread(thread, jobId, { live = false } = {}) {
     settleScrollAfterGeneration(scrollAnchor);
   } else {
     renderSidebar();
+    // A re-attached reply that finishes while another chat is open. The quiet
+    // replay (live: false) is announced by its caller instead.
+    if (live) notifyReplyFinishedElsewhere(thread, outcome, msg);
   }
   updateContextInfo();
   return outcome;
@@ -1497,7 +1527,11 @@ async function resumePendingJobs() {
       jobsAvailable = true;
       const outcome = await finalizeJobIntoThread(thread, jobId, { live: false });
       if (!outcome.errored && !outcome.aborted) {
-        showModelSwitchToast(`Reply finished while you were away — "${(thread.name || 'thread').slice(0, 32)}"`, 'ok', 5000);
+        if (thread.id === state.activeThreadId) {
+          showModelSwitchToast(`Reply finished while you were away — "${(thread.name || 'thread').slice(0, 32)}"`, 'ok', 5000);
+        } else {
+          notifyReplyFinishedElsewhere(thread, outcome, null, 'Reply finished while you were away —');
+        }
       }
     }
 
@@ -1506,7 +1540,8 @@ async function resumePendingJobs() {
     for (const thread of running) {
       if (isGenerating) break;   // something else grabbed the slot (e.g. user already sent)
       jobsAvailable = true;
-      showModelSwitchToast(`Still generating in "${(thread.name || 'thread').slice(0, 32)}" — re-attached`, 'info', 4000);
+      showModelSwitchToast(`Still generating in "${(thread.name || 'thread').slice(0, 32)}" — re-attached`, 'info', 4000,
+                           thread.id === state.activeThreadId ? undefined : { threadId: thread.id });
       await finalizeJobIntoThread(thread, thread.pendingJob.id, { live: true });
     }
     // Turns that were lost before their reply started (1.8.2).

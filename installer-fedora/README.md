@@ -119,7 +119,7 @@ server's own `.gobbonet-ui` stamp.
 `__provides_exclude_from` covers the whole private directory, so the package
 never advertises `libggml-base.so()(64bit)` and the rest system-wide, where an
 unrelated package could satisfy a dependency against a copy of llama.cpp that
-disappears when GobboNet is removed. `Provides: bundled(llama.cpp) = b12774` is
+disappears when GobboNet is removed. `Provides: bundled(llama.cpp) = b12977` is
 declared so a security response can find the bundled copy.
 
 **No stripping, no debuginfo.** `%global __os_install_post %{nil}` and
@@ -159,7 +159,7 @@ NOKEY before the import, installed after it.
 
 ## Engine
 
-Same pinned build as the deb — `b12774`, verified against `engine.sha256`,
+Same pinned build as the deb — `b12977`, verified against `engine.sha256`,
 which stays the single source for that build and its hashes. Three ways to
 supply it:
 
@@ -319,3 +319,37 @@ browser: an upgrade from 1.8.1 with dnf that went straight into the chat with
 the same password and conversation; first runs whose pages match 1.8.1's but
 for the model page; chats answered by the bundled engine; `dnf remove`; and
 `gobbonet uninstall`.
+
+## 1.8.4: the same package, for the 1.8.4 payload
+
+`gobbonet.spec` (but for its 1.8.4-1 changelog entry), `build-rpm.sh`,
+`check-rpm.sh` and `test-in-fedora.sh` are 1.8.3's, and so 1.8.1's. What the
+package carries changed in the program, `FEDORA.md` and the engine, llama.cpp
+b12977 in place of b12774: the same 65 entries, five libraries a version on,
+and one requirement more, `libc.so.6(GLIBC_2.3.2)(64bit)`. The scriptlets, the
+recommends and every path outside the engine folder are 1.8.3's.
+
+**How it was built.** From the extracted 1.8.4 ZIP, with rpm 4.19.1, as above.
+The ZIP was built from a copy of the tree without git: its programs say
+`1.8.4-go-nogit.20261213`, so the package is
+`gobbonet-1.8.4-1.go.nogit.20261213.fedora.x86_64.rpm`, and
+`SOURCE_DATE_EPOCH` is the start of that day:
+
+```sh
+cd GobboNet/installer-fedora       # in the extracted ZIP, with rpm 4.19.1 first on PATH
+mkdir -p vendor && cp /path/to/llama-b12977-bin-ubuntu-vulkan-x64.tar.gz vendor/
+GOBBONET_BIN="$PWD/../linux-amd64/gobbonet" SKIP_ENGINE_FETCH=1 \
+    SOURCE_DATE_EPOCH=1797120000 bash ./build-rpm.sh
+```
+
+The official 1.8.3 package could not be fetched from the build machine, so the
+baseline is a 1.8.3 package built the same way from GitHub's v1.8.3 source
+(`030c0f6`), its own program and the b12774 archive.
+
+**How it was checked** (`docs/changelog/CHANGELOG-1.8.4-fedora-installer.md`
+has the details): `check-rpm.sh`; tag by tag and file by file against that
+1.8.3; rpmlint, which finds 1.8.3's findings; `test-in-fedora.sh` on Fedora 43,
+44, 45 and Rawhide, upgrading from 1.8.3; and, on Fedora 45, an ordinary user:
+an upgrade from 1.8.3 with dnf that kept the password, the conversation, the
+config and the model, with `rpm -V` clean and chats answered by the bundled
+b12977; the console checks; `gobbonet uninstall`; and `dnf remove`.

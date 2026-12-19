@@ -21,7 +21,7 @@
    noticed. A constant that is only correct when someone remembers is
    not a version stamp, it is a comment.
 ================================================================ */
-const GOBBONET_UI_VERSION = '1.8.3';
+const GOBBONET_UI_VERSION = '1.8.4';
 console.log(`%c[gobbonet ui] ${GOBBONET_UI_VERSION}`, 'color:#0a0;font-weight:bold');
 
 /* ================================================================
@@ -199,6 +199,11 @@ const MODEL_REGISTRY = {
     name: 'Gemma 3', family: 'gemma',
     maxCtx: 131072, defaultCtx: 32768, thinkingFormat: 'none',
     hint: 'Gemma 3 supports up to 128K tokens. Non-thinking instruct model.'
+  },
+  'qwen4': {
+    name: 'Qwen 4', family: 'qwen',
+    maxCtx: 262144, defaultCtx: 16384, thinkingFormat: 'deepseek',
+    hint: 'Qwen 4 (35B-A3B MoE). Needs the llama.cpp engine b12969 or later. Its native context is 1M tokens; GobboNet offers up to 256K, and the KV cache grows with it. Thinks between <think> tags by default; the thinking switch on a character card turns that off.'
   },
   'qwen': {
     name: 'Qwen', family: 'qwen',

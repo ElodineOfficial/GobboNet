@@ -18,8 +18,8 @@ function renderPersonaGrid() {
     grid.innerHTML = '<div class="landing-empty" style="padding:10px 4px;">No personas yet. Click below to add one.</div>';
     return;
   }
-  const total = state.personaCards.length;
-  grid.innerHTML = state.personaCards.map((p, i) => {
+  // Folders, and the flat list when there are none: renderCastGrid in js/15-cards.js.
+  const paint = () => { grid.innerHTML = renderCastGrid('persona', state.personaCards, (p, i, total) => {
     const av = renderAvatar(p.avatar, p.name);
     const freq = (typeof p.injectionFrequency === 'number') ? p.injectionFrequency : 5;
     const freqLabel = freq === 0
@@ -32,20 +32,23 @@ function renderPersonaGrid() {
       ? `${escapeHtml(desc.slice(0, 50))}${desc.length > 50 ? '\u2026' : ''} \u00b7 ${freqLabel}`
       : freqLabel;
     return `
-    <div class="card-item ${p.id === state.activePersonaId ? 'active' : ''}" onclick="activatePersona('${escapeJsAttr(p.id)}')">
+    <div class="card-item ${p.id === state.activePersonaId ? 'active' : ''}" data-card-id="${escapeHtml(p.id)}" onclick="activatePersona('${escapeJsAttr(p.id)}')"
+       ${castDragAttrs('persona', p.id)}>
       ${moveColumnHtml(p.id, p.name, i, total, 'movePersona')}
       <div class="card-avatar">${av}</div>
       <div class="card-info">
-        <div class="card-name">${escapeHtml(p.name || 'Unnamed')}</div>
+        <div role="button" tabindex="0"${p.id === state.activePersonaId ? ' aria-current="true"' : ''} class="card-name">${escapeHtml(p.name || 'Unnamed')}</div>
         <div class="card-desc">${subline}</div>
       </div>
       <div class="card-actions">
         <button class="msg-action-btn btn-edit" onclick="event.stopPropagation();editPersona('${escapeJsAttr(p.id)}')">Edit</button>
+        ${castFolderButtonHtml('persona', p.id)}
         <button class="msg-action-btn" onclick="event.stopPropagation();copyPersona('${escapeJsAttr(p.id)}')" title="Duplicate this persona">Copy</button>
         ${state.personaCards.length > 1 ? `<button class="msg-action-btn btn-delete" onclick="event.stopPropagation();deletePersonaById('${escapeJsAttr(p.id)}')" title="Delete this persona">Del</button>` : ''}
       </div>
     </div>`;
-  }).join('');
+  }); };
+  if (typeof keepFocusAcross === 'function') keepFocusAcross(grid, paint); else paint();
 }
 
 /* Reorder engine is shared with character cards — see moveCastEntry() in
@@ -53,7 +56,7 @@ function renderPersonaGrid() {
    personaCards persists as an array in the same blob, so nothing extra is
    needed to make it stick. */
 function movePersona(id, delta, btn) {
-  moveCastEntry(state.personaCards, id, delta, 'persona-grid', renderPersonaGrid, btn);
+  moveCastEntry(state.personaCards, id, delta, 'persona-grid', renderPersonaGrid, btn, castFolderKeyFn('persona'));
 }
 
 function activatePersona(id) {

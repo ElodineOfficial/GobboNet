@@ -658,6 +658,141 @@ regardless of payload. (GobboNet itself also fetches two static lists when
 asked: the model catalogue and, from 1.7.9, the endorsed mod list when BROWSE
 is clicked; see docs/ENDORSED-MODS.md.)
 
+## ComfyUI pictures (1.8.4)
+
+Pictures in a chat, made by a ComfyUI that GobboNet sets up and runs itself
+(`comfyui_mode = "gobbonet"`, the default), or by one the user already runs
+(`"own"`). Off by default. This
+server talks to ComfyUI (`internal/comfy`, `internal/server/comfy.go`); the
+page only talks to this server. So a phone gets pictures the same way the PC
+does, ComfyUI needs no CORS or `--listen` setting when it runs on this PC, and
+ComfyUI's address is never given to a browser to connect to.
+
+| Route | Who | Does |
+|---|---|---|
+| `GET /comfy/status`, `GET /comfy/settings` | any signed-in device | switched on or off, the address, the model, the workflow in use, and whether this device may change them; no network |
+| `POST /comfy/settings` | this PC only | `{enabled, mode, url, checkpoint, pause_chat}` (a key left out keeps what is saved); saved to `config.toml`, then used at once |
+| `POST /comfy/test` | any device for the saved settings; this PC for unsaved ones | asks ComfyUI's `/system_stats` and `/object_info` for its version, graphics cards, checkpoints, and every node type the workflow uses |
+| `GET /comfy/workflow` | any signed-in device | the workflow in use, summarised |
+| `POST /comfy/workflow` | this PC only | `{name, text}`: keeps the user's own workflow, if it can be used |
+| `DELETE /comfy/workflow` | this PC only | back to the built-in workflow |
+| `GET /comfy/setup` | any signed-in device | the plan (ComfyUI's version, the card, the PyTorch build, the starter models, the download and disk sizes, free space, what is installed), a setup's progress and the runner's state; `?progress=1` skips the card probe, for the poll; the folder and log path only on this PC |
+| `POST /comfy/setup` | this PC only | `{starter}` (`""` for the one that suits the card, a key, or `"none"`): set ComfyUI up, or again; 202 while it runs |
+| `DELETE /comfy/setup` | this PC only | cancel a setup under way; what was downloaded is kept |
+| `POST /comfy/run` | this PC only | `{action: "start" \| "stop"}` GobboNet's ComfyUI |
+| `POST /comfy/remove` | this PC only | `{everything}`: delete what setup made; `base/` (models, custom nodes, pictures) only with `everything` |
+| `POST /comfy/picture` | any signed-in device | `{prompt, negative}`: make one picture with the workflow in use (prompt and seed filled in), starting GobboNet's ComfyUI if needed; 202 with the job; 409 when ComfyUI is off or not set up, 429 with 3 already under way |
+| `GET /comfy/picture?id=` | any signed-in device | the job: `starting`, `queued` (with `ahead`), `making`, `done` (seed, model, size, seconds) or `error` (a sentence saying what went wrong); `chat_paused` when `comfyui_pause_chat` unloaded the chat model for it |
+| `DELETE /comfy/picture?id=` | any signed-in device | stop a picture under way (it is taken out of ComfyUI's queue, or interrupted), or let a finished one go |
+| `GET /comfy/picture/image?id=` | any signed-in device | a finished picture's bytes, `no-store`, `nosniff`, sandboxed |
+
+A finished picture is kept by the server for 30 minutes at most (12 at most),
+or until the page takes it and lets it go: the page keeps it in the chat. The
+original also stays in ComfyUI's own output folder. While a picture is being
+made, GobboNet's ComfyUI does not stand down, for idleness or with the chat
+model.
+
+Anything else under `/comfy` is 404, and every route refuses a page on another
+site (`sameOriginStrict`). A ComfyUI redirect is followed only on the same
+host, and never from https to http.
+
+The settings are `config.toml` keys, also changed live from the config.toml
+editor:
+
+- `comfyui_enabled`: `false` by default.
+- `comfyui_url`: `"http://127.0.0.1:8188"` by default, ComfyUI's own. A LAN
+  address is fine. `127.0.0.1:8188`, as ComfyUI prints it, is read as
+  `http://127.0.0.1:8188`.
+- `comfyui_checkpoint`: the model the built-in workflow loads, as ComfyUI
+  lists it. Empty means the first one ComfyUI has.
+- `comfyui_mode`: `"gobbonet"` (default) or `"own"`. In `own`, `comfyui_url`
+  is used and nothing is set up or started.
+- `comfyui_torch`: `"auto"` (default) lets uv pick the PyTorch build from the
+  driver; `cpu`, `xpu`, `cuNNN` or `rocmN.N` force one, for the next setup.
+- `comfyui_idle_minutes`: `10` by default; GobboNet's ComfyUI stands down
+  after this long without a picture. `0` never; at most 1440.
+- `comfyui_pause_chat`: `false` by default. `true` unloads the chat model
+  GobboNet runs while a picture is made, so ComfyUI has the whole graphics
+  card (see *Pausing the chat model* below). `/comfy/status` says
+  `chat_local: false` in remote mode, where there is nothing to pause.
+
+**Setting it up** (`internal/comfy/setup.go`, `pins.go`, `fetch.go`) is the
+llama.cpp engine's rule applied to ComfyUI: everything GobboNet fetches itself
+is pinned, and a mismatch is fatal and deletes the file. All of it lives in
+`<data_dir>/comfyui/`: `bin/` (uv), `py/` (the Python uv installs), `app/`
+(ComfyUI), `env/` (its packages), `base/` (`--base-directory`: models, custom
+nodes, input and output), `install.json`, `setup.log` and `comfyui.log`.
+Nothing outside it is touched, and no system Python is used.
+
+1. Free space is checked against the plan, with 1 GB to spare.
+2. uv 0.13.15, by the SHA-256 of each platform's release asset. Windows x64,
+   Linux x64 and arm64, Apple silicon. An Intel Mac (no PyTorch 2.7 for it) and
+   Windows on ARM are refused, pointing to the own mode.
+3. ComfyUI v0.48.2, from GitHub's zip of the tagged commit. GitHub does not
+   promise the zip's bytes, so what is pinned is `TreeDigest`: SHA-256 over
+   `path NUL sha256(content) NL` for every file, in path order (1,387 files).
+   It is unpacked beside `app/`, checked, then swapped in, so a bad download
+   never replaces a working ComfyUI.
+4. Python 3.13 (`uv venv`), in a fresh `env/`.
+5. PyTorch: `--torch-backend=auto` for NVIDIA, AMD on Linux, Intel and an
+   unknown card; the ordinary build on a Mac (Metal); AMD's own index for an
+   AMD card on Windows, falling back to the CPU build with a note; the CPU
+   build with no card.
+6. ComfyUI's `requirements.txt` and `manager_requirements.txt`, with the same
+   backend so PyTorch is not swapped. ComfyUI-Manager is on (`--enable-manager`)
+   so a workflow's missing custom nodes can be installed from ComfyUI's page.
+7. A starter model by SHA-256: SDXL base 1.0 for 8 GB of graphics memory or
+   more (Apple silicon: what Metal may use), SD 1.5 below that and on the CPU,
+   or none. A model already there is checked, not downloaded again. A `.part`
+   carries on with `Range` after a dropped connection.
+8. PyTorch is asked which device it uses (`install.json`), and ComfyUI is
+   started once. `comfyui_checkpoint` is set to the starter if it was empty.
+
+uv's environment is cut off from the user's: `VIRTUAL_ENV`, `CONDA_*`,
+`PYTHONPATH`, `UV_INDEX*` and similar are dropped, `UV_NO_CONFIG=1`, managed
+Python only, and the cache is inside `comfyui/` and deleted afterwards. The
+Python packages are checked by uv against their index's hashes, as ComfyUI's
+own desktop app installs them.
+
+**Running it** (`internal/supervisor/comfy.go`): GobboNet's ComfyUI is a
+managed child like llama-server (process group, Windows job, port checks). It
+listens on 127.0.0.1:8189, or the next free port, and adopts a ComfyUI already
+answering there. It starts when TEST, START or a picture needs it, never at
+GobboNet's start; it stands down after `comfyui_idle_minutes` and with the
+chat model's stand-down, and does not wake with the chat model. A crash is
+reported, not retried in a loop.
+
+**Pausing the chat model** (`comfyui_pause_chat`, `internal/server/comfyhandoff.go`)
+is the stand-down the other way round. A picture first holds GobboNet's
+ComfyUI up, then calls `Supervisor.PauseForPicture`, which stands the chat
+model (and the embedding server with it) down with the line "Paused while
+ComfyUI makes a picture". It never waits: a model answering a message,
+loading or swapping is left running and the picture is made beside it, as
+with the setting off. Nothing reloads the chat model when the picture is
+done; the next message does. If that message comes while a picture that
+paused it is still being made, `Supervisor.BeforeWake` holds the reload until
+the picture is over (at most 10 minutes), with "Waiting for ComfyUI to finish
+the picture, then reloading the model" as the status the page shows, then
+asks ComfyUI to `POST /free` (`unload_models`, `free_memory`) so the chat
+model gets the memory back. ComfyUI is asked only if it is running; GobboNet's
+own is not started for it.
+
+**The workflow** is a file, not a setting: `<data_dir>/comfyui/workflow.json`,
+in ComfyUI's API format (*Workflow > Export (API)*), kept as uploaded. A file
+saved from ComfyUI's editor instead (it has `nodes` and `links`) is refused
+with how to export it. GobboNet finds, in order: a node marked as the prompt
+(`(Prompt)` in its text, as JoeyHarz's Comfy UI Image Gen mod marks it, or a
+title containing "GobboNet prompt"), else the text the sampler's `positive`
+input leads back to, through guidance and other conditioning nodes, else the
+only text encoder. Then the sampler's negative, the seed (the sampler's own,
+or the node it is wired to), and the Save Image node the pictures come from.
+A workflow with no prompt or no Save Image is refused, saying how to mark one.
+TEST names any node type ComfyUI lacks: custom nodes not installed there.
+
+**The built-in workflow** is ComfyUI's own default text-to-image graph. It
+needs only a checkpoint, and picks its size from the model's name: 1024 pixels
+for SDXL, Pony, Illustrious and Flux, 512 otherwise.
+
 ## Verifying a downloaded model
 
 A model download is checked against a SHA-256 before it is moved into place.
@@ -823,7 +958,7 @@ a server's arguments hold `&`, `|`, `%` or quotes.
 ABOUT > CHECK FOR UPDATES. `internal/update` reads GobboNet's release list on
 GitHub (`update_releases_url`, which accepts nothing else), only when the
 button is pressed, and offers only a published release whose tag is a higher
-version than this one (1.8.3). The download is a file attached to that release
+version than this one (1.8.4). The download is a file attached to that release
 -- the update ZIP, or the AppImage -- and must match the size and the SHA-256
 GitHub lists for it; the program from it is run once and must report the
 release's version before it is moved into place, and the old one waits beside

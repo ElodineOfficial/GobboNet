@@ -70,6 +70,8 @@ func newTestServer(t *testing.T) (*Server, config.Config) {
 	cfg.SearchProvider = "searxng"
 	cfg.SearchSearXNGURL = "http://127.0.0.1:1"
 	cfg.EmbedURL = "http://127.0.0.1:1"
+	// ComfyUI likewise: comfy_test.go points it at a fake.
+	cfg.ComfyUIURL = "http://127.0.0.1:1"
 	cfg.RequireAuth = false
 
 	// Mirrors the serve path: it is ApplyPerf that separates the auto baseline

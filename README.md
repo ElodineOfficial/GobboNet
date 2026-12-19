@@ -206,7 +206,7 @@ The **LAN Setup** window also prints a `http://your-pc-name.local:9066` address 
 Gobbonet is more than a plain chatbox. Here are the parts you'll actually use, in plain terms:
 
 - **Just type and chat.** Type in the box at the bottom, press Enter. That's the basics.
-- **Characters.** It comes with a few built-in personalities (a terse coder, a wordy lore-keeper, a riddle-speaking oracle). You can switch between them or make your own — give it a name, a description, and a style, and the AI will play that role. You can also **bring in character cards you already have, and send yours back out** (the common `.png` cards used by other AI chat apps), so your existing collection works here too. Most cards carry over cleanly, though a few may need small tweaks after importing.
+- **Characters.** It comes with a few built-in personalities (a terse coder, a wordy lore-keeper, a riddle-speaking oracle). You can switch between them or make your own — give it a name, a description, and a style, and the AI will play that role. You can also **bring in character cards you already have, and send yours back out** (the common `.png` cards used by other AI chat apps), so your existing collection works here too. Most cards carry over cleanly, though a few may need small tweaks after importing. Once you have a lot of them, sort your characters, and your personas, into folders in CAST.
 - **lorebooks.** A character can carry a lorebook — lore, world details, backstory, notes, whatever you want it to know. Rather than cramming all of that into every single message, GobboNet works out which bits are actually relevant to what you're talking about right now and quietly slips those in. It means a character can "know" far more than would ever fit in one conversation.
 - **Threads.** Each conversation is saved separately in the sidebar, like chat history. You can rename them, pin favorites, and sort them into folders.
 - **Web search (optional).** There's a search button that lets the AI look things up before it answers: on Wikipedia, with no key or account, or on the whole web through a SearXNG of your own — see below. Off unless you turn it on, and on each device separately: switching it on at your PC does not switch it on for your phone.
@@ -384,6 +384,12 @@ Nothing is listed right now. If you find something, open an issue on GitHub: the
 
 ### Recently fixed
 
+**A chat refused its next message after an update** — *fixed in 1.8.4.* A chat file saved with spaced-out JSON got a version tag the PC then never matched, so the next message to it was refused as if another device had changed the chat. The PC now reads and saves every chat in one compact form. Issue #75.
+
+**The "reply finished" popup doing nothing** — *fixed in 1.8.4.* When a reply finished in another chat, clicking the popup that said so did nothing. It now opens that chat.
+
+**Standing down looking like a fault** — *fixed in 1.8.4.* When GobboNet unloads the model to free memory, the top bar showed a red dot and "Error: HTTP 503". It now says "Standing down" with a hollow blue dot, "Loading model..." while it reloads, and offline only when something is really wrong.
+
 **Chats vanishing from every device at once** — *fixed in 1.8.3.* A page that was closed before it had finished loading its chats -- a big history on a phone takes a few seconds -- told the PC to delete every chat it remembered syncing, and every device then dropped its own copy. Character cards were not affected. A page now sends nothing until it has loaded; only a chat you delete is ever deleted, never one that is merely missing; and a device removes a chat only when the PC says somebody deleted it, putting back any other. **DATA > RECOVER** keeps deleted chats for 7 days, and a copy of your history from each of the last 3 days it changed, so a chat lost any way at all can be put back.
 
 **The source on GitHub not building after 1.8.2** — *fixed in 1.8.3.* Five files 1.8.2 removed stayed in the repository, and `go build` stopped on them. The releases themselves were fine. Files a release takes out are now listed, replaced with empty ones where they could break the build, and `bash scripts/remove-stale-files.sh` clears the rest from a checkout.
@@ -476,18 +482,20 @@ Everything GobboNet can do, grouped so it's easy to scan.
 - Token counter — see how much of the AI's "memory" you're using.
 - Chain-of-thought (reasoning) view — on models that support it, you can watch the AI's step-by-step thinking.
 - Output token limitations + smart cutoff cutoff feature
+- Ideas for your next message — 💡 beside the message box asks the model for three things you could say or do next, written as your persona. Pick one to edit it before sending; nothing leaves your PC.
 - Auto-stop on stuck reasoning — if the AI's thinking gets caught in an endless loop, it's cut off automatically instead of running forever.
 
 **Conversations & organizing**
 - Landing page — a home dashboard you start from each time.
 - A one-minute tour — offered once on a fresh install, and any time from Config → Basics → **SHOW ME AROUND**.
-- Settings in five sections (Basics, Characters & Chat, Model & Performance, Devices & Network, Advanced) with a search box that finds any setting.
+- Settings in five sections (Basics, Characters & Chat, Model & Performance, Devices & Network, Advanced) that fold from their headings, with a search box that finds any setting.
 - Conversation threads — every chat is saved separately, like a history list.
 - Rename any thread; copy, edit, or delete threads.
 - Search your conversations — find an old chat by what was said in it.
 - Folders, tags, and pins — sort chats into folders, label them with tags, and pin your favorites to the top.
 - Branching conversations — fork a chat at any point to explore a different direction without losing the original.
 - Memory + summarization — older parts of a long chat are automatically summarized so the AI keeps remembering what matters.
+- Keyboard and screen reader friendly — chats, folders, characters and personas open from the keyboard, focus is always visible, every button has a name a screen reader can say, and panels behave as dialogs.
 - Drag-and-drop file attachments — drag a file straight into the chat to attach it.
 - Files panel — the 📄 button, in the top bar once a chat has a file, opens a panel beside the chat with every file in the conversation: what characters write as files, text files you attach, and web pages or pictures written as code. Writing the same file again makes a new version, with arrows to step through them. Markdown and CSV show rendered, and web pages run as a preview that cannot reach the internet or GobboNet. Edit a file and hand your version back with your next message, or select part of it and ask about just that. Honest note: a preview's scripts start switched off; one click turns them on for that file.
 
@@ -501,6 +509,9 @@ Everything GobboNet can do, grouped so it's easy to scan.
 - Lorebook + RAG lorebook work together to auto-update new information from extended conversations.
 - lorebooks travel with the card — export a character and its lorebook rides along inside the file, so sharing a character shares everything it knows.
 - Copy, edit, or delete characters.
+- Folders for characters and personas — **+ FOLDER** in CAST, a Folder button on each card, or drag one onto a folder. The home screen shows the same folders.
+- Standard and Advanced — the character editor keeps the everyday fields open and the rest folded, and the Advanced heading says what in it is switched on.
+- Choose what leaves a long chat — when a chat outgrows the character's context, drop the oldest messages first, or the middle and keep the opening scene.
 - Group chats — put several characters in one conversation. **+ GROUP** in the sidebar starts one; a group is made in // CHARS like a character card: pick its members, drag them into a turn order, and give yourself a place in it or not. Choose who speaks next: in turn, whoever you name (natural), shuffled, by hand, or let a DM decide who is best to respond. In the chat you can mute a member, have one reply now, let the next one speak with **NEXT**, or switch on **AUTO** and watch them carry on. Honest note: one model plays everyone, one reply at a time, so a round of four characters takes four replies, and on a long chat each one starts with a pause while the model reads the conversation again as that character.
 - Custom code for individual character cards — attach a small piece of JavaScript to a single character. It runs only while that card is active and is torn down the moment you switch away. Honest note: it is not sandboxed. It runs with the same access as the page does, exactly like the mod controls below — your machine, your card, your code.
 - Tools from a character's code — custom code can offer the model functions to call (`gobbo.tool(...)`). The model calls them only while **Let the model call this card's tools** is ticked on that card, and imported cards arrive with it off. CONFIG > Characters & Chat > Card Tools sets how many calls a reply may make and how long each may take.
@@ -532,6 +543,9 @@ Everything GobboNet can do, grouped so it's easy to scan.
 **Web search (optional)**
 - Search the web — let the AI look things up before it answers: on Wikipedia, free with no key or account, or on the whole web through your own SearXNG ([`docs/SEARXNG.md`](docs/SEARXNG.md)). Switched on per device with 🔍.
 - Privacy protection — your PC does the searching, so what leaves it is the search alone: for Wikipedia, the key words of the message you just sent. No cookie, login token, key or address of yours goes with it, and searches are never written to a log. Earlier messages are never included.
+
+**Pictures (optional)**
+- ComfyUI pictures in the chat — CONFIG > Advanced > ComfyUI sets ComfyUI up for you (it shows what it will download for your graphics card first) and starts and stops it, or uses one you already run. The 🎨 button, or a message that starts with ImageGen, has the model describe the moment and ComfyUI draw it, and the picture stays in the chat and syncs with it. Honest note: pictures and a chat model share the graphics card; a setting can pause the chat model while a picture is made, and the next message reloads it.
 
 **Saving & getting things out**
 - Save AI output as a `.txt` or `.json` file. (Other file types are intentionally left out for now to keep things simple and safe.)

@@ -446,10 +446,69 @@ function retireSearchKey(saveOpts) {
 
 /* ================================================================
    LLAMA.CPP CONNECTION CHECK
+
+   The header's dot and label. Three states that used to look the same
+   (Discord request, 11 Dec 2026: "less jumpscares"):
+
+     - Standing down: idle stand-down unloaded the model to free memory.
+       Nothing is wrong and the next message reloads it, so it is a calm
+       hollow dot and the words "Standing down", never red.
+     - Loading: the model is (re)loading, after a stand-down or a switch.
+       Magenta, as "Loading model..." always was.
+     - Offline: GobboNet or llama-server really cannot be reached, or a load
+       failed. Red, as before.
+
+   Which one comes from /swap-status's phase, and, for a server that cannot
+   answer that, from the 503 the proxy gives a health check while the model
+   is stood down ("the model is stood down to free VRAM").
 ================================================================ */
-async function checkConnection() {
+const STANDING_DOWN_NOTE = 'The model is unloaded to free memory while nobody is chatting. Your next message reloads it.';
+
+/** True while idle stand-down has the model unloaded. Not offline. */
+function serverStandingDown() {
+  return !serverConnected && serverOfflinePhase === 'stood_down';
+}
+
+/** What the header shows for one connection check. Pure, for the tests. */
+function connectionIndicator(c) {
+  if (c.ok) {
+    return c.ready
+      ? { dot: 'connected', label: 'Connected', color: '', title: '' }
+      : { dot: 'connected', label: 'Loading model...', color: 'var(--magenta)', title: '' };
+  }
+  if (c.phase === 'stood_down') {
+    return { dot: 'standing-down', label: 'Standing down', color: 'var(--cyan-mid)', title: STANDING_DOWN_NOTE };
+  }
+  if (c.phase === 'starting') {
+    return { dot: 'loading', label: 'Loading model...', color: 'var(--magenta)',
+             title: c.name ? 'Loading ' + c.name : 'Loading the model' };
+  }
+  if (c.status) {
+    return { dot: '', label: `Error: HTTP ${c.status}`, color: 'var(--red-neon)', title: c.advice || '' };
+  }
+  const msg = String(c.error || '');
+  return { dot: '', label: (c.failedFetch || !msg) ? 'No connection' : `Error: ${msg.slice(0, 30)}`,
+           color: 'var(--red-neon)', title: c.advice || '' };
+}
+
+function _showConnection(view) {
   const dot = document.getElementById('status-dot');
   const label = document.getElementById('status-label');
+  if (dot) {
+    dot.classList.toggle('connected', view.dot === 'connected');
+    dot.classList.toggle('standing-down', view.dot === 'standing-down');
+    dot.classList.toggle('loading', view.dot === 'loading');
+    dot.title = view.title;
+  }
+  if (label) {
+    label.textContent = view.label;
+    label.style.color = view.color;
+    label.title = view.title;
+  }
+}
+
+async function checkConnection() {
+  let failure;
   try {
     const resp = await privacyFetch(LLAMA_URL + '/health');
     if (resp.ok) {
@@ -459,25 +518,27 @@ async function checkConnection() {
       serverOfflinePhase = '';
       serverOfflineCause = '';
       serverOfflineAdvice = '';
-      dot.classList.add('connected');
       // llama.cpp /health returns {"status":"ok"} when model is loaded
-      const ready = data.status === 'ok';
-      label.textContent = ready ? 'Connected' : `Loading model...`;
-      label.style.color = ready ? '' : 'var(--magenta)';
+      _showConnection(connectionIndicator({ ok: true, ready: data.status === 'ok' }));
       return;
     }
     serverConnected = false;
-    dot.classList.remove('connected');
-    label.textContent = `Error: HTTP ${resp.status}`;
-    label.style.color = 'var(--red-neon)';
+    let said = '';
+    if (resp.status === 503) {
+      try { const b = await resp.json(); said = String((b && b.error) || ''); } catch (_) {}
+    }
+    failure = { status: resp.status, said };
   } catch (e) {
     serverConnected = false;
-    dot.classList.remove('connected');
-    label.textContent = (e.message === 'Failed to fetch' || e.name === 'TypeError')
-      ? 'No connection' : `Error: ${e.message.slice(0, 30)}`;
-    label.style.color = 'var(--red-neon)';
+    failure = { error: e && e.message, failedFetch: !!e && (e.message === 'Failed to fetch' || e.name === 'TypeError') };
   }
   await refreshOfflineReason();
+  // An older /swap-status, or none: the proxy's own words still tell a
+  // stood-down model from a dead one.
+  if (!serverOfflinePhase && /stood down/i.test(failure.said || '')) serverOfflinePhase = 'stood_down';
+  _showConnection(connectionIndicator(Object.assign({}, failure, {
+    phase: serverOfflinePhase, name: serverOfflinePhase === 'starting' ? serverOfflineReason : '', advice: serverOfflineAdvice,
+  })));
 }
 
 /* ================================================================
@@ -520,6 +581,9 @@ async function refreshOfflineReason() {
       // Mid-load the message is just "Loading model", which the pill already
       // says. The filename is the part the user does not know.
       serverOfflineReason = String(s.name || s.file || '');
+      // comfyui_pause_chat (1.8.4): the reload waits for a picture, which
+      // is the part worth saying.
+      if (/picture|ComfyUI/.test(String(s.message || ''))) serverOfflineReason = String(s.message);
     }
   } catch (_) { /* leave it to the generic message */ }
 }

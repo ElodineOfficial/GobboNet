@@ -301,7 +301,7 @@ console.log('\n=== F. built from what CONFIG already has ===');
   ok(/class="about-build-rows" id="lan-addr-list"/.test(box), 'the address rows are ABOUT’s build rows');
   ok(/<div class="standdown-status" id="lan-status"><\/div>/.test(HTML), 'the status line is Idle Stand-Down’s');
   // 1.7.9 (F3): in Devices & Network, with the other way in, Network access.
-  const net = HTML.slice(HTML.indexOf('data-cfg-section="network"'), HTML.indexOf('</section>', HTML.indexOf('data-cfg-section="network"')));
+  const net = HTML.slice(HTML.indexOf('data-cfg-section="network"'), HTML.indexOf('</details>', HTML.indexOf('data-cfg-section="network"')));
   ok(net.includes('id="lan-group"') && net.includes('id="network-hosts-group"') &&
      net.indexOf('id="lan-group"') < net.indexOf('id="network-hosts-group"'), 'in Devices & Network, first, above Network access');
   ok(/DHCP reservation/.test(box), 'it says the one thing GobboNet cannot do, and who can');

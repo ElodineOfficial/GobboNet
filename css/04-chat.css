@@ -80,6 +80,10 @@
   transition: background 0.5s, box-shadow 0.5s;
 }
 .status-dot.connected { background: var(--green-neon); box-shadow: 0 0 10px rgba(0, 255, 115, 0.6); }
+/* Idle stand-down: resting, not broken. A hollow, unlit dot. */
+.status-dot.standing-down { background: transparent; box-shadow: none; border: 2px solid var(--cyan-mid); box-sizing: border-box; }
+/* (Re)loading the model. */
+.status-dot.loading { background: var(--magenta); box-shadow: var(--glow-magenta); }
 
 /* Changed amber to magenta for status */
 .status-label {
@@ -288,6 +292,8 @@
   transition: opacity var(--transition);
 }
 .message:hover .message-actions { opacity: 1; }
+.message:has(:focus-visible) .message-actions,
+html:not([data-pointer-focus]) .message:focus-within .message-actions { opacity: 1; }
 
 .msg-action-btn {
   background: rgba(0,0,0,0.6);
@@ -414,6 +420,69 @@
 }
 .search-toggle:hover { border-color: var(--cyan-bright); color: var(--cyan-bright); box-shadow: var(--glow-cyan); }
 .search-toggle.active { border-color: var(--cyan-bright); color: var(--black); background: var(--cyan-bright); box-shadow: var(--glow-cyan); }
+
+/* Chat inspiration (#80, js/30-inspire.js): the 💡 button and its tray of ideas */
+.inspire-btn {
+  background: rgba(0, 243, 255, 0.05);
+  border: 1px solid var(--border);
+  color: var(--cyan-dim);
+  font-size: 16px;
+  padding: 8px 12px;
+  border-radius: var(--radius);
+  cursor: pointer;
+  transition: all var(--transition);
+  min-height: 48px;
+  font-family: var(--font);
+  flex-shrink: 0;
+}
+.inspire-btn:hover { border-color: var(--cyan-bright); color: var(--cyan-bright); box-shadow: var(--glow-cyan); }
+.inspire-btn[aria-expanded="true"] { border-color: var(--cyan-bright); box-shadow: var(--glow-cyan); }
+/* ComfyUI pictures (1.8.4, js/32-pictures.js): the 🎨 button, shown while
+   ComfyUI is switched on. With the community's ImageGen Button mod on, its
+   button (which calls the same picture code) is shown instead of this one. */
+.picture-btn {
+  background: rgba(0, 243, 255, 0.05);
+  border: 1px solid var(--border);
+  color: var(--cyan-dim);
+  font-size: 16px;
+  padding: 8px 12px;
+  border-radius: var(--radius);
+  cursor: pointer;
+  transition: all var(--transition);
+  min-height: 48px;
+  font-family: var(--font);
+  flex-shrink: 0;
+}
+.picture-btn:hover { border-color: var(--cyan-bright); color: var(--cyan-bright); box-shadow: var(--glow-cyan); }
+.picture-btn.busy { border-color: var(--cyan-bright); box-shadow: var(--glow-cyan); animation: picture-btn-pulse 1.6s ease-in-out infinite; }
+@keyframes picture-btn-pulse { 50% { opacity: 0.55; } }
+@media (prefers-reduced-motion: reduce) { .picture-btn.busy { animation: none; } }
+.input-area:has(#gobbonet-imagegen-button) .picture-btn { display: none !important; }
+.inspire-tray { padding: 10px 20px 0; display: flex; flex-direction: column; gap: 8px; }
+.inspire-head { display: flex; align-items: center; gap: 10px; font-size: 12px; color: var(--cyan-mid); }
+.inspire-title { font-weight: 700; letter-spacing: 0.5px; }
+.inspire-status { flex: 1; color: var(--cyan-dim); }
+.inspire-x { border: none; background: none; color: var(--cyan-dim); font-size: 18px; line-height: 1; cursor: pointer; padding: 0 4px; font-family: var(--font); }
+.inspire-x:hover { color: var(--cyan-bright); }
+.inspire-list { display: flex; flex-direction: column; gap: 6px; }
+.inspire-wait { color: var(--cyan-dim); font-size: 14px; }
+.inspire-idea {
+  text-align: left;
+  background: rgba(0, 243, 255, 0.06);
+  border: 1px solid var(--cyan-dim);
+  border-radius: var(--radius);
+  color: var(--cyan-bright);
+  font-family: var(--font);
+  font-size: 13px;
+  line-height: 1.5;
+  padding: 7px 10px;
+  cursor: pointer;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.inspire-idea:hover, .inspire-idea:focus-visible { border-color: var(--cyan-bright); box-shadow: var(--glow-cyan); }
+.inspire-foot { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.inspire-note { font-size: 11px; color: var(--cyan-dim); }
 
 /* Typing indicator */
 .typing-indicator { display: inline-flex; gap: 6px; padding: 4px 8px; background: rgba(0,0,0,0.3); border-radius: 12px; margin-left: 8px; }

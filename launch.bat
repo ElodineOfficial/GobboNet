@@ -516,8 +516,8 @@ if exist "%~dp0engine.sha256" (
     rem An install from before engine.sha256 shipped beside this script.
     rem The same pin as engine.sha256 -- tests/test-engine-pin.py fails the
     rem build if these two lines and that file ever disagree.
-    set "LLAMA_PIN_TAG=b12774"
-    set "LLAMA_PIN_SHA256=d29a16265d26ef7598209caaf1a544cbfa6abe2858c24b0ce4ae6bff87a76f22"
+    set "LLAMA_PIN_TAG=b12977"
+    set "LLAMA_PIN_SHA256=7eb25d19b6279242eadcd6bca45a1ffb2660b7de7fe074014ae6e2dc739c511f"
 )
 
 :: Model GGUF - set this to use a specific file.

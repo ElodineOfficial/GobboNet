@@ -778,21 +778,24 @@ they offer the same models either way.
 
 ## The engine is still the old version after updating
 
-GobboNet 1.8.2 pins llama.cpp **b12774**. An engine that is already installed
-is kept: launch.bat downloads one only when the `llama-cpp` folder has none,
-and an update from the ZIP does not replace it. The engine's log,
-`llama-server.log` in the data folder (`gobbonet doctor` says where), names the
-build near its first lines: `build 12774` is the new one.
+GobboNet 1.8.4 pins llama.cpp **b12977** (1.8.2 and 1.8.3 pinned b12774). An
+engine that is already installed is kept: launch.bat downloads one only when
+the `llama-cpp` folder has none, and an update from the ZIP does not replace
+it. The engine's log, `llama-server.log` in the data folder (`gobbonet doctor`
+says where), names the build near its first lines: `build 12977` is the new
+one.
 
 - **Windows:** close GobboNet, rename or delete the `llama-cpp` folder in the
-  install folder, and start GobboNet again. launch.bat downloads b12774 (about
+  install folder, and start GobboNet again. launch.bat downloads b12977 (about
   300 MB), checks it against `engine.sha256`, and carries on.
 - **Linux:** the `.deb`, the `.rpm` and the AppImage carry their own engine,
   and updating the package updates it. A ZIP install: delete its `llama-cpp`
   folder, then run `./gobbonet engine install`.
 
-The older engine still runs every model in the catalogue. The new one fixes a
-request that could hang it (one with a malformed grammar).
+The older engine still runs every model in the catalogue, but not Qwen 4: a
+Qwen 4 model stops while loading with "unknown pre-tokenizer type: 'qwen4'",
+and GobboNet says it needs a newer engine. b12977 is the first stable llama.cpp
+that runs Qwen 4.
 
 ## A group chat waits before every reply, or a member speaks for the others
 

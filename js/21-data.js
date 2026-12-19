@@ -191,11 +191,13 @@ function exportData(type) {
       `gobbonet-threads-${ts}.json`);
   } else if (type === 'cards') {
     // Groups travel with the characters they are made of (1.8.0).
+    // Folders too, so the characters land in them on import (CAST FOLDERS).
     downloadJSON({ gobbonet_export: 'cards', version: 1, exported: Date.now(), characterCards: state.characterCards,
-      groups: state.groups || [] },
+      groups: state.groups || [], cardFolders: _castFoldersUsed('card', state.characterCards) },
       `gobbonet-characters-${ts}.json`);
   } else if (type === 'personas') {
-    downloadJSON({ gobbonet_export: 'personas', version: 1, exported: Date.now(), personaCards: state.personaCards },
+    downloadJSON({ gobbonet_export: 'personas', version: 1, exported: Date.now(), personaCards: state.personaCards,
+      personaFolders: _castFoldersUsed('persona', state.personaCards) },
       `gobbonet-personas-${ts}.json`);
   } else if (type === 'all') {
     // Full state snapshot — strip nothing, keep it complete
@@ -214,6 +216,8 @@ function exportData(type) {
       groups: state.groups || [],
       schedules: state.schedules,
       folders: state.folders,
+      cardFolders: state.cardFolders || [],
+      personaFolders: state.personaFolders || [],
       extensions: state.extensions,
       searchEnabled: state.searchEnabled,
       macros: state.macros
@@ -345,7 +349,8 @@ function exportCharacter(id, event) {
     gobbonet_export: 'cards',
     version: 1,
     exported: Date.now(),
-    characterCards: [card]
+    characterCards: [card],
+    cardFolders: _castFoldersUsed('card', [card])
   }, `gobbonet-character-${stem}-${new Date().toISOString().slice(0, 10)}.json`);
 }
 
@@ -437,6 +442,38 @@ function _placeImportedThreads(threads, exportedFolders) {
   return parts.join('');
 }
 
+/** The character or persona folders a set of entries sits in, for an export:
+ *  id and name only, as for chats (_threadFolders). */
+function _castFoldersUsed(kind, entries) {
+  if (typeof castFolders !== 'function') return [];
+  const used = new Set((entries || []).map(e => e && e.folderId).filter(Boolean));
+  return castFolders(kind)
+    .filter(f => f && used.has(f.id))
+    .map(f => ({ id: f.id, name: f.name }));
+}
+
+/** Give imported characters or personas a folder that exists here, by the same
+ *  three rules as _placeImportedThreads: a folder already here keeps it, then
+ *  a local folder with the same name, then the folder from the file is made.
+ *  One the file has no record of goes in no folder. Imported copies only. */
+function _placeImportedCast(kind, entries, exportedFolders) {
+  if (typeof castFoldersForWrite !== 'function') return '';
+  const list = castFoldersForWrite(kind);
+  const fromFile = new Map(normalizeCastFolders(exportedFolders).map(f => [f.id, f]));
+  let created = 0;
+  for (const e of entries) {
+    if (!e || !e.folderId) continue;
+    if (list.some(f => f.id === e.folderId)) continue;
+    const src = fromFile.get(e.folderId);
+    if (!src) { delete e.folderId; continue; }
+    const sameName = list.find(f => String(f.name || '').trim() === src.name);
+    if (sameName) { e.folderId = sameName.id; continue; }
+    list.push({ id: src.id, name: src.name, collapsed: false });
+    created++;
+  }
+  return created ? ` Made ${created} folder(s).` : '';
+}
+
 function importData(fileInput, type) {
   const file = fileInput.files[0];
   if (!file) return;
@@ -492,6 +529,7 @@ function importData(fileInput, type) {
       // in a bare object because neutralizeUntrustedCode works on a state-shaped
       // blob; only the cards being merged are touched.
       const neutralizedCards = neutralizeUntrustedCode({ characterCards: newCards });   // no typeof guard: fail closed
+      const cardFolderNote = _placeImportedCast('card', newCards, data.cardFolders);
       state.characterCards = [...state.characterCards, ...newCards];
       // A group export is its members plus the group (exportGroup).
       const groupsAdded = _mergeImportedGroups(data.groups);
@@ -500,7 +538,7 @@ function importData(fileInput, type) {
         ? ` ${neutralizedCards.cards} carried custom code — kept, but switched OFF.`
         : '';
       const groupNote = groupsAdded ? ` Also added ${groupsAdded} group(s).` : '';
-      showStatus(`✓ Imported ${newCards.length} character(s). ${data.characterCards.length - newCards.length} skipped (already exist).` + cardCodeNote + groupNote, true);
+      showStatus(`✓ Imported ${newCards.length} character(s). ${data.characterCards.length - newCards.length} skipped (already exist).` + cardCodeNote + groupNote + cardFolderNote, true);
 
     } else if (type === 'personas') {
       if (!Array.isArray(data.personaCards)) { showStatus('✗ No personaCards array found.', false); return; }
@@ -510,9 +548,10 @@ function importData(fileInput, type) {
         // Patch incoming entries with any missing defaults so older exports
         // don't drop us into an editor with undefined fields.
         .map(p => ({ ...DEFAULT_PERSONA, ...p }));
+      const personaFolderNote = _placeImportedCast('persona', newPersonas, data.personaFolders);
       state.personaCards = [...state.personaCards, ...newPersonas];
       saveState(); render();
-      showStatus(`✓ Imported ${newPersonas.length} persona(s). ${data.personaCards.length - newPersonas.length} skipped (already exist).`, true);
+      showStatus(`✓ Imported ${newPersonas.length} persona(s). ${data.personaCards.length - newPersonas.length} skipped (already exist).` + personaFolderNote, true);
 
     } else if (type === 'all') {
       if (data.gobbonet_export !== 'full') {
@@ -557,6 +596,8 @@ function importData(fileInput, type) {
       state.groups         = normalizeGroups(data.groups);
       state.schedules      = data.schedules      || [];
       state.folders        = data.folders        || [];
+      state.cardFolders    = (typeof normalizeCastFolders === 'function') ? normalizeCastFolders(data.cardFolders) : [];
+      state.personaFolders = (typeof normalizeCastFolders === 'function') ? normalizeCastFolders(data.personaFolders) : [];
       state.extensions     = migrateExtensions(data.extensions);
       // A backup file comes from wherever the user got it, and applyExtensions()
       // below injects <script> from it while boot runs card code. Same rule as
@@ -592,7 +633,8 @@ function importData(fileInput, type) {
    Meanwhile nothing is pushed to the server or other devices
    (undoHoldsSync): they learn of the purge only when it is final. */
 const _PURGE_FIELDS = ['threads', 'activeThreadId', 'settings', 'characterCards', 'activeCardId',
-  'personaCards', 'activePersonaId', 'groups', 'schedules', 'folders', 'extensions', 'searchEnabled',
+  'personaCards', 'activePersonaId', 'groups', 'schedules', 'folders', 'cardFolders', 'personaFolders',
+  'extensions', 'searchEnabled',
   'macros', 'seededDefaultMacros', 'sidebarOpen', '_cardCodeStore'];
 
 function _purgeSnapshot(fields) {
@@ -637,16 +679,18 @@ async function purgeData(type) {
         (_groupCount ? ' Your ' + _groupCount + ' group(s) go with them.' : '') +
         ' UNDO is offered for 10 seconds afterwards.')) return;
     // Groups go with the characters they were made of (1.8.0).
-    const snap = _purgeSnapshot(['characterCards', 'activeCardId', 'groups']);
+    const snap = _purgeSnapshot(['characterCards', 'activeCardId', 'groups', 'cardFolders']);
     state.characterCards = [{ ...DEFAULT_CARD }];
     state.activeCardId = 'default';
     state.groups = [];
+    state.cardFolders = [];
     saveState(); render();
     _offerPurgeUndo('Reset all characters', snap);
   } else if (type === 'personas') {
     if (!confirm('Reset all personas to the built-in Anonymous default? UNDO is offered for 10 seconds afterwards.')) return;
-    const snap = _purgeSnapshot(['personaCards', 'activePersonaId']);
+    const snap = _purgeSnapshot(['personaCards', 'activePersonaId', 'personaFolders']);
     state.personaCards = [{ ...DEFAULT_PERSONA }];
+    state.personaFolders = [];
     state.activePersonaId = 'default-persona';
     saveState(); render();
     _offerPurgeUndo('Reset all personas', snap);
@@ -670,6 +714,8 @@ async function purgeData(type) {
     state.groups         = [];
     state.schedules      = [];
     state.folders        = [];
+    state.cardFolders    = [];
+    state.personaFolders = [];
     state.extensions     = { ...DEFAULT_EXTENSIONS };
     state.searchEnabled  = false;
 

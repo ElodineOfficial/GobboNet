@@ -556,6 +556,11 @@ function applyLoadedState(saved) {
       // another device's, or a 1.8.0 one's, and never switches search on here.
       state.searchEnabled = false;
       state.folders = saved.folders || [];
+      // Character and persona folders: absent in anything saved before them.
+      const _castFolders = (typeof normalizeCastFolders === 'function') ? normalizeCastFolders
+        : (l => Array.isArray(l) ? l : []);
+      state.cardFolders = _castFolders(saved.cardFolders);
+      state.personaFolders = _castFolders(saved.personaFolders);
       state.extensions = migrateExtensions(saved.extensions);
       state.macros = Array.isArray(saved.macros) ? saved.macros : DEFAULT_MACROS.map(m => ({ ...m }));
 
@@ -1008,6 +1013,8 @@ function buildStateMeta() {
     sidebarOpen: state.sidebarOpen,
     searchEnabled: false,   // per device now (js/11-search.js); false so a 1.8.0 reader turns its own off
     folders: state.folders,
+    cardFolders: state.cardFolders || [],
+    personaFolders: state.personaFolders || [],
     extensions: state.extensions,
     macros: state.macros,
     seededDefaultMacros: state.seededDefaultMacros

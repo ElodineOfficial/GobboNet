@@ -300,3 +300,50 @@
 }
 .card-memory-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--cyan-bright); }
 .card-memory-meta { opacity: 0.6; white-space: nowrap; font-size: 11px; }
+
+/* ── Cast folders (js/15-cards.js, CAST FOLDERS) ─────────────────
+   Characters and personas filed in folders, drawn with the sidebar's folder
+   header (css/12-organisation.css). A folder's rows sit in .cast-folder-body,
+   which is a column like the grid itself, indented under the header. */
+.cast-section-header:has(.cast-folder-add) { justify-content: flex-start; gap: 10px; }
+.cast-folder-add {
+  margin-left: auto;
+  align-self: center;
+  background: none;
+  border: 1px dashed var(--border);
+  border-radius: var(--radius);
+  color: var(--cyan-dim);
+  font-family: var(--font);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 1.5px;
+  padding: 3px 8px;
+  cursor: pointer;
+  transition: all var(--transition);
+}
+.cast-folder-add:hover { border-color: var(--cyan-dim); color: var(--cyan-bright); background: rgba(0,243,255,0.04); }
+.cast-folder { display: flex; flex-direction: column; gap: 8px; flex-shrink: 0; }
+.cast-folder-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-left: 10px;
+  border-left: 1px solid var(--border);
+  margin-left: 6px;
+  flex-shrink: 0;
+}
+.cast-unfiled-label { padding-left: 4px; }
+.cast-folder-hdr .rename-input { flex: 1; min-width: 0; }
+.sidebar-popover .cast-new-folder-input { margin: 6px 8px 8px; width: calc(100% - 16px); }
+
+/* Dragging a character or persona in CAST (js/15-cards.js, castDragAttrs):
+   the same marks as dragging a chat in the sidebar (css/03-threads.css). */
+.card-item[draggable="true"] { cursor: grab; }
+.card-item.dragging { opacity: 0.3; }
+.card-item.drag-over-before { box-shadow: 0 -2px 0 var(--magenta); }
+.card-item.drag-over-after  { box-shadow: 0 2px 0 var(--magenta); }
+.cast-folder-hdr.drag-folder-over,
+.cast-unfiled-label.drag-folder-over {
+  background: rgba(217,0,255,0.12);
+  outline: 1px dashed var(--magenta);
+}

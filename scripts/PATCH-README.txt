@@ -1,12 +1,66 @@
-GobboNet 1.8.3
+GobboNet 1.8.4
 
-1.8.3 is 1.8.2 with the changes below. Coming from 1.8.1 or earlier,
-everything under GOBBONET 1.8.2, GOBBONET 1.8.1 and GOBBONET 1.8.0 further
-down is new to you as well. Details for each change are in
+1.8.4 is 1.8.3 with the changes below. Coming from 1.8.2 or earlier,
+everything under GOBBONET 1.8.3, GOBBONET 1.8.2, GOBBONET 1.8.1 and
+GOBBONET 1.8.0 further down is new to you as well. Details for each change
+are in docs/changelog/CHANGELOG-1.8.4-*.md, 1.8.3's in
 docs/changelog/CHANGELOG-1.8.3-*.md, and 1.8.2's in
 docs/changelog/CHANGELOG-1.8.2-*.md.
 
-NEW IN 1.8.3
+NEW IN 1.8.4
+- Pictures with ComfyUI. CONFIG > Advanced > ComfyUI: SET UP COMFYUI shows
+  what it will download for your graphics card, then downloads and sets up
+  ComfyUI, PyTorch and a starter model into GobboNet's own folder, and
+  starts and stops it for you. Or point GobboNet at a ComfyUI you already
+  run. Then the 🎨 button by the message box, or a message that starts
+  with ImageGen, has the chat model describe the moment and ComfyUI draw
+  it. Pictures are kept in the chat, under its newest message, and are
+  saved, synced and exported with it. The community's ImageGen Button mod
+  works with it, and the older Comfy UI Image Gen mod is no longer needed.
+  A new setting can pause the chat model while ComfyUI draws, to give it
+  the graphics card's memory; the next message reloads it.
+- Folders for characters and for personas. CAST has + FOLDER beside
+  CHARACTERS and PERSONAS, a Folder button on each card, and dragging into
+  and between folders. The home screen's list of your characters shows the
+  same folders.
+- A character can choose what leaves a chat that is too long: the oldest
+  messages first, as before, or the middle, keeping the chat's opening.
+  The character editor, under Context & Reply Length.
+- 💡 beside the message box asks the model for three ideas for your next
+  message, written as your persona; pick one to edit before sending
+  (issue #80).
+- The character editor folds into Standard, open, and Advanced, folded,
+  whose heading says what in it is switched on. CONFIG's sections fold
+  from their headings too, and search opens the one with a match.
+- Qwen 4 runs: the engine is now llama.cpp b12977 (stable v1.1.1). Qwen 4
+  is recognised, thinks by default, and the thinking switch on a card turns
+  it off. An install that kept the old engine says it needs a newer one
+  and how to get it (see the update steps below).
+- Keyboard and screen reader access: chats, folders, characters and
+  personas open from the keyboard, focus you can see, a name a screen
+  reader can say for every control, panels that behave as dialogs, and
+  file buttons you can reach from the keyboard (PRs #77, #78 and #79, from
+  Dae).
+- The RAG Storybook's "?" note ends with a worked example.
+
+FIXED IN 1.8.4
+- A chat saved with spaced-out JSON was refused its next message, with the
+  chat said to have changed elsewhere (issue #75). The PC now reads and
+  saves every chat in one compact form, so its version tag stays the same.
+- The "reply finished" popup opens the chat that finished. Before, clicking
+  it did nothing.
+- Standing down no longer looks like a fault. The model being unloaded to
+  free memory shows as "Standing down" with a hollow blue dot, reloading as
+  "Loading model...", and only a real fault as offline.
+- The UNDO popup can be swiped away, or closed with its x, without undoing
+  anything; Ctrl+Z still undoes.
+- The version is 1.8.4 everywhere: the page, the program, ABOUT, the
+  installer and the packages. The Gobbonet Informant says 1.8.4; if you
+  added it before, its tile on the home screen says UPDATE.
+
+GOBBONET 1.8.3
+
+NEW
 - DATA > RECOVER. The PC keeps every chat deleted from a history for 7
   days, whatever deleted it, and a copy of the whole history from each of
   the last 3 days it changed. PUT BACK returns a chat to the PC and to
@@ -15,7 +69,7 @@ NEW IN 1.8.3
   place. DELETE FOREVER and EMPTY remove kept chats for good. Kept chats
   are encrypted with your history, and gobbonet uninstall removes them.
 
-FIXED IN 1.8.3
+FIXED
 - Chats could vanish from every device at once. A page left before it had
   read its chats back from the browser -- a big history on a phone takes
   seconds -- told the PC to delete every chat it remembered syncing, and
@@ -269,8 +323,8 @@ CHANGED
   and every documented build command works without the executable bit.
 
 WINDOWS UPDATE
-With the installer: close GobboNet and run GobboNetSetup-1_8_3.exe. It
-installs over your current copy (1.8.2 or older), keeps your models,
+With the installer: close GobboNet and run GobboNetSetup-1_8_4.exe. It
+installs over your current copy (1.8.3 or older), keeps your models,
 conversations and password, and deletes 1.7's old fileserver.ps1.
 With the zip: close GobboNet first (Windows cannot replace gobbonet.exe
 while it runs), then extract this complete update over the GobboNet
@@ -283,22 +337,23 @@ If you use GobboNet from your phone, run setup-lan.bat as Administrator
 once: it removes the URL reservation older versions made. From 1.8.2 on,
 ABOUT > CHECK FOR UPDATES does the update for you (1.8.0 and 1.8.1 cannot:
 update those by hand, once).
-The engine you have is kept either way. To take b12774, close GobboNet,
-rename or delete the llama-cpp folder in the GobboNet folder, and start
-GobboNet: launch.bat downloads b12774 (about 300 MB) and checks it against
-engine.sha256.
+The engine you have is kept either way. 1.8.4 pins b12977, which Qwen 4
+needs; every other model runs on the old one too. To take b12977, close
+GobboNet, rename or delete the llama-cpp folder in the GobboNet folder, and
+start GobboNet: launch.bat downloads b12977 (about 300 MB) and checks it
+against engine.sha256.
 
 LINUX UPDATE
 With the .deb or the .rpm: close GobboNet and install the new package over
-the old one, sudo apt install ./gobbonet_1.8.3*_amd64.deb or
-sudo dnf install ./gobbonet-1.8.3-*.fedora.x86_64.rpm, from the folder you
+the old one, sudo apt install ./gobbonet_1.8.4*_amd64.deb or
+sudo dnf install ./gobbonet-1.8.4-*.fedora.x86_64.rpm, from the folder you
 downloaded it to. Your settings, models and conversations are not part of the
-package, and stay. The packages and the AppImage carry b12774 themselves.
+package, and stay. The packages and the AppImage carry b12977 themselves.
 With the zip: close GobboNet, replace the linux-amd64 folder with the one
 from this zip, and keep your configuration, models and data. The full zip
-carries the llama.cpp engine (linux-amd64/llama-cpp, b12774 since 1.8.2);
+carries the llama.cpp engine (linux-amd64/llama-cpp, b12977 since 1.8.4);
 the -update zip leaves it out (see NO-ENGINE-IN-THIS-ZIP.txt), so a zip
-install keeps the engine it has: to take b12774, delete
+install keeps the engine it has: to take b12977, delete
 linux-amd64/llama-cpp and run ./gobbonet engine install. Both zips
 carry linux-amd64/openssl3, OpenSSL 3 for a system without it. From 1.8.2
 on, ABOUT > CHECK FOR UPDATES updates the zip and the AppImage (1.8.0 and
@@ -349,6 +404,15 @@ top; the ones that make throwaway chats or characters remove them.
                                       Informant, the 1.8.1 fixes a page shows,
                                       and with GN_UPDATE_CHECK the update
                                       key; asks GitHub only then)
+1.8.4's checks are separate files, not in this zip: 1.8.4-version.js (the
+number on the page, the server and ABOUT, the Informant, the engine, and
+1.8.4's changes in the page), and one for each change, named after it:
+test-75.js, test-80-77.js, test-78-79.js, test-truncate-from.js,
+test-reply-toast.js, test-cast-folders.js, test-cast-folders-2.js,
+test-llama-b12977.js, test-qwen4.js, test-rag-example.js,
+test-undo-swipe.js, test-card-split.js, test-standdown-indicator.js,
+test-comfyui-1.js, test-comfyui-setup.js, test-comfyui-pictures.js,
+test-comfyui-imagegen.js and test-comfyui-pause-chat.js.
 1.8.3's checks are separate files, not in this zip: 1.8.3-stale-files.js
 (the program built from this tree, and its update code), 1.8.3-chat-rescue.js
 (a replay of the chat wipe against the page code the PC serves, and
@@ -361,7 +425,23 @@ and 1.8.2-appimage.js. On 1.8.2, 1.8.2-updates.js takes the place of the
 update parts of 1.8.0-update-button.js and 1.8.1-version.js: those expect
 1.8.0's signed updates, and fail there.
 
-VALIDATION (run on Linux x64, Go 1.27.4, engine b12774)
+VALIDATION
+For 1.8.4 (run on Linux x64, Go 1.25.0):
+- Go: every package with tests passes, also under -race for ComfyUI, the
+  server and the engine's supervisor; internal/version's check against the
+  release tag passes once v1.8.4 is tagged (docs/BUILDING.md). go vet clean
+  for linux and windows; the program builds for Windows, both Macs and
+  Linux on ARM.
+- JavaScript: 94 of 94 suites. Python: 44 of 45; the one left,
+  test-linux-onboarding.py, needs linux-amd64/gobbonet-launch to be
+  executable, which a copy made from zips loses, and passes once it is.
+- Each change's console check ran when it was built, in a scripted page
+  (jsdom) against this tree's program. The pictures ran end to end against
+  stand-ins for ComfyUI and llama-server: with the pause on, a picture
+  unloaded the chat model, a message sent meanwhile waited, ComfyUI was
+  asked to free its memory, and the model reloaded and answered; with it
+  off, nothing paused.
+For 1.8.3 (run on Linux x64, Go 1.27.4, engine b12774):
 - Go: the 26 packages with tests pass; internal/version's check against the
   release tag passes once v1.8.3 is tagged (docs/BUILDING.md). go vet clean
   for linux and windows.
@@ -393,7 +473,7 @@ For 1.8.2, whose changes are all in this zip too:
   downloaded from github.com matched the SHA-256 GitHub lists for it and
   the program in it said 1.8.1-go-f212b3c; a wrong SHA-256, and the same
   version again, were refused.
-1.8.3's installer and packages are built from this zip next. Until then,
+1.8.4's installer and packages are built from this zip next. Until then,
 1.8.2's Windows installer and Linux packages, built from 1.8.2's zip one at
 a time, with the engine pinned now (b12774); the programs in them were that
 zip's, stamped 1.8.2-go-nogit.20261204:
@@ -465,6 +545,14 @@ chat model answering in a group chat or through card tools. On Linux: a
 desktop (the .deb, .rpm and AppImage were installed and run in a container
 and in Fedora root filesystems, with the browser driven headless), and
 SELinux.
+For 1.8.4: Windows and macOS (the program was built for them, not run); a
+real ComfyUI, a real graphics card and a real chat model (stand-ins for
+ComfyUI and llama-server here, so how long a picture takes and how much
+memory pausing the chat model frees are not measured); ComfyUI's own
+downloads, which the setup checks against their pins; the b12977 engine
+and a Qwen 4 model (the pin, recognising Qwen 4 and the old-engine message
+are tested; no model was run); a screen reader itself (the keyboard and
+naming PRs were checked headless in Chromium, Firefox and WebKit).
 For 1.8.3: Windows and a real phone (Chromium with its storage slowed stood
 in for one), and an encrypted install through a browser (Go's tests seal and
 open every file RECOVER keeps).

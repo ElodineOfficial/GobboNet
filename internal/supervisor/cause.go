@@ -17,8 +17,8 @@ import (
 // comes with one plain sentence and one thing to do. The markers are
 // llama.cpp b10456's own wording, read from its source: gguf.cpp,
 // llama-model-loader.cpp, llama-model.cpp, ggml-vulkan.cpp, ggml-cuda.cu,
-// ggml-backend.cpp -- and every one is still in b12774's libraries, the pin
-// since 1.8.2. A later engine that rewords them falls back to the generic
+// ggml-backend.cpp -- and every one is still in b12774's libraries (1.8.2 and
+// 1.8.3) and in b12977's, the pin after 1.8.3. A later engine that rewords them falls back to the generic
 // scan, which no longer lets the sign-off win either.
 
 // The cause keys. Stable: /swap-status carries them as "cause".
@@ -33,8 +33,12 @@ var causeMarkers = []struct {
 	cause   string
 	markers []string
 }{
-	// llama-model.cpp: "unknown model architecture: '%s'"
-	{CauseEngineTooOld, []string{"unknown model architecture"}},
+	// llama-model.cpp: "unknown model architecture: '%s'"; llama-vocab.cpp:
+	// "unknown pre-tokenizer type: '%s'". The second is how Qwen 4 fails on an
+	// engine older than b12969: b12774 already knows its architecture
+	// (qwen4exp) but not its tokenizer ("qwen4"), so the load gets past the
+	// first check and stops at the vocabulary.
+	{CauseEngineTooOld, []string{"unknown model architecture", "unknown pre-tokenizer type"}},
 	// llama-model-loader.cpp: "tensor '%s' data is not within the file bounds,
 	// model is corrupted or incomplete"; gguf.cpp: "failed to read magic",
 	// "invalid magic characters"; a truncated read of the header or tensor info.
@@ -104,7 +108,10 @@ func findCause(text string) (cause, line string) {
 func CauseAdvice(cause string) string {
 	switch cause {
 	case CauseEngineTooOld:
-		return "This model needs a newer engine than the one GobboNet runs. Pick another model, or update GobboNet."
+		// An update keeps the engine already installed (TROUBLESHOOTING.md, "The
+		// engine is still the old version"), so "update GobboNet" alone did
+		// not help: the engine has to be replaced.
+		return "This model needs a newer engine than the one GobboNet runs. Pick another model, or update GobboNet and then replace its engine: delete the llama-cpp folder and start GobboNet again (a Linux ZIP install then runs ./gobbonet engine install)."
 	case CauseIncompleteFile:
 		return "The model file is incomplete or damaged. Use CHECK FILE in Add a Model, or download it again."
 	case CauseOutOfMemory:

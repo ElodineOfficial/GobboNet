@@ -2336,7 +2336,7 @@ function renderAttachTray() {
       <span class="attach-chip-icon">${icon}</span>
       <span class="attach-chip-name">${escapeHtml(a.name)}</span>
       <span class="attach-chip-meta">${escapeHtml(meta)}</span>
-      <button class="attach-chip-x" onclick="removeAttachment('${escapeJsAttr(a.id)}')" title="Remove">×</button>
+      <button class="attach-chip-x" onclick="removeAttachment('${escapeJsAttr(a.id)}')" title="Remove" aria-label="Remove">×</button>
     </span>`;
   }).join('');
 }
@@ -2633,6 +2633,188 @@ function _scheduleHideTip() {
 })();
 
 /* ================================================================
+   PANELS ARE DIALOGS (accessibility) -- CONFIG, CHARS, MODS and the rest.
+
+   A panel opens by adding `open` to its .modal-backdrop. One watcher on that
+   class handles every panel, so no open or close function changes: each panel
+   is a named dialog, opening moves focus into it and hides the page behind it
+   from screen readers, Tab stays inside, and closing puts focus back on
+   whatever opened it.
+================================================================ */
+(function wireDialogs() {
+  if (typeof document === 'undefined' || !document.querySelectorAll || typeof MutationObserver === 'undefined') return;
+  const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), ' +
+    'select:not([disabled]), textarea:not([disabled]), summary, [tabindex]:not([tabindex="-1"]), [contenteditable="true"]';
+  const openers = new WeakMap();
+  const shown = el => !!(el.offsetWidth || el.offsetHeight || el.getClientRects().length) &&
+    getComputedStyle(el).visibility !== 'hidden';
+  const controls = box => Array.from(box.querySelectorAll(FOCUSABLE)).filter(shown);
+  const boxOf = back => back.querySelector('.modal') || back;
+  // The page behind a panel: the app, or another panel. Focus anywhere else (the first-run tour's card, a mod's
+  // own panel) is left where it is: opening a panel doesn't take it, and Tab there isn't pulled into the panel.
+  const inPage = el => !el || el === document.body || !!(el.closest && el.closest('#app, .modal-backdrop'));
+
+  function mark(back) {
+    const box = boxOf(back);
+    box.setAttribute('role', 'dialog');
+    box.setAttribute('aria-modal', 'true');
+    const h = box.querySelector('h2');
+    if (h && !box.hasAttribute('aria-labelledby') && !box.hasAttribute('aria-label')) {
+      if (!h.id) h.id = back.id + '-title';
+      box.setAttribute('aria-labelledby', h.id);
+    }
+    if (!box.hasAttribute('tabindex')) box.setAttribute('tabindex', '-1');
+  }
+  function opened(back) {
+    const from = document.activeElement;
+    if (from && from !== document.body && !back.contains(from)) openers.set(back, from);
+    // Once the open function has filled the panel in, and only if it didn't place focus itself (sign-in
+    // focuses its password). The panel, not its first field: a screen reader says the panel's name, and a
+    // phone doesn't raise its keyboard for CONFIG's search box.
+    setTimeout(() => {
+      if (!back.classList.contains('open')) return;
+      const now = document.activeElement;
+      if (!back.contains(now) && inPage(now)) boxOf(back).focus({ preventScroll: true });
+      hideBehind();
+    }, 0);
+  }
+  function closed(back) {
+    const to = openers.get(back);
+    openers.delete(back);
+    const now = document.activeElement;
+    if (now && now !== document.body && !back.contains(now)) return;   // something else already took focus
+    if (to && document.contains(to) && shown(to)) to.focus({ preventScroll: true });
+  }
+  function topPanel() {   // the open one with the highest z-index, the later one on a tie
+    let best = null, bestZ = -Infinity;
+    for (const b of document.querySelectorAll('.modal-backdrop.open')) {
+      const z = parseInt(getComputedStyle(b).zIndex, 10) || 0;
+      if (z >= bestZ) { best = b; bestZ = z; }
+    }
+    return best;
+  }
+  // While a panel is open, what's behind it (the app, or CONFIG under ADD A MODEL) is hidden from screen readers,
+  // as a browser's own modal dialog does. aria-modal alone didn't do it: NVDA in Edge still read the page behind,
+  // and on a Shift+Tab pressed just after CONFIG opened it moved focus there itself. aria-hidden rather than inert,
+  // so code that sends focus into the page as a panel closes still can.
+  const hidden = new Set();
+  function hideBehind() {
+    const top = topPanel(), want = new Set();
+    if (top) {
+      const app = document.getElementById('app');
+      if (app) want.add(app);
+      for (const b of document.querySelectorAll('.modal-backdrop.open')) if (b !== top) want.add(b);
+    }
+    for (const el of hidden) if (!want.has(el)) { el.removeAttribute('aria-hidden'); hidden.delete(el); }
+    for (const el of want) if (!el.hasAttribute('aria-hidden')) { el.setAttribute('aria-hidden', 'true'); hidden.add(el); }
+  }
+
+  const watch = new MutationObserver((records) => {
+    for (const r of records) {
+      const back = r.target;
+      const was = (r.oldValue || '').split(/\s+/).includes('open');
+      const is = back.classList.contains('open');
+      if (is && !was) opened(back);
+      else if (was && !is) { hideBehind(); closed(back); }
+    }
+  });
+  for (const back of document.querySelectorAll('.modal-backdrop')) {
+    mark(back);
+    watch.observe(back, { attributes: true, attributeFilter: ['class'], attributeOldValue: true });
+  }
+
+  document.addEventListener('keydown', (e) => {
+    // WebKit on Linux names Shift+Tab's key "Unidentified"; its code is still "Tab".
+    if ((e.key !== 'Tab' && e.code !== 'Tab') || e.ctrlKey || e.metaKey || e.altKey) return;
+    const back = topPanel();
+    if (!back) return;
+    const items = controls(boxOf(back));
+    if (!items.length) return;
+    const first = items[0], last = items[items.length - 1];
+    const now = document.activeElement;
+    if (!back.contains(now)) {
+      if (!inPage(now)) return;
+      e.preventDefault(); (e.shiftKey ? last : first).focus(); return;
+    }
+    // Just opened, focus is on the panel itself, and Shift+Tab from there would leave it for the page behind.
+    if (!e.shiftKey && now === last) { e.preventDefault(); first.focus(); }
+    else if (e.shiftKey && (now === first || now === boxOf(back))) { e.preventDefault(); last.focus(); }
+  }, true);
+
+  // The page's own Escape closes the other panels but not ADD A MODEL, which opens over CONFIG: it closed
+  // CONFIG underneath and left the catalogue on its own. Now it closes just the catalogue (a download keeps
+  // running) and goes no further. An open "?" tooltip still takes the first Escape. LORE SUMMARY is unchanged.
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape' || e.cancelBubble) return;
+    const back = topPanel();
+    if (!back || back.id !== 'model-catalog-modal' || typeof closeModelCatalog !== 'function') return;
+    closeModelCatalog();
+    e.stopPropagation();
+  }, true);
+})();
+
+// IMPORT CARD, "Browse file...", DATA's imports and a mod's file button are labels around a hidden file
+// input, so Tab never reached them. They take focus now (tabindex="0" role="button" on the label), and Enter
+// or Space clicks the label, which opens the file picker as a mouse click does.
+if (typeof document !== 'undefined' && document.addEventListener) {
+  document.addEventListener('keydown', (e) => {
+    if ((e.key !== 'Enter' && e.key !== ' ') || e.defaultPrevented) return;
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    const t = e.target;
+    if (!t || !t.matches || !t.matches('label[role="button"]')) return;
+    e.preventDefault();                      // Space would scroll the panel
+    t.click();
+  });
+}
+
+/* ================================================================
+   FOLDING SECTIONS (Discord request, 11 Dec 2026)
+
+   CONFIG's sections and the character editor's Standard / Advanced are
+   <details>: the heading folds them. How a person leaves each one is
+   remembered on this device (localStorage, like every optional read,
+   wrapped). Opening one from code -- search, the tour, GO TO AUTO REROLL --
+   is not a choice and is not remembered.
+================================================================ */
+
+/** Open or close a section from code, without remembering it. */
+function sectionSetOpen(det, open) {
+  if (!det || !!det.open === !!open) return;
+  det._byCode = !!open;          // the state the coming toggle event will report
+  det.open = !!open;
+}
+
+/** Remember, under key, how the person leaves this section. Wires once. */
+function sectionRemember(det, key) {
+  if (!det || !det.addEventListener || det._rememberKey) return;
+  det._rememberKey = key;
+  det.addEventListener('toggle', () => {
+    if (det._byCode !== undefined) {
+      const fromCode = det._byCode === !!det.open;
+      det._byCode = undefined;
+      if (fromCode) return;
+    }
+    try { localStorage.setItem(key, det.open ? '1' : '0'); } catch (_) {}
+  });
+}
+
+/** Put a section back the way it was left, or defOpen if it never was. */
+function sectionRestore(det, key, defOpen) {
+  let v = null;
+  try { v = localStorage.getItem(key); } catch (_) {}
+  sectionSetOpen(det, v === '1' || v === '0' ? v === '1' : !!defOpen);
+}
+
+/** Open every folded section around el, so it can be seen and focused. */
+function revealCollapsed(el) {
+  let d = el && el.closest ? el.closest('details') : null;
+  while (d) {
+    if (!d.open) sectionSetOpen(d, true);
+    d = d.parentElement && d.parentElement.closest ? d.parentElement.closest('details') : null;
+  }
+}
+
+/* ================================================================
    UNDO (1.7.9, F8) -- "Deleted 'Tifa' -- Undo" for 10 seconds.
 
    undoable({ label, undo, commit }) is called by a delete right AFTER it has
@@ -2672,9 +2854,19 @@ function _undoToastEl() {
   btn.className = 'undo-toast-btn';
   btn.textContent = 'UNDO';
   btn.addEventListener('click', () => undoLast());
+  // The pointer-free way to do what a swipe does (a swipe can't be done from
+  // a keyboard or by everyone on a touch screen).
+  const close = document.createElement('button');
+  close.type = 'button';
+  close.className = 'undo-toast-close';
+  close.setAttribute('aria-label', 'Hide this (Ctrl+Z still undoes)');
+  close.setAttribute('title', 'Hide (swiping works too; Ctrl+Z still undoes)');
+  close.textContent = '\u00d7';
+  close.addEventListener('click', () => undoDismiss());
   const bar = document.createElement('span');
   bar.className = 'undo-toast-bar';
-  el.appendChild(text); el.appendChild(btn); el.appendChild(bar);
+  el.appendChild(text); el.appendChild(btn); el.appendChild(close); el.appendChild(bar);
+  _undoWireSwipe(el);
   document.body.appendChild(el);
   return el;
 }
@@ -2682,6 +2874,107 @@ function _undoToastEl() {
 function _undoHide() {
   const el = document.getElementById('undo-toast');
   if (el) el.classList.remove('visible');
+}
+
+/* ---- Swipe it away (Discord request, 11 Dec 2026) ----------------------
+   Drag the toast sideways or down and let go past a third of its width (or
+   flick it) and it goes. It only goes out of sight (Eli, 11 Dec 2026): the
+   ten seconds carry on, Ctrl+Z still undoes until they run out, and then the
+   delete becomes final as usual. A short drag springs back. A tap still presses UNDO; a drag that starts on UNDO never
+   presses it. Mouse, pen and touch all work (pointer events). */
+const UNDO_SWIPE_START_PX = 8;      // movement before a press becomes a drag
+const UNDO_SWIPE_SHARE = 0.33;      // past this share of the toast's width, it goes
+const UNDO_SWIPE_MIN_PX = 60;       // ...or past this, on a narrow toast
+const UNDO_SWIPE_FLICK = 0.6;       // px per ms: a quick flick goes too
+
+/** Hide the toast. Nothing else changes: UNDO is still pending, Ctrl+Z
+    still takes it back, and the delete becomes final when the ten seconds
+    run out. */
+function undoDismiss(dir) {
+  if (!_undoPending) { _undoHide(); return false; }
+  const el = (typeof document !== 'undefined' && document.getElementById) ? document.getElementById('undo-toast') : null;
+  if (el && el.style && dir) {
+    // Carry on the way it was swiped while it fades.
+    const off = dir === 'down' ? 'translate(-50%, 60px)' : `translate(calc(-50% + ${dir === 'left' ? '-' : ''}110%), 0)`;
+    el.style.transition = 'opacity 0.18s, transform 0.18s';
+    el.style.transform = off;
+    el.style.opacity = '0';
+  }
+  _undoHide();
+  return true;
+}
+
+function _undoWireSwipe(el) {
+  if (!el || !el.addEventListener) return;
+  let drag = null;   // { id, x0, y0, axis, dx, dy, t, vx, vy, lastX, lastY, lastT }
+  let swallowClick = false, swallowUntil = 0;
+  const reset = () => {
+    el.style.transition = '';
+    el.style.transform = '';
+    el.style.opacity = '';
+  };
+  const move = (dx, dy) => {
+    const w = el.offsetWidth || 300;
+    if (drag.axis === 'x') {
+      el.style.transform = `translate(calc(-50% + ${dx}px), 0)`;
+      el.style.opacity = String(Math.max(0.15, 1 - Math.abs(dx) / w));
+    } else {
+      const d = Math.max(0, dy);
+      el.style.transform = `translate(-50%, ${d}px)`;
+      el.style.opacity = String(Math.max(0.15, 1 - d / 120));
+    }
+  };
+  el.addEventListener('pointerdown', (e) => {
+    if (!_undoPending || (e.button !== undefined && e.button !== 0)) return;
+    drag = { id: e.pointerId, x0: e.clientX, y0: e.clientY, axis: null, dx: 0, dy: 0,
+             vx: 0, vy: 0, lastX: e.clientX, lastY: e.clientY, lastT: e.timeStamp || Date.now() };
+    swallowClick = false;
+  });
+  el.addEventListener('pointermove', (e) => {
+    if (!drag || e.pointerId !== drag.id) return;
+    const dx = e.clientX - drag.x0, dy = e.clientY - drag.y0;
+    if (!drag.axis) {
+      if (Math.max(Math.abs(dx), Math.abs(dy)) < UNDO_SWIPE_START_PX) return;
+      if (Math.abs(dx) >= Math.abs(dy)) drag.axis = 'x';
+      else if (dy > 0) drag.axis = 'y';
+      else { drag = null; return; }            // up is not a way out
+      swallowClick = true;                     // a drag is never a press of UNDO
+      try { el.setPointerCapture(e.pointerId); } catch (_) {}
+      el.style.transition = 'none';
+      el.classList.add('swiping');
+    }
+    const t = e.timeStamp || Date.now(), dt = Math.max(1, t - drag.lastT);
+    drag.vx = (e.clientX - drag.lastX) / dt; drag.vy = (e.clientY - drag.lastY) / dt;
+    drag.lastX = e.clientX; drag.lastY = e.clientY; drag.lastT = t;
+    drag.dx = dx; drag.dy = dy;
+    move(dx, dy);
+    if (e.cancelable) e.preventDefault();
+  });
+  const end = (e, cancelled) => {
+    if (!drag || (e && e.pointerId !== drag.id)) return;
+    const d = drag; drag = null;
+    el.classList.remove('swiping');
+    try { el.releasePointerCapture(d.id); } catch (_) {}
+    if (!d.axis) return;                       // never became a drag: a tap
+    swallowUntil = Date.now() + 400;           // only the click that ends this drag
+    const w = el.offsetWidth || 300;
+    const far = Math.max(UNDO_SWIPE_MIN_PX, w * UNDO_SWIPE_SHARE);
+    const gone = !cancelled && (d.axis === 'x'
+      ? (Math.abs(d.dx) >= far || (Math.abs(d.vx) >= UNDO_SWIPE_FLICK && Math.abs(d.dx) >= UNDO_SWIPE_START_PX * 2))
+      : (d.dy >= Math.min(far, 50) || (d.vy >= UNDO_SWIPE_FLICK && d.dy >= UNDO_SWIPE_START_PX * 2)));
+    if (gone) undoDismiss(d.axis === 'y' ? 'down' : (d.dx < 0 ? 'left' : 'right'));
+    else { el.style.transition = 'opacity 0.18s, transform 0.18s'; el.style.transform = ''; el.style.opacity = ''; }
+  };
+  el.addEventListener('pointerup', (e) => end(e, false));
+  el.addEventListener('pointercancel', (e) => end(e, true));
+  // A drag that started on UNDO ends with a click on it: that click is not a press.
+  el.addEventListener('click', (e) => {
+    if (!swallowClick) return;
+    swallowClick = false;
+    if (Date.now() > swallowUntil) return;     // stale (no click came after the drag): a real press
+    e.stopPropagation(); e.preventDefault();
+  }, true);
+  el._undoSwipeReset = reset;
 }
 
 function _undoRelease() {
@@ -2707,6 +3000,7 @@ function undoable(opts) {
   p.timer = setTimeout(() => { if (_undoPending === p) commitPendingUndo(); }, UNDO_WINDOW_MS);
   try {
     const el = _undoToastEl();
+    if (el._undoSwipeReset) el._undoSwipeReset();   // a toast swiped away last time comes back in place
     el.querySelector('.undo-toast-text').textContent = p.label;
     const bar = el.querySelector('.undo-toast-bar');
     // Restart the countdown bar's animation.
@@ -2752,4 +3046,31 @@ if (typeof document !== 'undefined' && document.addEventListener) {
     e.preventDefault();
     undoLast();
   });
+}
+
+// A row holds buttons of its own, so it can't be a <button>: its name is role="button", and this clicks it.
+if (typeof document !== 'undefined' && document.addEventListener) {
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter' && e.key !== ' ') return;
+    if (e.defaultPrevented) return;          // its own key handler took it (the lore chip has one)
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    const t = e.target;
+    if (!t || !t.matches || !t.matches('[role="button"][tabindex]')) return;
+    if (t.matches('button, a, input, select, textarea, summary') || t.isContentEditable) return;
+    e.preventDefault();                      // Space would scroll the list
+    t.click();
+  });
+}
+
+// After a mouse click, focus that a screen reader moves isn't keyboard focus to the browser (:focus-visible),
+// so a row's hidden buttons stayed hidden under it. This marks focus that came from a click; the CSS opens
+// the buttons for any other.
+if (typeof document !== 'undefined' && document.addEventListener) {
+  let pointerAt = 0;
+  const pointer = () => { pointerAt = Date.now(); };
+  document.addEventListener('pointerdown', pointer, true);
+  document.addEventListener('pointerup', pointer, true);
+  document.addEventListener('focusin', () => {
+    document.documentElement.toggleAttribute('data-pointer-focus', Date.now() - pointerAt < 500);
+  }, true);
 }

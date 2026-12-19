@@ -156,6 +156,11 @@ const DEFAULT_CARD = {
   contextReplyPercent: null,
   contextLandPercent: null,
   contextKeepPercent: null,
+  // Which messages leave a chat that has outgrown its context: 'oldest', or
+  // 'middle' to keep the opening word for word. See WHICH MESSAGES LEAVE
+  // FIRST in js/08-rag.js; read through cardTruncateFrom, so a card without
+  // the field is 'oldest', as every card was before it existed.
+  truncateFrom: 'oldest',
   logitBiasStrength: -20
 };
 /* Per-card context and reply limits.
@@ -581,6 +586,22 @@ function normalizeGroup(raw) {
   };
 }
 
+/** A list of character or persona folders as stored: { id, name, collapsed }.
+ *  Anything else in the list is dropped, and a repeated id keeps its first
+ *  entry. Read through this wherever the list comes from storage, another
+ *  device or a file. */
+function normalizeCastFolders(list) {
+  if (!Array.isArray(list)) return [];
+  const seen = new Set();
+  const out = [];
+  for (const f of list) {
+    if (!f || typeof f !== 'object' || typeof f.id !== 'string' || !f.id || seen.has(f.id)) continue;
+    seen.add(f.id);
+    out.push({ id: f.id, name: String(f.name == null ? '' : f.name).trim() || 'Folder', collapsed: !!f.collapsed });
+  }
+  return out;
+}
+
 /** A saved or imported list of groups, cleaned; ids kept once. */
 function normalizeGroups(list) {
   const out = [];
@@ -645,6 +666,10 @@ let state = {
   sidebarOpen: true,
   searchEnabled: false,
   folders: [],
+  // Folders for characters and for personas (js/15-cards.js, CAST FOLDERS):
+  // { id, name, collapsed }, named by card.folderId / persona.folderId.
+  cardFolders: [],
+  personaFolders: [],
   extensions: { ...DEFAULT_EXTENSIONS },
   macros: DEFAULT_MACROS.map(m => ({ ...m })),
   // Tracks which DEFAULT_MACROS triggers have already been seeded onto

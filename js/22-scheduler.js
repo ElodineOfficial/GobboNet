@@ -254,7 +254,10 @@ function schedPullThenCheck(threadId) {
 
 // Timer: checks every 30s if any schedule is due (and on every wake)
 function checkSchedules() {
-  if (isGenerating || !serverConnected) return;
+  // A model stood down to free memory is not offline: the scheduled message
+  // reloads it, as one typed by hand would. Before, it waited for someone to
+  // wake the model first.
+  if (isGenerating || (!serverConnected && !(typeof serverStandingDown === 'function' && serverStandingDown()))) return;
 
   const now = new Date();
   const today = now.toDateString();

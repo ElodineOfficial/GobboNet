@@ -498,6 +498,8 @@ function addBannedToAutoReroll() {
 function goToAutoReroll() {
   const g = document.getElementById('card-auto-reroll-group');
   if (!g) return;
+  // Auto Reroll is under Advanced in the character editor, which may be folded.
+  try { if (typeof revealCollapsed === 'function') revealCollapsed(g); } catch (_) {}
   try { g.scrollIntoView({ behavior: 'smooth', block: 'center' }); } catch (e) { g.scrollIntoView(); }
   const cb = document.getElementById('card-auto-reroll-enabled');
   try { if (cb) cb.focus({ preventScroll: true }); } catch (e) {}
@@ -1359,13 +1361,13 @@ async function _runToolRounds(thread, assistantMsg, requestBody, opts, card, too
                   backward compatibility with existing chats.
 
    Aliases (so users typing the older or vendor name still works):
-     'qwen', 'qwen3', 'r1', 'reasoning', 'think', 'think_tags' -> 'deepseek'
+     'qwen', 'qwen3', 'qwen4', 'r1', 'reasoning', 'think', 'think_tags' -> 'deepseek'
      'gpt-oss', 'gpt_oss', 'oss', 'openai', 'channels' -> 'harmony'
      '' / null / undefined -> 'none'
 ================================================================ */
 const THINKING_FORMAT_ALIASES = {
   '': 'none', 'off': 'none', 'plain': 'none',
-  'qwen': 'deepseek', 'qwen3': 'deepseek',
+  'qwen': 'deepseek', 'qwen3': 'deepseek', 'qwen4': 'deepseek',
   'r1': 'deepseek', 'reasoning': 'deepseek',
   'think': 'deepseek', 'think_tags': 'deepseek',
   'thinking': 'deepseek',

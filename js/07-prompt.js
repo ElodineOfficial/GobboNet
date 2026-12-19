@@ -967,7 +967,7 @@ async function summarizeForLore(existingLore, messagesToSummarize, authoredLore,
       + (serverCtx ? '' : ' (estimated; the server did not report its context size)')
       + ' cannot hold the summariser\'s instructions and a '
       + LORE_OUTPUT_FLOOR_TOKENS + '-token reply, even with the prompt trimmed to '
-      + 'nothing. The ' + archivedCount + ' oldest message'
+      + 'nothing. The ' + archivedCount + ' older message'
       + (archivedCount === 1 ? ' was' : 's were') + ' dropped from context instead. '
       + 'Raise the model server\'s context size to fix this.';
     console.warn('[lore]', _loreLastOutcome);
@@ -1105,10 +1105,10 @@ async function summarizeForLore(existingLore, messagesToSummarize, authoredLore,
         ? ('the model server rejected the summary as too long for its '
            + ctx + '-token context, even after trimming and a second, smaller '
            + 'attempt. The ' + archivedCount
-           + ' oldest message' + (archivedCount === 1 ? ' was' : 's were')
+           + ' older message' + (archivedCount === 1 ? ' was' : 's were')
            + ' dropped from context instead.')
         : ('HTTP ' + resp.status + ' from the model server. The ' + archivedCount
-           + ' oldest message' + (archivedCount === 1 ? ' was' : 's were')
+           + ' older message' + (archivedCount === 1 ? ' was' : 's were')
            + ' dropped from context without being summarised.');
       console.error('[lore] request failed:', resp.status, resp.statusText);
       renderLoreIndicator('');
@@ -1201,7 +1201,7 @@ async function summarizeForLore(existingLore, messagesToSummarize, authoredLore,
     if (summary && _loreEchoesTemplate(summary)) {
       _loreLastKind = 'failed';
       _loreLastOutcome = 'the model repeated the prompt\'s template instead of writing an entry. The '
-        + archivedCount + ' oldest message' + (archivedCount === 1 ? ' was' : 's were')
+        + archivedCount + ' older message' + (archivedCount === 1 ? ' was' : 's were')
         + ' dropped from context without being summarised.';
       console.warn('[lore] template echoed, not stored:', summary);
       return _appendLoreGapMarker(existingLore, archivedCount);
@@ -1219,7 +1219,7 @@ async function summarizeForLore(existingLore, messagesToSummarize, authoredLore,
         ? ('model replied but the parser filed all ' + rlen +
            ' characters as reasoning, not content')
         : 'model returned nothing at all')
-        + '. The ' + archivedCount + ' oldest message'
+        + '. The ' + archivedCount + ' older message'
         + (archivedCount === 1 ? ' was' : 's were')
         + ' dropped from context without being summarised.';
       console.error('[lore] empty summary.', _loreLastOutcome,
@@ -1250,7 +1250,7 @@ async function summarizeForLore(existingLore, messagesToSummarize, authoredLore,
       _loreLastKind = 'failed';
       _loreLastOutcome = 'the model wrote only entries of ' + LORE_MIN_WORDS + ' words or fewer ('
         + quoted + ')' + (rerollStatus ? ', then its reroll failed with HTTP ' + rerollStatus : '')
-        + '; none was stored. The ' + archivedCount + ' oldest message'
+        + '; none was stored. The ' + archivedCount + ' older message'
         + (archivedCount === 1 ? ' was' : 's were') + ' dropped from context without being summarised.';
       console.warn('[lore] every try was too short; nothing stored:', culled);
       return _appendLoreGapMarker(existingLore, archivedCount);
@@ -1289,7 +1289,7 @@ async function summarizeForLore(existingLore, messagesToSummarize, authoredLore,
     }
     // An abort is a timeout, not a crash, and saying so matters: it points
     // at a stuck or looping model rather than a bug in the request.
-    const _lost = ' The ' + archivedCount + ' oldest message'
+    const _lost = ' The ' + archivedCount + ' older message'
                 + (archivedCount === 1 ? ' was' : 's were')
                 + ' dropped from context without being summarised.';
     _loreLastKind = 'failed';
@@ -1791,7 +1791,7 @@ async function _loreFoldResumed(crumb, kind, why, produced) {
   const before = crumb.before || '';
   const failed = kind !== 'ok' && kind !== 'skip';
   const after = failed ? _appendLoreGapMarker(before, held) : (produced === undefined ? before : produced);
-  const lost = failed ? ' The ' + held + ' oldest message' + (held === 1 ? ' was' : 's were')
+  const lost = failed ? ' The ' + held + ' older message' + (held === 1 ? ' was' : 's were')
                       + ' dropped from context without being summarised.' : '';
 
   loreArchiveHeld(thread, crumb.pass);

@@ -1322,7 +1322,7 @@ function landingGroupsHtml() {
       : `<div class="group-avatar group-avatar-stack group-avatar-n${Math.min(4, present.length) || 1}">${faces || escapeHtml(String(g.name || '?').charAt(0).toUpperCase())}</div>`;
     const who = present.length ? present.map(p => p.card.name || 'Unnamed').join(', ') : 'no characters yet';
     return `
-      <div class="landing-char-card landing-group-card" onclick="startGroupChat('${escapeJsAttr(g.id)}')" title="Start a chat with this group">
+      <div class="landing-char-card landing-group-card" role="button" tabindex="0" onclick="startGroupChat('${escapeJsAttr(g.id)}')" title="Start a chat with this group">
         ${avatar}
         <div class="landing-char-info">
           <div class="landing-char-name">${escapeHtml(g.name)}</div>
@@ -1366,6 +1366,8 @@ function _groupActionBtn(label, title, cls, fn) {
   b.className = 'msg-action-btn' + (cls ? ' ' + cls : '');
   b.textContent = label;
   if (title) b.title = title;
+  // A symbol for a label ('×') is read aloud as "times": the title is the name.
+  if (title && !/[A-Za-z0-9]/.test(label)) b.setAttribute('aria-label', title);
   b.addEventListener('click', (e) => { e.stopPropagation(); fn(b); });
   return b;
 }

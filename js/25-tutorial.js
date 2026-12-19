@@ -321,6 +321,8 @@ function _tourShow() {
   // smallest scroll that brings it into view.
   if (el) {
     const inPanel = !!el.closest('.modal-backdrop');
+    // A box in a folded CONFIG section is opened first, or there is nothing to point at.
+    try { if (typeof revealCollapsed === 'function') revealCollapsed(el); } catch (_) {}
     try { el.scrollIntoView({ block: inPanel ? 'start' : 'nearest', inline: 'nearest' }); } catch (_) {}
   }
   tourPosition();

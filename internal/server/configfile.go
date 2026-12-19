@@ -168,10 +168,19 @@ func (s *Server) handleConfigFile(w http.ResponseWriter, r *http.Request) {
 		what = "put back the previous version"
 	}
 	log.Printf("[config] %s from CONFIG: %s (changed: %s); applies on the next start", s.cfg.Path, what, strings.Join(res.Changed, ", "))
-	// MCP servers are the exception: one switched off here stops now.
+	// MCP servers are the exception: one switched off here stops now. So
+	// are ComfyUI's settings (1.8.4), which only say where to connect.
+	var applied []string
 	if s.applyMCPEdit(res) {
-		out["applied_now"] = []string{"mcp_server", "mcp_call_timeout_seconds"}
+		applied = append(applied, "mcp_server", "mcp_call_timeout_seconds")
 		log.Printf("[config] the MCP server settings apply now")
+	}
+	if s.applyComfyEdit(res) {
+		applied = append(applied, "comfyui_enabled", "comfyui_url", "comfyui_checkpoint", "comfyui_pause_chat")
+		log.Printf("[config] the ComfyUI settings apply now")
+	}
+	if len(applied) > 0 {
+		out["applied_now"] = applied
 	}
 	httpx.WriteJSON(w, r, http.StatusOK, out)
 }
@@ -188,7 +197,7 @@ func (s *Server) configFileGet(w http.ResponseWriter, r *http.Request) {
 	}
 	var env []string
 	for _, key := range []string{"LLM_URL", "SEARCH_PROVIDER", "SEARCH_WIKIPEDIA_LANG", "SEARCH_SEARXNG_URL", "SEARCH_URL",
-		"EMBED_URL", "LLM_API_KEY", "LISTEN_HOST", "LISTEN_PORT",
+		"COMFYUI_URL", "COMFYUI_CHECKPOINT", "EMBED_URL", "LLM_API_KEY", "LISTEN_HOST", "LISTEN_PORT",
 		"SERVER_EXE", "MODEL_DIR", "WEB_ROOT", "DATA_DIR", "CTX_SIZE", "GPU_LAYERS", "KV_CACHE_TYPE", "ACCESS_SECRET"} {
 		for _, prefix := range []string{"GOBBONET_", "GEMMA_"} {
 			if os.Getenv(prefix+key) != "" {

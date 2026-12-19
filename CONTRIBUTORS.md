@@ -40,6 +40,11 @@ People who opened pull requests.
   1.8.0. PR #56.
 - Larck Drakengold - A switch for each stylesheet and script in My extensions,
   so one can be turned off without the rest, which 1.8.0 ships. Commit 4db2469.
+- Dae (@DaeNight) - Keyboard access: chats, folders, characters and personas
+  open from the keyboard, focus you can see (in forced colours too), and a
+  repaint that keeps focus where it was. PR #77. A name a screen reader can
+  say for every control, PR #78, and panels that behave as dialogs, with
+  file buttons reachable from the keyboard, PR #79.
 
 ## Security
 
@@ -94,6 +99,11 @@ saved considerably more time than the patch that followed them.
   (1.8.0). Issue #72.
 - Zindaar - Asked for MCP servers as tools a character can use, which became
   MCP servers in 1.8.0. Issue #42.
+- @erik1083 - Asked for ideas for the next message, drawn from the persona and
+  the chat and editable before sending, which became the 💡 button. Issue #80.
+- @Anke-Dragonsong - Found that a chat saved with spaced JSON got a version
+  tag its next message was refused with (412), and narrowed it to the tag,
+  not lost data. Issue #75.
 
 Thanks also to the GobboNet Discord community, whose testing and reports
 shaped fixes across the 1.5 and 1.6 releases.

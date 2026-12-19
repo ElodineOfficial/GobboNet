@@ -687,7 +687,7 @@ console.log('\n=== I. saving, syncing, importing, exporting, purging ===');
 {
   ok(/groups: state\.groups \|\| \[\],/.test(between(PERSIST, 'function buildStateMeta()', 'function metaPartOf', 'js/05-persistence.js')), 'groups are saved, and synced, with the rest of the non-chat state');
   ok(/state\.groups = \(typeof normalizeGroups === 'function'\) \? normalizeGroups\(saved\.groups\) : \[\];/.test(PERSIST), 'and read back through normalizeGroup, whatever device wrote them');
-  ok(/\['threads', 'characterCards', 'personaCards', 'groups', 'folders', 'macros', 'schedules'\]/.test(read('js/06-state-sync.js')), 'a server snapshot whose groups are not a list of objects is refused');
+  ok(/\['threads', 'characterCards', 'personaCards', 'groups', 'folders', [^\]]*'macros', 'schedules'\]/.test(read('js/06-state-sync.js')), 'a server snapshot whose groups are not a list of objects is refused');
 
   // Export and import, the real functions.
   const w = world({ messages: [['you', 'hi'], ['mira', 'a']] });
@@ -709,7 +709,7 @@ console.log('\n=== I. saving, syncing, importing, exporting, purging ===');
   eq(w.c._mergeImportedGroups([{ id: 'g1', name: 'again' }]), 0, 'a group already here is left alone');
   ok(/const groupsAdded = _mergeImportedGroups\(data\.groups\);\s*\n\s*saveState\(\); render\(\);/.test(DATA), 'DATA > Import > Characters reads a group export');
   ok(/state\.groups\s+= normalizeGroups\(data\.groups\);/.test(DATA) && /groups: state\.groups \|\| \[\],\s*\n\s*schedules/.test(DATA), 'a full backup carries groups out and back');
-  ok(/'personaCards', 'activePersonaId', 'groups', 'schedules'/.test(DATA) && /_purgeSnapshot\(\['characterCards', 'activeCardId', 'groups'\]\)/.test(DATA) && /state\.groups\s+= \[\];/.test(DATA),
+  ok(/'personaCards', 'activePersonaId', 'groups', 'schedules'/.test(DATA) && /_purgeSnapshot\(\['characterCards', 'activeCardId', 'groups'[\],]/.test(DATA) && /state\.groups\s+= \[\];/.test(DATA),
      'PURGE ALL and resetting the characters clear groups, with UNDO');
 
   // Deleting a group, and UNDO.

@@ -41,6 +41,7 @@
 
 .landing-status-ok  { color: var(--green-neon); text-shadow: 0 0 6px rgba(0,255,115,0.5); }
 .landing-status-err { color: var(--red-neon);   text-shadow: var(--glow-red); }
+.landing-status-idle { color: var(--cyan-mid); }
 /* Why a load failed, under the pill (1.8.0, #67). */
 .landing-offline-details { margin-top: 6px; font-size: 11px; color: var(--cyan-dim); letter-spacing: 0.5px; }
 .landing-offline-details summary { cursor: pointer; text-transform: uppercase; letter-spacing: 1.5px; }
@@ -289,4 +290,29 @@
 }
 .landing-preset-installable:hover {
   background: rgba(0, 255, 115, 0.05);
+}
+
+/* "Your characters" in folders (landingCharsHtml in js/13-dashboard.js). */
+.landing-char-folder {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 16px;
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  color: rgba(224,248,255,0.55);
+  background: rgba(255,255,255,0.02);
+  border-bottom: 1px solid rgba(255,255,255,0.04);
+  cursor: pointer;
+  flex-shrink: 0;
+}
+.landing-char-folder:hover { background: rgba(217,0,255,0.05); }
+.landing-char-folder-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.landing-char-folder-empty,
+.landing-char-unfiled {
+  padding: 6px 16px;
+  font-size: 10px;
+  letter-spacing: 0.06em;
+  color: rgba(224,248,255,0.55);
+  flex-shrink: 0;
 }

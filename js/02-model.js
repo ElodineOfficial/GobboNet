@@ -136,6 +136,8 @@ function identifyModelFromFilename(filename) {
 
   // QwQ (always thinking) — check before plain qwen
   if (/qwq/.test(f))              return { id: 'qwq',      family: 'qwen',     thinkingFormat: 'deepseek' };
+  // Qwen 4 before Qwen 3; a separator at most, so 'qwen14b' is not Qwen 4.
+  if (/qwen[\-_.]?4(?!\d)/.test(f)) return { id: 'qwen4',    family: 'qwen',     thinkingFormat: 'deepseek' };
   if (/qwen.?3/.test(f))          return { id: 'qwen3',    family: 'qwen',     thinkingFormat: 'deepseek' };
   if (/qwen/.test(f))             return { id: 'qwen',     family: 'qwen',     thinkingFormat: 'deepseek' };
 
@@ -789,18 +791,69 @@ async function pollSwapStatus(timeoutMs) {
  * Show the header toast. `kind` picks a colour: info (cyan), ok (green),
  * warn (amber), err (red). If `ms` is 0 the toast stays up until the
  * next call replaces or clears it (used while a swap is in flight).
+ *
+ * `opts.threadId` makes the toast open that chat when it is clicked, tapped,
+ * or reached with Tab and Enter (the role="button" key handler in
+ * js/18-utils.js). Used by the "reply finished" toasts in js/10-chat.js.
+ * Every other toast is the plain notice it always was, and clicks go
+ * through it to whatever is underneath.
  */
-function showModelSwitchToast(msg, kind, ms) {
+function showModelSwitchToast(msg, kind, ms, opts) {
   const t = document.getElementById('model-switch-toast');
   if (!t) return;
+  _toastWireClick(t);
   t.textContent = msg;
   t.className = 'visible';
   if (kind) t.classList.add('t-' + kind);
+  _toastSetLink(t, opts && opts.threadId ? String(opts.threadId) : '');
   if (_toastTimer) { clearTimeout(_toastTimer); _toastTimer = null; }
   const ttl = (ms === 0) ? 0 : (typeof ms === 'number' ? ms : (kind === 'err' ? 6000 : 4000));
   if (ttl > 0) {
-    _toastTimer = setTimeout(() => t.classList.remove('visible'), ttl);
+    _toastTimer = setTimeout(() => { t.classList.remove('visible'); _toastSetLink(t, ''); }, ttl);
   }
+}
+
+/** Make the toast a link to a chat, or a plain notice again ('').
+ *  Guarded for the bare stand-ins some tests give for the element. */
+function _toastSetLink(t, threadId) {
+  const ds = t.dataset;
+  const set = (k, v) => { if (typeof t.setAttribute === 'function') t.setAttribute(k, v); };
+  const unset = (k) => { if (typeof t.removeAttribute === 'function') t.removeAttribute(k); };
+  if (threadId) {
+    if (ds) ds.threadId = threadId;
+    t.classList.add('t-link');
+    set('role', 'button');
+    set('tabindex', '0');
+    t.title = 'Open this chat';
+  } else {
+    if (ds) delete ds.threadId;
+    if (t.classList) t.classList.remove('t-link');
+    unset('role');
+    unset('tabindex');
+    unset('title');
+  }
+}
+
+/** One listener for the life of the page: a click on a linked toast opens
+ *  its chat and puts the toast away. A chat deleted since the toast went up
+ *  is not opened; the toast just goes. */
+function _toastWireClick(t) {
+  if (t._gnWired || typeof t.addEventListener !== 'function') return;
+  t._gnWired = true;
+  t.addEventListener('click', () => {
+    const id = t.dataset && t.dataset.threadId;
+    if (!id) return;
+    if (_toastTimer) { clearTimeout(_toastTimer); _toastTimer = null; }
+    t.classList.remove('visible');
+    _toastSetLink(t, '');
+    const exists = typeof state !== 'undefined' && Array.isArray(state.threads)
+      && state.threads.some(th => th.id === id);
+    if (!exists) return;
+    // From the landing page too: that is just "no active chat", and
+    // switchThread sets one.
+    if (state.activeThreadId !== id && typeof switchThread === 'function') switchThread(id);
+    else if (typeof scrollToBottom === 'function') scrollToBottom();
+  });
 }
 
 // Web search (1.8.2): this server's own routes, not a proxy. There is nothing

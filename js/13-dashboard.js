@@ -25,6 +25,10 @@
    stderr and lands in both text and attribute context. */
 function offlineStatusHtml() {
   const MAX = 200;
+  // Idle stand-down (Discord request, 11 Dec 2026): resting, not broken.
+  if (serverOfflinePhase === 'stood_down') {
+    return `<span class="landing-status-idle" title="${escapeHtml(STANDING_DOWN_NOTE)}">&#9675; STANDING DOWN — the model is unloaded to free memory; your next message reloads it</span>`;
+  }
   if (serverOfflinePhase === 'starting') {
     const detail = serverOfflineReason ? ' — ' + escapeHtml(serverOfflineReason.slice(0, MAX)) : '…';
     return `<span class="landing-status-ok">&#9679; LOADING MODEL${detail}</span>`;
@@ -51,6 +55,52 @@ function offlineDetailsHtml() {
     `<code>${escapeHtml(serverOfflineReason)}</code>` +
     `<div>The engine's full log is llama-server.log in GobboNet's data folder; <code>gobbonet doctor</code> on the PC shows where.</div>` +
     `</details>`;
+}
+
+/* One character on the home screen. */
+function landingCharHtml(c) {
+  const isActive = c.id === state.activeCardId;
+  const avatarHtml = renderAvatar(c.avatar, c.name);
+  const desc = (c.personality || c.writingStyle || '').slice(0, 72);
+  return `
+      <div class="landing-char-card ${isActive ? 'landing-char-active' : ''}" role="button" tabindex="0"${isActive ? ' aria-current="true"' : ''}
+           data-card-id="${escapeHtml(c.id)}" onclick="activateCard('${escapeJsAttr(c.id)}')" title="Set as active character">
+        <div class="landing-char-avatar">${avatarHtml}</div>
+        <div class="landing-char-info">
+          <div class="landing-char-name">${escapeHtml(c.name)}</div>
+          <div class="landing-char-desc">${escapeHtml(desc)}${desc.length >= 72 ? '…' : ''}</div>
+        </div>
+        ${isActive ? '<span class="landing-char-badge">ACTIVE</span>' : ''}
+      </div>`;
+}
+
+/* "Your characters" on the home screen, in the same folders as CAST.
+   With no folders the list is flat, as it always was. Each folder is a header
+   that opens and closes it, sharing its open or closed state with CAST
+   (toggleCastFolder in js/15-cards.js); characters in no folder come last. */
+function landingCharsHtml() {
+  const cards = state.characterCards || [];
+  const folders = (typeof castFolders === 'function') ? castFolders('card') : [];
+  if (!folders.length) return cards.map(landingCharHtml).join('');
+  const keyOf = castFolderKeyFn('card');
+  let html = '';
+  for (const f of folders) {
+    const members = cards.filter(c => keyOf(c) === f.id);
+    const open = !f.collapsed;
+    html += `
+      <div class="landing-char-folder" role="button" tabindex="0" aria-expanded="${open}" data-folder-id="${escapeHtml(f.id)}"
+           onclick="toggleCastFolder('card','${escapeJsAttr(f.id)}')" title="${open ? 'Close' : 'Open'} this folder">
+        <span class="folder-chevron">${open ? '&#9662;' : '&#9656;'}</span>
+        <span class="landing-char-folder-name">&#128193; ${escapeHtml(f.name)}</span>
+        <span class="folder-count">${members.length}</span>
+      </div>`;
+    if (open) html += members.length
+      ? members.map(landingCharHtml).join('')
+      : `<div class="landing-char-folder-empty">// empty</div>`;
+  }
+  const loose = cards.filter(c => !keyOf(c));
+  if (loose.length) html += `<div class="landing-char-unfiled">// NO FOLDER</div>` + loose.map(landingCharHtml).join('');
+  return html;
 }
 
 function renderLandingPage() {
@@ -87,21 +137,7 @@ function renderLandingPage() {
   }
 
   // ── Your characters ────────────────────────────────────────────
-  const charHtml = state.characterCards.map(c => {
-    const isActive = c.id === state.activeCardId;
-    const avatarHtml = renderAvatar(c.avatar, c.name);
-    const desc = (c.personality || c.writingStyle || '').slice(0, 72);
-    return `
-      <div class="landing-char-card ${isActive ? 'landing-char-active' : ''}"
-           onclick="activateCard('${escapeJsAttr(c.id)}')" title="Set as active character">
-        <div class="landing-char-avatar">${avatarHtml}</div>
-        <div class="landing-char-info">
-          <div class="landing-char-name">${escapeHtml(c.name)}</div>
-          <div class="landing-char-desc">${escapeHtml(desc)}${desc.length >= 72 ? '…' : ''}</div>
-        </div>
-        ${isActive ? '<span class="landing-char-badge">ACTIVE</span>' : ''}
-      </div>`;
-  }).join('');
+  const charHtml = landingCharsHtml();
 
   // ── Default / preset characters loaded from default-characters.json ──
   let presetHtml = '';
@@ -123,9 +159,9 @@ function renderLandingPage() {
       // UPDATE instead of an "already in your list" dead end.
       const st = hasCardData ? defaultCharState(p) : 'preset';
       const clickAttr = st === 'new'
-        ? `onclick="installDefaultChar(${i})" title="Install as character card"`
+        ? `onclick="installDefaultChar(${i})" role="button" tabindex="0" title="Install as character card"`
         : st === 'update'
-        ? `onclick="installDefaultChar(${i})" title="Replace your copy's prompt with the version that ships with GobboNet (UNDO brings yours back)"`
+        ? `onclick="installDefaultChar(${i})" role="button" tabindex="0" title="Replace your copy's prompt with the version that ships with GobboNet (UNDO brings yours back)"`
         : st === 'same'
         ? `title="Already in your characters; pick it in CHARS"`
         : `title="${name}"`;
@@ -212,7 +248,10 @@ function renderMessages() {
     const wasLanding = !!container.querySelector('.landing-page');
     const pageTop = container.scrollTop;
     const listTops = [...container.querySelectorAll(LANDING_SCROLLERS)].map(l => l.scrollTop);
-    container.innerHTML = renderLandingPage();
+    const html = renderLandingPage();
+    const paintLanding = () => { container.innerHTML = html; };
+    if (!wasLanding || typeof keepFocusAcross !== 'function') paintLanding();
+    else if (!sameMarkup(container, html)) keepFocusAcross(container, paintLanding);
     if (wasLanding) {
       container.scrollTop = pageTop;
       container.querySelectorAll(LANDING_SCROLLERS).forEach((l, i) => { l.scrollTop = listTops[i] || 0; });
@@ -283,9 +322,9 @@ function renderMessages() {
       const nextSib = siblings[myIdx + 1];
       sibNavHtml = `
         <div class="branch-sibling-nav">
-          <button class="branch-nav-btn" ${!prevSib ? 'disabled' : ''} onclick="switchToBranch('${escapeJsAttr(prevSib ? prevSib.id : '')}')" title="Previous branch">◀</button>
+          <button class="branch-nav-btn" ${!prevSib ? 'disabled' : ''} onclick="switchToBranch('${escapeJsAttr(prevSib ? prevSib.id : '')}')" title="Previous branch" aria-label="Previous branch">◀</button>
           <span class="branch-nav-label">Branch ${myIdx + 1} / ${totalSibs}</span>
-          <button class="branch-nav-btn" ${!nextSib ? 'disabled' : ''} onclick="switchToBranch('${escapeJsAttr(nextSib ? nextSib.id : '')}')" title="Next branch">▶</button>
+          <button class="branch-nav-btn" ${!nextSib ? 'disabled' : ''} onclick="switchToBranch('${escapeJsAttr(nextSib ? nextSib.id : '')}')" title="Next branch" aria-label="Next branch">▶</button>
         </div>`;
     }
 
@@ -305,13 +344,21 @@ function renderMessages() {
   // Find the boundary index where archived → live transitions, so we
   // can insert a single "folded into lore" divider once instead of
   // marking every message individually.
-  let firstLiveIdx = -1;
-  for (let i = 0; i < thread.messages.length; i++) {
-    if (!thread.messages[i].archived && thread.messages[i].role !== 'system') {
-      firstLiveIdx = i;
-      break;
-    }
+  //
+  // The divider goes after the folded messages. For a card that takes from
+  // the middle (js/08-rag.js), the opening is live and comes BEFORE them, so
+  // "the first live message" would put the divider above the whole chat.
+  let lastFoldedIdx = -1;
+  for (let i = thread.messages.length - 1; i >= 0; i--) {
+    if (thread.messages[i].archived && !thread.messages[i].cardNote) { lastFoldedIdx = i; break; }
   }
+  const isLive = (m) => !m.archived && m.role !== 'system';
+  let firstLiveIdx = -1;
+  for (let i = lastFoldedIdx + 1; i < thread.messages.length; i++) {
+    if (isLive(thread.messages[i])) { firstLiveIdx = i; break; }
+  }
+  // Nothing live after them: the first live message anywhere, as before.
+  if (firstLiveIdx < 0) firstLiveIdx = thread.messages.findIndex(isLive);
   const archivedCount = thread.messages.filter(m => m.archived).length;
 
   const messageRows = thread.messages.map((m, i) => {
@@ -378,9 +425,9 @@ function renderMessages() {
           const atLast  = (m.activeVariant ?? 0) === total - 1;
           actionsHtml += `
           <span class="variant-nav" title="Flip between prior wordings — each keeps its own AI replies and rerolls. Flipping restores that wording's whole branch below; it doesn't regenerate or spend tokens. To branch anew from a wording, flip to it and Edit.">
-            <button class="variant-nav-btn" ${atFirst ? 'disabled' : ''} onclick="switchVariant(${i}, -1)" title="Previous wording (restores its branch)">◀</button>
+            <button class="variant-nav-btn" ${atFirst ? 'disabled' : ''} onclick="switchVariant(${i}, -1)" title="Previous wording (restores its branch)" aria-label="Previous wording">◀</button>
             <span class="variant-nav-label">${cur}/${total}</span>
-            <button class="variant-nav-btn" ${atLast ? 'disabled' : ''} onclick="switchVariant(${i}, 1)" title="Next wording (restores its branch)">▶</button>
+            <button class="variant-nav-btn" ${atLast ? 'disabled' : ''} onclick="switchVariant(${i}, 1)" title="Next wording (restores its branch)" aria-label="Next wording">▶</button>
           </span>`;
         }
       } else {
@@ -402,9 +449,9 @@ function renderMessages() {
           const atLast  = (m.activeVariant ?? 0) === total - 1;
           actionsHtml += `
           <span class="variant-nav" title="Flip between reroll variants — every regeneration is kept">
-            <button class="variant-nav-btn" ${atFirst ? 'disabled' : ''} onclick="switchVariant(${i}, -1)" title="Previous variant">◀</button>
+            <button class="variant-nav-btn" ${atFirst ? 'disabled' : ''} onclick="switchVariant(${i}, -1)" title="Previous variant" aria-label="Previous variant">◀</button>
             <span class="variant-nav-label">${cur}/${total}</span>
-            <button class="variant-nav-btn" ${atLast ? 'disabled' : ''} onclick="switchVariant(${i}, 1)" title="Next variant">▶</button>
+            <button class="variant-nav-btn" ${atLast ? 'disabled' : ''} onclick="switchVariant(${i}, 1)" title="Next variant" aria-label="Next variant">▶</button>
           </span>`;
         }
 
@@ -516,8 +563,9 @@ function renderMessages() {
 
     // Attachment chips (files the user attached to this message)
     let attachmentsHtml = '';
-    if (Array.isArray(m.attachments) && m.attachments.length) {
-      attachmentsHtml = '<div class="msg-attachments">' + m.attachments.map(a => {
+    const chipAtts = Array.isArray(m.attachments) ? m.attachments.filter(a => a && a.kind !== 'picture') : [];
+    if (chipAtts.length) {
+      attachmentsHtml = '<div class="msg-attachments">' + chipAtts.map(a => {
         if (a.kind === 'image' && a.dataUrl) {
           return `<span class="msg-attach-chip" title="${escapeHtml(a.name)} — image, not sent to model"><img class="msg-attach-thumb" src="${escapeHtml(safeDataUrl(a.dataUrl))}" alt="${escapeHtml(a.name)}"><span>${escapeHtml(a.name)}</span></span>`;
         }
@@ -525,6 +573,11 @@ function renderMessages() {
         const note = a.kind === 'text' ? (a.truncated ? ' (truncated)' : '') : (a.kind === 'image' ? ' (not sent)' : ' (not sent)');
         return `<span class="msg-attach-chip" title="${escapeHtml(a.name)}${escapeHtml(note)}">${icon} ${escapeHtml(a.name)}${escapeHtml(note)}</span>`;
       }).join('') + '</div>';
+    }
+    // Pictures ComfyUI made for this message, and those being made (1.8.4,
+    // js/32-pictures.js). Kept in the chat; never sent to the model.
+    if (typeof picturesHtmlFor === 'function') {
+      try { attachmentsHtml += picturesHtmlFor(m, i); } catch (e) { console.error('[pictures]', e); }
     }
 
     // Build main content
@@ -579,7 +632,8 @@ function renderMessages() {
       </div>`;
   });
 
-  container.innerHTML = branchBannerHtml + rowsWithForks.join('');
+  const paintRows = () => { container.innerHTML = branchBannerHtml + rowsWithForks.join(''); };
+  if (typeof keepFocusAcross === 'function') keepFocusAcross(container, paintRows); else paintRows();
 
   // Persistent lore-compression marker. summarizeForLore shows a transient
   // "compressing..." indicator while it runs, but that vanishes the moment
@@ -1089,6 +1143,9 @@ function updateInputState() {
   // The group bar shows who is replying and who is next, both of which
   // change exactly when this function is called (1.8.0, js/29-groups.js).
   if (typeof renderGroupBar === 'function') { try { renderGroupBar(); } catch (e) { console.error('[group]', e); } }
+  // Chat inspiration (#80, js/30-inspire.js): its tray closes when a reply
+  // starts or another chat is shown.
+  if (typeof inspireSync === 'function') { try { inspireSync(); } catch (e) { console.error('[inspire]', e); } }
 }
 
 /* Who is about to answer, when that is not who last answered.

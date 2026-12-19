@@ -30,7 +30,13 @@
 .cfg-section { margin: 22px 0 6px; }
 .cfg-section:first-of-type { margin-top: 10px; }
 
-.cfg-section-title {
+/* The character editor's Standard and Advanced (Discord request, Dec 2026)
+   wear CONFIG's section headings. */
+.card-section { margin: 18px 0 6px; }
+.card-section:first-child { margin-top: 4px; }
+
+.cfg-section-title,
+.card-section-title {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
@@ -45,25 +51,45 @@
   text-transform: uppercase;
   color: var(--magenta);
 }
-.cfg-section-blurb {
+.cfg-section-blurb,
+.card-section-blurb {
   font-size: 11px;
   font-weight: 400;
   letter-spacing: 0;
   text-transform: none;
   color: rgba(255, 255, 255, 0.45);
 }
+/* What is switched on inside a closed Advanced, so nothing runs unseen. */
+.card-section-inuse {
+  flex-basis: 100%;
+  font-size: 11px;
+  font-weight: 400;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--amber, #ffaa00);
+}
+.card-section-inuse:empty { display: none; }
 
-/* Advanced is a <details>: closed until asked for. */
-.cfg-advanced > summary { cursor: pointer; list-style: none; }
-.cfg-advanced > summary::-webkit-details-marker { display: none; }
-.cfg-advanced > summary::before {
+/* Every section is a <details>: the standard ones start open, Advanced
+   closed. The heading is the button that folds it. */
+.cfg-section > summary,
+.card-section > summary { cursor: pointer; list-style: none; }
+.cfg-section > summary::-webkit-details-marker,
+.card-section > summary::-webkit-details-marker { display: none; }
+.cfg-section > summary::before,
+.card-section > summary::before {
   content: "\25B8";        /* ▸ closed, ▾ open */
   display: inline-block;
   width: 1em;
+  letter-spacing: 0;
   color: var(--cyan-mid);
 }
-.cfg-advanced[open] > summary::before { content: "\25BE"; }
-.cfg-advanced > summary:focus-visible { outline: 1px solid var(--cyan-bright); outline-offset: 3px; }
+.cfg-section[open] > summary::before,
+.card-section[open] > summary::before { content: "\25BE"; }
+.cfg-section > summary:hover::before,
+.card-section > summary:hover::before { color: var(--cyan-bright); }
+.cfg-section > summary:focus-visible,
+.card-section > summary:focus-visible { outline: 1px solid var(--cyan-bright); outline-offset: 3px; }
 
 /* Search hides with a class, never with style.display, so it cannot fight the
    panels that show or hide themselves (Config File, Add a Model, ...). */

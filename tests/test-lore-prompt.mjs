@@ -193,8 +193,11 @@ console.log('\n=== E. the source no longer carries the example ===');
 /* ================================================================ F */
 console.log('\n=== F. the editor box ===');
 {
-  const editor = between(HTML, 'id="card-starting-lore"', 'id="card-rag-storybook"', 'chat.html');
-  ok(/id="card-lore-prompt-group"/.test(editor), 'the box sits between Starting Lore and RAG Storybook');
+  // Since the editor's Standard / Advanced split (Dec 2026) the box is in
+  // Advanced, right after the Compression Model, ahead of Custom Code.
+  const editor = between(HTML, 'id="card-sec-advanced"', 'id="card-custom-code"', 'chat.html');
+  ok(/id="card-lore-prompt-group"/.test(editor) && editor.indexOf('id="card-lore-model"') < editor.indexOf('id="card-lore-prompt-group"'),
+     'the box sits in Advanced, after the Compression Model and before Custom Code');
   ok(/<input type="checkbox" id="card-lore-prompt-custom" onchange="toggleLorePromptEditor\(\)">/.test(editor)
      && /Edit the lore summary prompt/.test(editor), 'a checkbox, "Edit the lore summary prompt"');
   ok(/<div id="card-lore-prompt-body" style="display:none;">/.test(editor), 'the text box is hidden until it is ticked');

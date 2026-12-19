@@ -536,7 +536,9 @@ function Get-ModelInfo {
         $rec.family = 'moonshot'; $rec.id = 'moonshot'; $rec.useJinja = 1
     } elseif ($t.Contains('<|im_start|>')) {
         $rec.useJinja = 1
-        if ($arch.StartsWith('qwen')) { $rec.family = 'qwen'; $rec.id = 'qwen' }
+        # Qwen 4 (llama.cpp b12969 and later): its own registry entry for the name and hint.
+        if ($arch -eq 'qwen4exp' -or $arch.StartsWith('qwen4')) { $rec.family = 'qwen'; $rec.id = 'qwen4' }
+        elseif ($arch.StartsWith('qwen')) { $rec.family = 'qwen'; $rec.id = 'qwen' }
         elseif ($arch.StartsWith('phi')) { $rec.family = 'phi'; $rec.id = 'phi' }
         elseif ($arch -ne '') { $rec.family = $arch; $rec.id = $arch }
         else { $rec.family = 'custom'; $rec.id = 'custom' }

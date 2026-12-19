@@ -231,6 +231,14 @@ type Supervisor struct {
 	// not call back into it.
 	OnStandDown func()
 	OnWake      func()
+
+	// BeforeWake runs before a stood-down model is loaded again, with the
+	// transition lock held, and may wait: while ComfyUI makes a picture
+	// that paused the chat model (comfyui_pause_chat), the reload waits for
+	// it and asks ComfyUI to give its memory back first. status puts a line
+	// on the status shown to the page. It must not call back into this
+	// supervisor.
+	BeforeWake func(status func(detail string))
 }
 
 // New builds a Supervisor. The llm_url must point at the loopback port this
@@ -422,7 +430,7 @@ func (s *Supervisor) BuildArgs(rec models.Record, modelPath string) []string {
 	// grounds that shipped llama.cpp builds did not register the tekken name
 	// and would treat it as a literal template body. That is no longer true —
 	// the name landed between b5300 and b5600 and is present in every engine
-	// this project has pinned (b8941, b9294, b10456, b12774) — and the rewrite was
+	// this project has pinned (b8941, b9294, b10456, b12774, b12977) — and the rewrite was
 	// actively harmful: the two templates differ by a space after [INST], which
 	// on a Tekken tokenizer shifts token boundaries enough to drop the model
 	// out of instruct mode (issue #20).
@@ -473,7 +481,7 @@ func (s *Supervisor) BuildArgs(rec models.Record, modelPath string) []string {
 		useJinja = false
 	}
 	// Jinja's state is always stated, never left to the engine's default.
-	// The pinned engine (b12774; b10456 before 1.8.2) has Jinja on by default, so leaving out
+	// The pinned engine (b12977; b12774 in 1.8.2 and 1.8.3) has Jinja on by default, so leaving out
 	// --jinja no longer turns it off -- the assumption behind the bug above.
 	if useJinja {
 		args = append(args, "--jinja")

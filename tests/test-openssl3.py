@@ -224,7 +224,10 @@ def live():
         check('openssl3' not in out, 'a package (no openssl3/) is left as it was', out)
         ldp = str(AMD / 'llama-cpp') + ':' + str(AMD / 'openssl3')
         run = without_openssl3(libs, cover, [engine, '--version'], dict(env, LD_LIBRARY_PATH=ldp, LD_BIND_NOW='1'))
-        check(run.returncode == 0 and 'build 10456' in (run.stdout + run.stderr),
+        # The build number comes from the pin, so the check follows the engine
+        # (it said 'build 10456' until 1.8.4, two engine moves after 1.8.1).
+        pin = re.search(r'^LLAMA_BUILD=b?(\d+)', (ROOT / 'engine.sha256').read_text(), re.M).group(1)
+        check(run.returncode == 0 and f'build {pin}' in (run.stdout + run.stderr),
               'with them the engine starts, every symbol bound at once (LD_BIND_NOW)', run.stderr[-300:])
         # Through env, so only the engine is traced, not unshare and bash on the way.
         trace = without_openssl3(libs, cover, ['env', 'LD_TRACE_LOADED_OBJECTS=1', engine], dict(env, LD_LIBRARY_PATH=ldp)).stdout

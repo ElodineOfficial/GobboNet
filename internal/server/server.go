@@ -30,6 +30,8 @@
 //	/llm, /llm/*               reverse proxy -> llama.cpp
 //	/search, /search/*         web search (1.8.2): fixed routes, made here by
 //	                           internal/search; nothing is forwarded. search.go
+//	/comfy/*                   ComfyUI pictures (1.8.4): its settings, workflow and
+//	                           TEST, made here by internal/comfy. comfy.go
 //	/embed, /embed/*           reverse proxy -> embedding server
 //	everything else            static files
 package server
@@ -50,6 +52,7 @@ import (
 
 	"github.com/ElodineOfficial/GobboNet/internal/auth"
 	"github.com/ElodineOfficial/GobboNet/internal/catalog"
+	"github.com/ElodineOfficial/GobboNet/internal/comfy"
 	"github.com/ElodineOfficial/GobboNet/internal/config"
 	"github.com/ElodineOfficial/GobboNet/internal/httpx"
 	"github.com/ElodineOfficial/GobboNet/internal/jobs"
@@ -105,6 +108,15 @@ type Server struct {
 	embedProxy *proxy.Proxy
 	// search makes the 🔍 button's lookups (1.8.2). See search.go.
 	search *search.Service
+	// comfy talks to ComfyUI (1.8.4). See comfy.go. comfyRun is the
+	// ComfyUI GobboNet set up itself, made when first needed
+	// (comfysetup.go).
+	comfy      *comfy.Service
+	comfyRunMu sync.Mutex
+	comfyRun   *supervisor.ComfyRunner
+	// handoff counts the pictures that paused the chat model
+	// (comfyui_pause_chat). See comfyhandoff.go.
+	handoff comfyHandoff
 	// embed is the managed embedding server, or nil (off, external, remote
 	// mode, a test harness). See embed.go.
 	embed *supervisor.Embedder
@@ -239,6 +251,17 @@ func New(cfg config.Config, mode config.Mode, sup *supervisor.Supervisor) (*Serv
 	if s.search, err = newSearchService(cfg); err != nil {
 		return nil, fmt.Errorf("web search: %w", err)
 	}
+	if s.comfy, err = comfy.New(comfySettingsOf(cfg), cfg.DataDir); err != nil {
+		return nil, fmt.Errorf("comfyui: %w", err)
+	}
+	if s.sup != nil {
+		// GobboNet's own ComfyUI stands down with the chat model, to give
+		// the graphics card back whole (AttachEmbedder adds the embedder).
+		s.sup.OnStandDown = s.comfyStandDown
+		// A picture that paused the chat model finishes before the chat
+		// model loads again (comfyui_pause_chat).
+		s.sup.BeforeWake = s.comfyBeforeWake
+	}
 	if s.embedProxy, err = proxy.New("/embed", cfg.EmbedURL, ""); err != nil {
 		return nil, fmt.Errorf("embed_url: %w", err)
 	}
@@ -269,6 +292,9 @@ func (s *Server) Shutdown() {
 	s.upd.stop()
 	s.jobs.Shutdown()
 	s.mcp.Shutdown()
+	s.comfy.CancelSetup()
+	s.comfy.StopPictures()
+	s.dropComfyRunner()
 	if s.embed != nil {
 		s.embed.Shutdown()
 	}
@@ -513,6 +539,9 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	case path == "/search" || strings.HasPrefix(path, "/search/"):
 		s.handleSearch(w, r, path)
+
+	case path == "/comfy" || strings.HasPrefix(path, "/comfy/"):
+		s.handleComfy(w, r, path)
 
 	case path == "/embed" || strings.HasPrefix(path, "/embed/"):
 		// RAG embeddings. If nothing is listening the proxy returns 502 and the

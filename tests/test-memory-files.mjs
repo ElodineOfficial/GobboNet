@@ -320,7 +320,7 @@ const fileOf = (name, text, size) => ({ name, size: size ?? text.length, text: a
   ok(/if \(document\.getElementById\('card-memory-files'\)\) card\.memoryFiles = _memoryEditorFiles\(\);/.test(saveSrc),
      'saveCard writes the pending list only when the editor has one');
   ok(/_memoryChanged && cardMemoryFiles\(card\)\.length/.test(saveSrc), 'and embeds the files ahead of the first chat when they changed');
-  ok(/loadCardMemoryEditor\(card\);\s*\/\/ Snapshot AFTER/.test(CARDS), 'editCard loads the list before the unsaved-changes snapshot');
+  ok(/loadCardMemoryEditor\(card\);\s*(?:try \{ cardSectionsOnOpen\(\); \}[^\n]*\n\s*)?\/\/ Snapshot AFTER/.test(CARDS), 'editCard loads the list before the unsaved-changes snapshot');
 }
 
 /* ================================================================ F */

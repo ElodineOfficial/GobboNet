@@ -45,7 +45,7 @@
     <div class="sidebar-header">
       <div class="sidebar-header-row">
         <h1>GOBBONET</h1>
-        <button class="sidebar-close-btn" onclick="toggleSidebar()" title="Close sidebar">&times;</button>
+        <button class="sidebar-close-btn" onclick="toggleSidebar()" title="Close sidebar" aria-label="Close sidebar">&times;</button>
       </div>
       <!-- + NEW_THREAD was one button until 1.8.0. It is two now: a chat with
            the active character, and a chat with a group of characters
@@ -58,7 +58,7 @@
       <div class="thread-search-wrap">
         <span class="thread-search-icon">&#128269;</span>
         <input type="text" id="thread-search" class="thread-search-input" placeholder="Search or #tag..." oninput="filterThreads()" autocomplete="off" spellcheck="false">
-        <button class="thread-search-clear" id="thread-search-clear" onclick="clearThreadSearch()" title="Clear search" style="display:none;">&times;</button>
+        <button class="thread-search-clear" id="thread-search-clear" onclick="clearThreadSearch()" title="Clear search" aria-label="Clear search" style="display:none;">&times;</button>
       </div>
     </div>
     <div class="thread-list" id="thread-list"></div>
@@ -82,11 +82,11 @@
   <!-- CHAT AREA -->
   <main id="chat">
     <div class="chat-header">
-      <button class="toggle-sidebar" onclick="toggleSidebar()" title="Toggle sidebar">&#9776;</button>
-      <button class="home-btn" onclick="goHome()" title="Go to dashboard" id="home-btn" data-tour="home">&#8962;</button>
+      <button class="toggle-sidebar" onclick="toggleSidebar()" title="Toggle sidebar" aria-label="Toggle sidebar">&#9776;</button>
+      <button class="home-btn" onclick="goHome()" title="Go to dashboard" aria-label="Go to dashboard" id="home-btn" data-tour="home">&#8962;</button>
       <div class="header-model-wrap" id="header-model-wrap" data-tour="model" title="Active model — pick another to hot-swap (no restart needed)">
-        <span class="header-model-label">MODEL</span>
-        <select id="header-model-select" onchange="onHeaderModelChange(this)">
+        <span class="header-model-label" id="header-model-label">MODEL</span>
+        <select id="header-model-select" aria-labelledby="header-model-label" onchange="onHeaderModelChange(this)">
           <option value="">— detecting —</option>
         </select>
       </div>
@@ -96,7 +96,7 @@
             onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openLoreInspector();}"></span>
       <!-- The Files panel (1.8.0, js/27-files-panel.js): this chat's files.
            Hidden until the chat on screen has a file, or the panel is open. -->
-      <button class="files-toggle" id="files-toggle" type="button" title="Files in this chat" aria-controls="files-panel" aria-expanded="false" hidden>&#128196;<span class="files-count" id="files-count"></span></button>
+      <button class="files-toggle" id="files-toggle" type="button" title="Files in this chat" aria-label="Files in this chat" aria-controls="files-panel" aria-expanded="false" hidden>&#128196;<span class="files-count" id="files-count"></span></button>
       <span class="status-label" id="status-label">Checking...</span>
       <span class="status-dot" id="status-dot"></span>
       <span class="privacy-badge" id="privacy-badge" title="llama.cpp — fully offline, zero telemetry">&#128274;</span>
@@ -140,11 +140,17 @@
     <div class="context-info" id="context-info"></div>
     <div class="auto-continue-bar" id="auto-continue-indicator" style="display:none;"></div>
     <div class="attach-tray" id="attach-tray" style="display:none;"></div>
+    <!-- Chat inspiration (#80, js/30-inspire.js): three ideas for the next
+         message, from the persona and the chat. Filled by inspireRequest();
+         picking one only fills the message box. -->
+    <div class="inspire-tray" id="inspire-tray" style="display:none;"></div>
     <div class="input-area" data-tour="message">
       <input type="file" id="attach-input" multiple style="display:none" onchange="onAttachInput(this)">
-      <button class="attach-btn" id="attach-btn" onclick="document.getElementById('attach-input').click()" title="Attach files (or drag & drop onto the chat)">&#128206;</button>
+      <button class="attach-btn" id="attach-btn" onclick="document.getElementById('attach-input').click()" title="Attach files (or drag & drop onto the chat)" aria-label="Attach files">&#128206;</button>
       <textarea id="msg-input" placeholder="Type your message... (Enter to send, Shift+Enter for newline)" rows="1"></textarea>
-      <button class="search-toggle" id="search-toggle" onclick="toggleSearch()" title="Web search is off on this device. Click to look each message up online first." aria-pressed="false">&#128269;</button>
+      <button class="inspire-btn" id="inspire-btn" type="button" onclick="inspireToggle()" aria-expanded="false" aria-controls="inspire-tray" aria-label="Ideas for my next message" title="Ideas for your next message, from your persona and this chat. Nothing is sent until you press Send.">&#128161;</button>
+      <button class="picture-btn" id="picture-btn" type="button" onclick="pictureButtonClick()" style="display:none;" aria-label="Make a picture of this moment" title="Make a picture of this moment with ComfyUI. It is kept in the chat under the newest message, and never sent to the model. You can also type ImageGen, or ImageGen and what to show.">&#127912;</button>
+      <button class="search-toggle" aria-label="Web search" id="search-toggle" onclick="toggleSearch()" title="Web search is off on this device. Click to look each message up online first." aria-pressed="false">&#128269;</button>
       <button class="btn btn-fill" id="send-btn" onclick="sendMessage()">Send</button>
       <button class="btn" id="stop-btn" onclick="stopGeneration()" style="display:none;">Stop</button>
     </div>
@@ -193,16 +199,18 @@
     <h2>CONFIG</h2>
 
     <!-- CONFIG SECTIONS (1.7.9, F3). Every setting from 1.7.8 is here, unchanged,
-         only grouped. js/15-cards.js CONFIG SECTIONS & SEARCH filters them;
-         Advanced starts closed and remembers how you left it, on this device.
+         only grouped. js/15-cards.js CONFIG SECTIONS & SEARCH filters them.
+         Every section folds (Discord request, Dec 2026): the four standard ones
+         start open, Advanced starts closed, and each remembers how you left it,
+         on this device.
          tests/test-config-sections.mjs checks nothing was lost or doubled. -->
     <div class="cfg-search-row">
       <input type="search" id="cfg-search" class="cfg-search" placeholder="Find a setting&hellip;" aria-label="Find a setting" aria-describedby="cfg-search-empty" autocomplete="off" spellcheck="false">
       <div class="cfg-search-empty" id="cfg-search-empty" role="status" aria-live="polite"></div>
     </div>
 
-    <section class="cfg-section" data-cfg-section="basics" aria-labelledby="cfg-h-basics">
-      <h3 class="cfg-section-title" id="cfg-h-basics">Basics<span class="cfg-section-blurb">How the chat looks and replies.</span></h3>
+    <details class="cfg-section cfg-standard" id="cfg-basics" data-cfg-section="basics" open>
+      <summary class="cfg-section-title" id="cfg-h-basics">Basics<span class="cfg-section-blurb">How the chat looks and replies.</span></summary>
 
     <div class="form-group" style="margin-top:12px; padding:12px; border:1px solid rgba(0,243,255,0.18); border-radius:var(--radius); background:rgba(0,243,255,0.02);">
       <label for="set-avatar-scale">&#128100; Avatar Size</label>
@@ -269,10 +277,10 @@
       <div class="tip-body" id="cfg-tip-tour" hidden>Six stops: characters, sending a message, the model menu, CONFIG, your phone, and where to get help. It runs entirely in this page and fetches nothing. A new profile is offered it once; to stop that offer on every new device, put <code>tour_seen = true</code> in the <code>[ui]</code> section of config.toml.</div>
       <button type="button" class="btn btn-sm" id="cfg-tour-btn" onclick="replayTour()">SHOW ME AROUND</button>
     </div>
-    </section>
+    </details>
 
-    <section class="cfg-section" data-cfg-section="chat" aria-labelledby="cfg-h-chat">
-      <h3 class="cfg-section-title" id="cfg-h-chat">Characters &amp; Chat<span class="cfg-section-blurb">Characters, web search and longer conversations.</span></h3>
+    <details class="cfg-section cfg-standard" id="cfg-chat" data-cfg-section="chat" open>
+      <summary class="cfg-section-title" id="cfg-h-chat">Characters &amp; Chat<span class="cfg-section-blurb">Characters, web search and longer conversations.</span></summary>
 
     <div class="form-group" style="margin-top:12px; padding:12px; border:1px solid rgba(0,243,255,0.18); border-radius:var(--radius); background:rgba(0,243,255,0.02);">
       <label>&#9906; Character Editor</label>
@@ -294,12 +302,12 @@
       <div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap;">
         <div style="display:flex;align-items:center;gap:8px;">
           <span style="font-size:12px;color:rgba(255,255,255,0.5);">Wait between posts:</span>
-          <input type="number" id="set-auto-continue-delay" min="0" step="1" value="20" style="width:62px;text-align:center;font-size:13px;">
+          <input type="number" id="set-auto-continue-delay" min="0" step="1" value="20" style="width:62px;text-align:center;font-size:13px;" aria-label="Wait between posts, seconds">
           <span style="font-size:12px;color:rgba(255,255,255,0.5);">s</span>
         </div>
         <div style="display:flex;align-items:center;gap:8px;">
           <span style="font-size:12px;color:rgba(255,255,255,0.5);">Most posts per chain:</span>
-          <input type="number" id="set-auto-continue-max" min="1" step="1" value="50" style="width:62px;text-align:center;font-size:13px;">
+          <input type="number" id="set-auto-continue-max" min="1" step="1" value="50" style="width:62px;text-align:center;font-size:13px;" aria-label="Most posts per chain">
         </div>
       </div>
     </div>
@@ -339,21 +347,21 @@
       <div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap;">
         <div style="display:flex;align-items:center;gap:8px;">
           <span style="font-size:12px;color:rgba(255,255,255,0.5);">Rounds per reply:</span>
-          <input type="number" id="set-tool-max-rounds" min="1" max="20" step="1" value="4" style="width:62px;text-align:center;font-size:13px;">
+          <input type="number" id="set-tool-max-rounds" min="1" max="20" step="1" value="4" style="width:62px;text-align:center;font-size:13px;" aria-label="Rounds per reply">
         </div>
         <div style="display:flex;align-items:center;gap:8px;">
           <span style="font-size:12px;color:rgba(255,255,255,0.5);">Time per call:</span>
-          <input type="number" id="set-tool-timeout" min="1" max="3600" step="1" value="30" style="width:62px;text-align:center;font-size:13px;">
+          <input type="number" id="set-tool-timeout" min="1" max="3600" step="1" value="30" style="width:62px;text-align:center;font-size:13px;" aria-label="Time per call, seconds">
           <span style="font-size:12px;color:rgba(255,255,255,0.5);">s</span>
         </div>
         <div style="display:flex;align-items:center;gap:8px;">
           <span style="font-size:12px;color:rgba(255,255,255,0.5);">Result size:</span>
-          <input type="number" id="set-tool-result-max" min="500" max="100000" step="500" value="8000" style="width:78px;text-align:center;font-size:13px;">
+          <input type="number" id="set-tool-result-max" min="500" max="100000" step="500" value="8000" style="width:78px;text-align:center;font-size:13px;" aria-label="Result size, characters">
           <span style="font-size:12px;color:rgba(255,255,255,0.5);">chars</span>
         </div>
         <div style="display:flex;align-items:center;gap:8px;">
           <span style="font-size:12px;color:rgba(255,255,255,0.5);">Arguments:</span>
-          <input type="number" id="set-tool-args-max" min="1" max="1024" step="1" value="64" style="width:62px;text-align:center;font-size:13px;">
+          <input type="number" id="set-tool-args-max" min="1" max="1024" step="1" value="64" style="width:62px;text-align:center;font-size:13px;" aria-label="Arguments, KB">
           <span style="font-size:12px;color:rgba(255,255,255,0.5);">KB</span>
         </div>
       </div>
@@ -422,10 +430,10 @@
         <span>Allow remote images</span>
       </label>
     </div>
-    </section>
+    </details>
 
-    <section class="cfg-section" data-cfg-section="model" aria-labelledby="cfg-h-model">
-      <h3 class="cfg-section-title" id="cfg-h-model">Model &amp; Performance<span class="cfg-section-blurb">Getting a model, and how it runs on this PC.</span></h3>
+    <details class="cfg-section cfg-standard" id="cfg-model" data-cfg-section="model" open>
+      <summary class="cfg-section-title" id="cfg-h-model">Model &amp; Performance<span class="cfg-section-blurb">Getting a model, and how it runs on this PC.</span></summary>
 
     <!-- Sits directly above Privacy Status, which stays last. This is a button,
          not a setting: openSettings() does not populate it and saveSettings()
@@ -541,9 +549,9 @@
     <div class="form-group" id="standdown-group" style="margin-top:12px; padding:12px; border:1px solid rgba(0,243,255,0.18); border-radius:var(--radius); background:rgba(0,243,255,0.02);">
       <label>&#128268; Idle Stand-Down</label>
       <div class="form-hint" style="margin-top:2px;margin-bottom:10px;">Unloads the model after this many idle minutes to free VRAM (0 keeps it loaded).<button type="button" class="tip-btn" aria-label="More about Idle Stand-Down" aria-describedby="tip-standdown" aria-expanded="false">?</button></div>
-      <div class="tip-body" id="tip-standdown" hidden>llama.cpp holds the whole model in VRAM for as long as it runs, whether or not anyone is talking to it. Leaving GobboNet open therefore pins several gigabytes against nothing. After this many minutes with no messages the model is unloaded, and the next message reloads it &mdash; that reload takes as long as starting up does, so a shorter timeout trades waiting for memory. Set it to 0 to keep the model loaded always.</div>
+      <div class="tip-body" id="tip-standdown" hidden>llama.cpp holds the whole model in VRAM for as long as it runs, whether or not anyone is talking to it. Leaving GobboNet open therefore pins several gigabytes against nothing. After this many minutes with no messages the model is unloaded, and the next message reloads it &mdash; that reload takes as long as starting up does, so a shorter timeout trades waiting for memory. Set it to 0 to keep the model loaded always. While the model is unloaded, the top bar says Standing down beside a hollow dot; that is GobboNet resting, not a lost connection.</div>
       <div class="standdown-row" id="standdown-row">
-        <input type="number" id="set-standdown-minutes" min="0" max="1440" step="1">
+        <input type="number" id="set-standdown-minutes" min="0" max="1440" step="1" aria-label="Minutes idle before unloading">
         <span>minutes idle before unloading</span>
         <button class="btn btn-sm" id="standdown-apply" onclick="applyStandDown()">APPLY</button>
       </div>
@@ -561,15 +569,15 @@
         </label>
         <div id="cot-timeout-timer-wrap" style="display:flex;align-items:center;gap:8px;opacity:0.35;pointer-events:none;transition:opacity 0.15s;">
           <span style="font-size:12px;color:rgba(255,255,255,0.5);">Max runtime:</span>
-          <input type="number" id="set-cot-timeout-minutes" min="1" max="60" step="1" value="2" style="width:62px;text-align:center;font-size:13px;">
+          <input type="number" id="set-cot-timeout-minutes" min="1" max="60" step="1" value="2" style="width:62px;text-align:center;font-size:13px;" aria-label="Max runtime, minutes">
           <span style="font-size:12px;color:rgba(255,255,255,0.5);">min</span>
         </div>
       </div>
     </div>
-    </section>
+    </details>
 
-    <section class="cfg-section" data-cfg-section="network" aria-labelledby="cfg-h-network">
-      <h3 class="cfg-section-title" id="cfg-h-network">Devices &amp; Network<span class="cfg-section-blurb">Reaching GobboNet from your phone and other devices.</span></h3>
+    <details class="cfg-section cfg-standard" id="cfg-network" data-cfg-section="network" open>
+      <summary class="cfg-section-title" id="cfg-h-network">Devices &amp; Network<span class="cfg-section-blurb">Reaching GobboNet from your phone and other devices.</span></summary>
 
     <!-- Roadmap 1.7.7 #7. A server setting, so it works like Idle Stand-Down:
          filled from the server when CONFIG opens, saved on its own button, its
@@ -615,7 +623,7 @@
       <button class="btn btn-sm" id="network-hosts-save" onclick="saveNetworkHosts()" disabled>SAVE NETWORK NAMES</button>
       <div class="form-hint" id="network-hosts-status" role="status" aria-live="polite"></div>
     </div>
-    </section>
+    </details>
 
     <details class="cfg-section cfg-advanced" id="cfg-advanced" data-cfg-section="advanced">
       <summary class="cfg-section-title" id="cfg-h-advanced">Advanced<span class="cfg-section-blurb">Fine-tuning for power users. Safe to leave alone.</span></summary>
@@ -645,7 +653,7 @@
       <div class="tip-body" id="tip-lore-timeout" hidden>When a chat outgrows the model's context, the oldest messages are summarised into the lore log before your message is sent. If that takes longer than this, it is cancelled so your message can go through &mdash; and those oldest messages leave the context without a summary. Slow or CPU-only computers may need longer. The time counts from when the model is ready, so reloading it after a break does not use any of it, and a summary that is under way carries on while you are in another tab or app. If it is interrupted &mdash; you press Stop, leave, or the server restarts &mdash; nothing is lost: the messages stay and the next message tries again.</div>
       <div style="display:flex;align-items:center;gap:8px;">
         <span style="font-size:12px;color:rgba(255,255,255,0.5);">Give up after:</span>
-        <input type="number" id="set-lore-timeout" min="5" step="5" value="45" style="width:62px;text-align:center;font-size:13px;">
+        <input type="number" id="set-lore-timeout" min="5" step="5" value="45" style="width:62px;text-align:center;font-size:13px;" aria-label="Lore Compression time limit, seconds">
         <span style="font-size:12px;color:rgba(255,255,255,0.5);">s</span>
       </div>
     </div>
@@ -690,6 +698,82 @@
         </div>
       </div>
       <div class="standdown-status" id="mcp-status" role="status" aria-live="polite"></div>
+    </div>
+
+    <!-- ComfyUI pictures (1.8.4; js/31-comfyui.js; internal/server/comfy.go).
+         Saved on its own buttons, never by CONFIG's SAVE. Changed only on
+         the PC GobboNet runs on; any device may TEST what is saved. Built
+         with textContent: nothing from ComfyUI or a workflow is HTML. -->
+    <div class="form-group" id="comfy-group" style="margin-top:12px; padding:12px; border:1px solid rgba(0,243,255,0.18); border-radius:var(--radius); background:rgba(0,243,255,0.02);">
+      <label for="set-comfy-enabled">&#127912; ComfyUI &mdash; pictures in your chats</label>
+      <div class="form-hint" style="margin-top:2px;margin-bottom:10px;">GobboNet sets ComfyUI up and runs it for you, so your chats can have pictures drawn on your own graphics card.<button type="button" class="tip-btn" aria-label="More about ComfyUI" aria-describedby="tip-comfy" aria-expanded="false">?</button></div>
+      <div class="tip-body" id="tip-comfy" hidden><strong>ComfyUI</strong> is a free program that makes pictures with Stable Diffusion, SDXL, Flux and similar models. <strong>SET UP COMFYUI</strong> downloads a tested version of it, the right PyTorch for your graphics card (NVIDIA, AMD, Intel, Apple, or the CPU when there is none) and a starter model, all into GobboNet's data folder; nothing else on your PC is changed, and nothing needs installing by hand. GobboNet then starts ComfyUI when a picture is asked for and stops it after a while unused, or when the chat model stands down, so it is not holding your graphics card's memory for nothing. <strong>Pause the chat model while a picture is made</strong> works the other way round: the chat model unloads so ComfyUI has the whole card, for bigger picture models or a card that cannot hold both. Your next message loads it again; one sent while a picture is still being made waits for the picture first. It is off unless you tick it, and does nothing when GobboNet is not running the chat model itself. ComfyUI-Manager comes with it, so a workflow that needs extra nodes can get them from <em>OPEN COMFYUI</em>. <strong>If you already run ComfyUI</strong>, choose <em>I already run ComfyUI myself</em> and give its address instead. <strong>The built-in workflow</strong> needs only a model, and sizes its pictures from the model's name. <strong>Your own workflow</strong>: build it in ComfyUI, then use <em>Workflow &gt; Export (API)</em> and upload that file here. GobboNet finds the prompt box by itself; to choose it, type <code>(Prompt)</code> into it or name its node <code>GobboNet prompt</code>. The PC GobboNet runs on does the asking, so a phone gets pictures the same way. These are <code>comfyui_enabled</code>, <code>comfyui_mode</code>, <code>comfyui_url</code>, <code>comfyui_checkpoint</code>, <code>comfyui_torch</code>, <code>comfyui_idle_minutes</code> and <code>comfyui_pause_chat</code> in <code>config.toml</code>, and can be changed only on the PC GobboNet runs on.</div>
+      <label class="code-enable-row">
+        <input type="checkbox" id="set-comfy-enabled">
+        <span>Use ComfyUI for pictures</span>
+      </label>
+      <div class="comfy-mode" role="radiogroup" aria-label="Who runs ComfyUI" style="margin-top:10px;display:flex;flex-direction:column;gap:6px;">
+        <label class="code-enable-row"><input type="radio" name="comfy-mode" id="set-comfy-mode-gobbonet" value="gobbonet"><span>GobboNet sets it up and runs it (recommended)</span></label>
+        <label class="code-enable-row"><input type="radio" name="comfy-mode" id="set-comfy-mode-own" value="own"><span>I already run ComfyUI myself</span></label>
+      </div>
+      <div id="comfy-managed" style="margin-top:10px;">
+        <div class="comfy-workflow" id="comfy-setup-info" aria-live="polite"></div>
+        <div id="comfy-starter-row" style="margin-top:10px;">
+          <label for="comfy-starter">Starter model</label>
+          <select id="comfy-starter"></select>
+          <div class="form-hint" id="comfy-starter-hint"></div>
+        </div>
+        <div id="comfy-progress" style="display:none;margin-top:10px;">
+          <div class="form-hint" id="comfy-progress-label" style="margin-bottom:4px;"></div>
+          <div class="dl-bar" role="progressbar" aria-labelledby="comfy-progress-label" aria-valuemin="0" aria-valuemax="100"><i id="comfy-progress-bar"></i></div>
+          <div class="form-hint" id="comfy-progress-msg" style="margin-top:4px;word-break:break-word;"></div>
+        </div>
+        <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:10px;">
+          <button class="btn btn-sm" id="comfy-setup-btn" type="button">SET UP COMFYUI</button>
+          <button class="btn btn-sm" id="comfy-cancel-btn" type="button" style="display:none;">CANCEL</button>
+          <button class="btn btn-sm" id="comfy-start-btn" type="button" style="display:none;">START</button>
+          <button class="btn btn-sm" id="comfy-stop-btn" type="button" style="display:none;">STOP</button>
+          <button class="btn btn-sm" id="comfy-open-btn" type="button" style="display:none;">OPEN COMFYUI</button>
+          <button class="btn btn-sm" id="comfy-repair-btn" type="button" style="display:none;">SET UP AGAIN</button>
+          <button class="btn btn-sm" id="comfy-remove-btn" type="button" style="display:none;">REMOVE</button>
+        </div>
+        <div class="standdown-status" id="comfy-setup-status" role="status" aria-live="polite"></div>
+      </div>
+      <div id="comfy-own" style="margin-top:10px;display:none;">
+        <label for="set-comfy-url">ComfyUI address</label>
+        <input type="text" id="set-comfy-url" spellcheck="false" autocapitalize="off" autocomplete="off" maxlength="300" placeholder="http://127.0.0.1:8188">
+        <div class="form-hint">The address you open ComfyUI at. On this PC it is usually http://127.0.0.1:8188.</div>
+      </div>
+      <div style="margin-top:10px;">
+        <label>Workflow</label>
+        <div class="comfy-workflow" id="comfy-workflow-summary" aria-live="polite"></div>
+        <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:8px;">
+          <button class="btn btn-sm" id="comfy-wf-upload" type="button">UPLOAD MY WORKFLOW</button>
+          <button class="btn btn-sm" id="comfy-wf-reset" type="button" style="display:none;">USE THE BUILT-IN ONE</button>
+          <input type="file" id="comfy-wf-file" accept=".json,application/json" hidden>
+        </div>
+        <div class="form-hint">Exported from ComfyUI with Workflow &gt; Export (API).</div>
+      </div>
+      <div id="comfy-ckpt-row" style="margin-top:10px;">
+        <label for="set-comfy-checkpoint">Model for the built-in workflow</label>
+        <select id="set-comfy-checkpoint">
+          <option value="">The first one ComfyUI has</option>
+        </select>
+        <div class="form-hint" id="comfy-ckpt-hint">TEST lists the models ComfyUI has.</div>
+      </div>
+      <div id="comfy-pause-row" style="margin-top:10px;">
+        <label class="code-enable-row">
+          <input type="checkbox" id="set-comfy-pause-chat">
+          <span>Pause the chat model while a picture is made</span>
+        </label>
+        <div class="form-hint" id="comfy-pause-hint">Gives ComfyUI all of the graphics card's memory; your next message loads the chat model again.</div>
+      </div>
+      <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:10px;">
+        <button class="btn btn-sm" id="comfy-save" type="button">SAVE COMFYUI</button>
+        <button class="btn btn-sm" id="comfy-test" type="button">TEST</button>
+      </div>
+      <div class="standdown-status" id="comfy-status" role="status" aria-live="polite"></div>
+      <pre id="comfy-test-output" style="display:none; margin-top:8px; max-height:200px; overflow:auto; font-size:11px; padding:8px; background:var(--black); border:1px solid var(--border); border-radius:var(--radius); color:var(--cyan-mid); white-space:pre-wrap;"></pre>
     </div>
 
     <!-- config.toml, the server's settings file (js/15-cards.js CONFIG FILE
@@ -834,10 +918,11 @@
       <div class="cast-section-header">
         <span class="cast-section-title">&#9864; CHARACTERS</span>
         <span class="cast-section-sub">who you are talking to</span>
+        <button class="cast-folder-add" onclick="newCastFolder('card')" title="Make a folder for characters">+ FOLDER</button>
       </div>
       <div class="card-grid" id="card-grid"></div>
       <button class="btn btn-fill btn-block" onclick="createCard()" style="margin-bottom:8px;">+ NEW CHARACTER</button>
-      <label class="btn btn-block" style="margin-bottom:20px; cursor:pointer;" title="Import a SillyTavern / TavernAI character card (V1, V2 or V3) — .png, .json, .charx, or a .zip exported for Discord">
+      <label class="btn btn-block" tabindex="0" role="button" style="margin-bottom:20px; cursor:pointer;" title="Import a SillyTavern / TavernAI character card (V1, V2 or V3) — .png, .json, .charx, or a .zip exported for Discord">
         &#8593; IMPORT CARD
         <input type="file" accept=".png,.jpg,.jpeg,.zip,.json,.charx,image/png,image/jpeg,application/zip,application/json" style="display:none" onchange="importCharacterCard(this)">
       </label>
@@ -858,6 +943,7 @@
       <div class="cast-section-header cast-section-header-persona">
         <span class="cast-section-title">&#128100; PERSONAS</span>
         <span class="cast-section-sub">who you are</span>
+        <button class="cast-folder-add" onclick="newCastFolder('persona')" title="Make a folder for personas">+ FOLDER</button>
       </div>
       <div class="card-grid card-grid-persona" id="persona-grid"></div>
       <button class="btn btn-fill btn-block btn-persona" onclick="createPersona()" style="margin-bottom:20px;">+ NEW PERSONA</button>
@@ -865,6 +951,13 @@
     </div>
 
     <div id="card-editor" style="display:none;">
+      <!-- STANDARD / ADVANCED (Discord request, Dec 2026). Two folding sections:
+           Standard starts open, Advanced closed, and each remembers how it was
+           left, on this device (CARD EDITOR SECTIONS in js/15-cards.js). Only
+           where things sit changed; every field, id and handler is the same. -->
+      <details class="card-section card-standard" id="card-sec-standard" data-card-section="standard" open>
+        <summary class="card-section-title" id="card-h-standard">Standard<span class="card-section-blurb">Who this character is, how they look and what they know.</span></summary>
+
       <div class="form-group">
         <label for="card-name">Character Name</label>
         <input type="text" id="card-name" placeholder="e.g. Archivist, CodeGoblin, Professor...">
@@ -876,7 +969,7 @@
           <div class="avatar-preview" id="card-avatar-preview">--</div>
           <div class="avatar-picker-controls">
             <input type="text" id="card-avatar" placeholder="Paste image URL..." oninput="previewAvatar('card-avatar','card-avatar-preview')">
-            <label class="avatar-file-btn">
+            <label class="avatar-file-btn" tabindex="0" role="button">
               Browse file...
               <input type="file" accept="image/*" style="display:none" onchange="handleAvatarFile(this,'card-avatar','card-avatar-preview')">
             </label>
@@ -890,7 +983,7 @@
           <div class="avatar-preview" id="card-bg-preview" style="width:80px;height:48px;">--</div>
           <div class="avatar-picker-controls">
             <input type="text" id="card-bg" placeholder="Image URL for chat background..." oninput="previewBg()">
-            <label class="avatar-file-btn">
+            <label class="avatar-file-btn" tabindex="0" role="button">
               Browse file...
               <input type="file" accept="image/*" style="display:none" onchange="handleBgFile(this)">
             </label>
@@ -905,13 +998,13 @@
         <div class="color-row">
           <div class="color-swatch-wrap">
             <label class="color-label">Text</label>
-            <input type="color" class="color-swatch" id="card-textcolor" value="#e0f8ff" oninput="syncColorHex(this,'card-textcolor-hex');previewCardColors()">
-            <input type="text" class="color-hex" id="card-textcolor-hex" value="#e0f8ff" oninput="syncColorSwatch(this,'card-textcolor');previewCardColors()">
+            <input type="color" class="color-swatch" id="card-textcolor" aria-label="Text color" aria-roledescription="color picker" value="#e0f8ff" oninput="syncColorHex(this,'card-textcolor-hex');previewCardColors()">
+            <input type="text" class="color-hex" id="card-textcolor-hex" aria-label="Text color code" value="#e0f8ff" oninput="syncColorSwatch(this,'card-textcolor');previewCardColors()">
           </div>
           <div class="color-swatch-wrap">
             <label class="color-label">Dialog</label>
-            <input type="color" class="color-swatch" id="card-dialogcolor" value="#d900ff" oninput="syncColorHex(this,'card-dialogcolor-hex');previewCardColors()">
-            <input type="text" class="color-hex" id="card-dialogcolor-hex" value="#d900ff" oninput="syncColorSwatch(this,'card-dialogcolor');previewCardColors()">
+            <input type="color" class="color-swatch" id="card-dialogcolor" aria-label="Dialog color" aria-roledescription="color picker" value="#d900ff" oninput="syncColorHex(this,'card-dialogcolor-hex');previewCardColors()">
+            <input type="text" class="color-hex" id="card-dialogcolor-hex" aria-label="Dialog color code" value="#d900ff" oninput="syncColorSwatch(this,'card-dialogcolor');previewCardColors()">
           </div>
         </div>
         <div style="margin-top:8px;">
@@ -926,7 +1019,7 @@
 
         <!-- CAROUSEL PROMPT -->
         <div class="carousel-toggle-row" onclick="toggleCarouselBody()">
-          <input type="checkbox" id="card-carousel-enabled" onclick="event.stopPropagation();toggleCarouselBody()" style="cursor:pointer;accent-color:var(--cyan-mid,#00f3ff);">
+          <input type="checkbox" id="card-carousel-enabled" aria-labelledby="carousel-toggle-label" onclick="event.stopPropagation();toggleCarouselBody()" style="cursor:pointer;accent-color:var(--cyan-mid,#00f3ff);">
           <span class="carousel-toggle-label" id="carousel-toggle-label">Carousel Prompt <span style="opacity:0.5;font-size:11px;">— rotating instructions injected each turn</span></span>
         </div>
 
@@ -967,7 +1060,7 @@
 
         <!-- ALT GREETINGS -->
         <div class="carousel-toggle-row" onclick="toggleAltGreetingsBody()">
-          <input type="checkbox" id="card-alt-greetings-enabled" onclick="event.stopPropagation();toggleAltGreetingsBody()" style="cursor:pointer;accent-color:var(--cyan-mid,#00f3ff);">
+          <input type="checkbox" id="card-alt-greetings-enabled" aria-labelledby="alt-greetings-toggle-label" onclick="event.stopPropagation();toggleAltGreetingsBody()" style="cursor:pointer;accent-color:var(--cyan-mid,#00f3ff);">
           <span class="carousel-toggle-label" id="alt-greetings-toggle-label">Alternative Greetings <span style="opacity:0.5;font-size:11px;">&mdash; flippable openings via the variant navigator</span></span>
         </div>
 
@@ -1002,44 +1095,17 @@
       </div>
 
       <div class="form-group">
-        <label for="card-lore-model">Compression Model <span style="opacity:0.5;font-weight:400;font-size:11px;">&mdash; advanced; leave as-is unless you want this</span></label>
-        <select id="card-lore-model">
-          <option value="">Same as chat model (default)</option>
-        </select>
-        <div class="form-hint">Any GGUF in your models folder can write the summaries instead of the chat model.<button type="button" class="tip-btn" aria-label="More about the Compression Model" aria-describedby="tip-lore-model" aria-expanded="false">?</button></div>
-        <div class="tip-body" id="tip-lore-model" hidden>Summarising is a different job from writing dialogue. Any GGUF you have put in the <code>models</code> folder can do it instead &mdash; a small one to keep summaries terse and fast, or a larger one if you want the summaries to hold nuance the chat model misses.</div>
-        <div class="form-hint" style="color:var(--amber,#ffaa00);margin-top:6px;">Costs two model loads every time compression runs.<button type="button" class="tip-btn" aria-label="More about what a separate model costs" aria-describedby="tip-lore-model-cost" aria-expanded="false">?</button></div>
-        <div class="tip-body" id="tip-lore-model-cost" hidden>Costs two model loads every time compression fires: once to load this model, once to put your chat model back. llama.cpp holds one model at a time, so there is no way around that. Compression already pauses the conversation while it runs &mdash; this makes that pause considerably longer. Worth it for a long story; not worth it for casual chat.</div>
-      </div>
-
-      <div class="form-group">
         <label for="card-starting-lore">Starting Lore</label>
         <textarea id="card-starting-lore" rows="3" placeholder="Background context, world-building, scenario setup... Pre-filled into new threads using this character."></textarea>
         <div class="form-hint">Always sent first, and new threads start with this as their lore.<button type="button" class="tip-btn" aria-label="More about Starting Lore" aria-describedby="tip-starting-lore" aria-expanded="false">?</button></div>
         <div class="tip-body" id="tip-starting-lore" hidden>Injected before all user/AI messages. New threads start with this as their lore. Auto-summarization adds to it as the conversation grows.</div>
       </div>
 
-      <!-- The lore prompt: what the model is told when Lore System writes old
-           messages down. Unticked, the built-in prompt (LORE_DEFAULT_PROMPT,
-           js/07-prompt.js) is used. Ticking shows it, filled in, to edit. -->
-      <div class="form-group" id="card-lore-prompt-group">
-        <label class="code-enable-row" for="card-lore-prompt-custom">
-          <input type="checkbox" id="card-lore-prompt-custom" onchange="toggleLorePromptEditor()">
-          <span>Edit the lore summary prompt</span>
-        </label>
-        <div id="card-lore-prompt-body" style="display:none;">
-          <textarea id="card-lore-prompt" rows="9" maxlength="4000" spellcheck="false" style="font-size:12px;resize:vertical;" aria-label="Lore summary prompt"></textarea>
-          <div style="margin-top:6px;"><button type="button" class="btn btn-sm" onclick="resetLorePrompt()" title="Put the built-in prompt back in the box">RESET TO DEFAULT</button></div>
-        </div>
-        <div class="form-hint">What the model is told when it writes older messages into the lore.<button type="button" class="tip-btn" aria-label="More about the lore summary prompt" aria-describedby="tip-lore-prompt" aria-expanded="false">?</button></div>
-        <div class="tip-body" id="tip-lore-prompt" hidden>What the model is told when Lore System writes older messages down as one-line entries. Unticked, the built-in prompt is used: short, and it names no one. Whatever you write, each reply is kept to two sentences and added as one line, a reply of three words or fewer is thrown away and written again (twice at most, then nothing is added), and a reply of exactly <code>SKIP</code> adds nothing. <code>{{char}}</code> and <code>{{user}}</code> work here. Avoid example names: small models copy them into the lore.</div>
-      </div>
-
       <div class="form-group">
         <label for="card-rag-storybook">RAG Storybook <span style="opacity:0.5;font-weight:400;font-size:11px;">&mdash; retrieved on demand, not always-on</span></label>
         <textarea id="card-rag-storybook" rows="6" placeholder="The big character/world bible. Only the entries a scene touches are sent.&#10;&#10;Just write it -- plain text works. Every 4 sentences is an entry, and a name or one of its words in the chat pulls it in:&#10;Selah is an angel wandering the world as a human. Some of his friends in town call him &lsquo;Neighbor&rsquo;.&#10;&#10;Or label an entry: the name fires it, and weighted tags fire it when they add up to 1.0:&#10;# Selah, [.7 wing, .3 light, 1.0 angel]&#10;Sometimes called &lsquo;Neighbor&rsquo; by his friends in town, Selah is secretly an angel." style="font-size:12px;resize:vertical;" oninput="updateStorybookReadout()"></textarea>
         <div class="form-hint">A large character or world bible, of which only the parts a scene needs are sent.<button type="button" class="tip-btn" aria-label="More about the RAG Storybook" aria-describedby="tip-storybook" aria-expanded="false">?</button></div>
-        <div class="tip-body" id="tip-storybook" hidden>Unlike Starting Lore (small, always present), the storybook is large and pulled <strong>on demand</strong>. Write it two ways, or mix them. <strong>Plain text:</strong> every four sentences is an entry; a name in it, or one of its distinctive words in the chat (or two or three, set below), pulls it in &mdash; and, with the retrieval model running, anything close in meaning. <strong>Labelled:</strong> <code># Selah, [.7 wing, .3 light, 1.0 angel]</code> on its own line, then the entry; saying the name fires it, and tags fire it when their weights add up to 1.0. Power-user lines still work below a header (<code>tags:</code>, <code>relation:</code>, <code>role_in_arcs:</code>, <code>offscreen_default:</code>, <code>use_principles:</code>), and so does the flat <code>name_tags:</code> form. Headers, tags and weights are control data and never reach the model. The line under this box shows how your text was read.</div>
+        <div class="tip-body" id="tip-storybook" hidden>Unlike Starting Lore (small, always present), the storybook is large and pulled <strong>on demand</strong>. Write it two ways, or mix them. <strong>Plain text:</strong> every four sentences is an entry; a name in it, or one of its distinctive words in the chat (or two or three, set below), pulls it in &mdash; and, with the retrieval model running, anything close in meaning. <strong>Labelled:</strong> <code># Selah, [.7 wing, .3 light, 1.0 angel]</code> on its own line, then the entry; saying the name fires it, and tags fire it when their weights add up to 1.0. Power-user lines still work below a header (<code>tags:</code>, <code>relation:</code>, <code>role_in_arcs:</code>, <code>offscreen_default:</code>, <code>use_principles:</code>), and so does the flat <code>name_tags:</code> form. Headers, tags and weights are control data and never reach the model. The line under this box shows how your text was read.<pre class="tip-example" aria-label="Example storybook entry"># CharacterName, [.number word, .number add another word]&#10;Your RAG entry&#10;&#10;Not So Practical example:&#10;# Elodine, [.7 goblin, .4 ranting, 1.0 jeezypeeps]&#10;If you wanted to this is where you could put a giant block of text. Small entries do work best to keep from flooding your context, but at this point you can pin anything here. The text above this with a hashtag is the name tied to the entry, the numbers and words next to it contained by the [] are weighted tags. An entry is called when the weights combined reach 1.0 or greater. Everytime you type Elodine the entry will show up, but you don't have to reference the name to call the data. Not every goblin you know is me, but 9/10 times if you're talking about a ranting goblin here it'll be Elodine. Weights on tags go from 0.0-1.0, 1.0 guarantees an entry is called on a specific word: like something you know an individual leans on for slang or favored speech</pre></div>
         <div class="carousel-counter" id="storybook-readout"></div>
         <div style="display:flex;align-items:center;gap:10px;margin-top:8px;flex-wrap:wrap;">
           <label for="card-rag-words" style="margin:0;font-size:12px;">Plain text fires on</label>
@@ -1067,6 +1133,38 @@
         <div class="form-hint">Notes this character keeps, of which only the parts that match the conversation are sent.<button type="button" class="tip-btn" aria-label="More about Memory Files" aria-describedby="tip-memory-files" aria-expanded="false">?</button></div>
         <div class="tip-body" id="tip-memory-files" hidden>Each file is split at its headings, and only the parts that match the conversation enter context &mdash; matched by meaning when the retrieval model is running, by shared words when it is not. When this character writes a <code>```file:name.md</code> block, its <strong>Save to memory</strong> button keeps it here, replacing the file with the same name. Up to 20 files of 100,000 characters each. They travel with the card's exports and sync with the rest of it; nothing leaves this machine.</div>
         <div class="carousel-counter" id="card-memory-readout"></div>
+      </div>
+
+      </details>
+
+      <details class="card-section card-advanced" id="card-sec-advanced" data-card-section="advanced">
+        <summary class="card-section-title" id="card-h-advanced">Advanced<span class="card-section-blurb">Lore tuning, custom code, context and samplers. Safe to leave alone.</span><span class="card-section-inuse" id="card-adv-inuse"></span></summary>
+
+      <div class="form-group">
+        <label for="card-lore-model">Compression Model <span style="opacity:0.5;font-weight:400;font-size:11px;">&mdash; advanced; leave as-is unless you want this</span></label>
+        <select id="card-lore-model">
+          <option value="">Same as chat model (default)</option>
+        </select>
+        <div class="form-hint">Any GGUF in your models folder can write the summaries instead of the chat model.<button type="button" class="tip-btn" aria-label="More about the Compression Model" aria-describedby="tip-lore-model" aria-expanded="false">?</button></div>
+        <div class="tip-body" id="tip-lore-model" hidden>Summarising is a different job from writing dialogue. Any GGUF you have put in the <code>models</code> folder can do it instead &mdash; a small one to keep summaries terse and fast, or a larger one if you want the summaries to hold nuance the chat model misses.</div>
+        <div class="form-hint" style="color:var(--amber,#ffaa00);margin-top:6px;">Costs two model loads every time compression runs.<button type="button" class="tip-btn" aria-label="More about what a separate model costs" aria-describedby="tip-lore-model-cost" aria-expanded="false">?</button></div>
+        <div class="tip-body" id="tip-lore-model-cost" hidden>Costs two model loads every time compression fires: once to load this model, once to put your chat model back. llama.cpp holds one model at a time, so there is no way around that. Compression already pauses the conversation while it runs &mdash; this makes that pause considerably longer. Worth it for a long story; not worth it for casual chat.</div>
+      </div>
+
+      <!-- The lore prompt: what the model is told when Lore System writes old
+           messages down. Unticked, the built-in prompt (LORE_DEFAULT_PROMPT,
+           js/07-prompt.js) is used. Ticking shows it, filled in, to edit. -->
+      <div class="form-group" id="card-lore-prompt-group">
+        <label class="code-enable-row" for="card-lore-prompt-custom">
+          <input type="checkbox" id="card-lore-prompt-custom" onchange="toggleLorePromptEditor()">
+          <span>Edit the lore summary prompt</span>
+        </label>
+        <div id="card-lore-prompt-body" style="display:none;">
+          <textarea id="card-lore-prompt" rows="9" maxlength="4000" spellcheck="false" style="font-size:12px;resize:vertical;" aria-label="Lore summary prompt"></textarea>
+          <div style="margin-top:6px;"><button type="button" class="btn btn-sm" onclick="resetLorePrompt()" title="Put the built-in prompt back in the box">RESET TO DEFAULT</button></div>
+        </div>
+        <div class="form-hint">What the model is told when it writes older messages into the lore.<button type="button" class="tip-btn" aria-label="More about the lore summary prompt" aria-describedby="tip-lore-prompt" aria-expanded="false">?</button></div>
+        <div class="tip-body" id="tip-lore-prompt" hidden>What the model is told when Lore System writes older messages down as one-line entries. Unticked, the built-in prompt is used: short, and it names no one. Whatever you write, each reply is kept to two sentences and added as one line, a reply of three words or fewer is thrown away and written again (twice at most, then nothing is added), and a reply of exactly <code>SKIP</code> adds nothing. <code>{{char}}</code> and <code>{{user}}</code> work here. Avoid example names: small models copy them into the lore.</div>
       </div>
 
       <div class="form-group">
@@ -1216,6 +1314,18 @@ gobbo.tool(&#39;roll_dice&#39;, {
           </div>
         </div>
         <div class="form-hint" id="card-budget-hint"></div>
+
+        <!-- Which messages leave first when the chat outgrows its context:
+             cardTruncateFrom and WHICH MESSAGES LEAVE FIRST in js/08-rag.js. -->
+        <div class="form-group" style="margin-top:12px;">
+          <label for="card-truncate-from">When the chat is too long, take messages from</label>
+          <select id="card-truncate-from">
+            <option value="oldest">The oldest first (default)</option>
+            <option value="middle">The middle, keeping the opening</option>
+          </select>
+          <div class="form-hint">The middle keeps the start of the chat, so the opening scene is never summarised away.<button type="button" class="tip-btn" aria-label="More about which messages leave first" aria-describedby="tip-truncate-from" aria-expanded="false">?</button></div>
+          <div class="tip-body" id="tip-truncate-from" hidden>When a chat outgrows this character's context, some messages have to leave it: they are compressed into lore, or, with lore off, simply not sent. The oldest first is how GobboNet has always worked. The middle keeps the first two messages of the chat word for word, and takes from just after them instead; the most recent turns stay either way. The opening is kept only while it uses no more than 15% of the input budget.</div>
+        </div>
       </div>
 
         <label style="color:var(--green-neon); margin-bottom:8px; display:block;">&#9881; Sampler Parameters</label>
@@ -1340,6 +1450,8 @@ gobbo.tool(&#39;roll_dice&#39;, {
         <div class="form-hint" id="card-auto-reroll-note" role="status" aria-live="polite"></div>
       </div>
 
+      </details>
+
       <div class="modal-actions">
         <button class="btn btn-danger btn-sm" onclick="deleteCard()" id="card-delete-btn" style="margin-right:auto;">DELETE</button>
         <button class="btn" onclick="exportCardAsV3()" title="Export as a Character Card V3 PNG (also embeds a V2 chunk for backward compatibility)">EXPORT V3</button>
@@ -1368,7 +1480,7 @@ gobbo.tool(&#39;roll_dice&#39;, {
           <div class="avatar-preview" id="persona-avatar-preview">--</div>
           <div class="avatar-picker-controls">
             <input type="text" id="persona-avatar" placeholder="Paste image URL..." oninput="previewAvatar('persona-avatar','persona-avatar-preview')">
-            <label class="avatar-file-btn">
+            <label class="avatar-file-btn" tabindex="0" role="button">
               Browse file...
               <input type="file" accept="image/*" style="display:none" onchange="handleAvatarFile(this,'persona-avatar','persona-avatar-preview')">
             </label>
@@ -1395,13 +1507,13 @@ gobbo.tool(&#39;roll_dice&#39;, {
         <div class="color-row">
           <div class="color-swatch-wrap">
             <label class="color-label">Text</label>
-            <input type="color" class="color-swatch" id="persona-textcolor" value="#00b8ff" oninput="syncColorHex(this,'persona-textcolor-hex');previewPersonaColors()">
-            <input type="text" class="color-hex" id="persona-textcolor-hex" value="#00b8ff" oninput="syncColorSwatch(this,'persona-textcolor');previewPersonaColors()">
+            <input type="color" class="color-swatch" id="persona-textcolor" aria-label="Text color" aria-roledescription="color picker" value="#00b8ff" oninput="syncColorHex(this,'persona-textcolor-hex');previewPersonaColors()">
+            <input type="text" class="color-hex" id="persona-textcolor-hex" aria-label="Text color code" value="#00b8ff" oninput="syncColorSwatch(this,'persona-textcolor');previewPersonaColors()">
           </div>
           <div class="color-swatch-wrap">
             <label class="color-label">Dialog</label>
-            <input type="color" class="color-swatch" id="persona-dialogcolor" value="#00f3ff" oninput="syncColorHex(this,'persona-dialogcolor-hex');previewPersonaColors()">
-            <input type="text" class="color-hex" id="persona-dialogcolor-hex" value="#00f3ff" oninput="syncColorSwatch(this,'persona-dialogcolor');previewPersonaColors()">
+            <input type="color" class="color-swatch" id="persona-dialogcolor" aria-label="Dialog color" aria-roledescription="color picker" value="#00f3ff" oninput="syncColorHex(this,'persona-dialogcolor-hex');previewPersonaColors()">
+            <input type="text" class="color-hex" id="persona-dialogcolor-hex" aria-label="Dialog color code" value="#00f3ff" oninput="syncColorSwatch(this,'persona-dialogcolor');previewPersonaColors()">
           </div>
         </div>
         <div style="margin-top:8px;">
@@ -1438,7 +1550,7 @@ gobbo.tool(&#39;roll_dice&#39;, {
           <div class="avatar-preview" id="group-avatar-preview">--</div>
           <div class="avatar-picker-controls">
             <input type="text" id="group-avatar" placeholder="Paste image URL..." oninput="previewAvatar('group-avatar','group-avatar-preview')">
-            <label class="avatar-file-btn">
+            <label class="avatar-file-btn" tabindex="0" role="button">
               Browse file...
               <input type="file" accept="image/*" style="display:none" onchange="handleAvatarFile(this,'group-avatar','group-avatar-preview')">
             </label>
@@ -1822,19 +1934,19 @@ gobbo.tool(&#39;roll_dice&#39;, {
         <div class="form-hint" style="margin-bottom:10px;">Imports keep what you have and add what is new, while <strong>a full backup replaces everything</strong>.<button type="button" class="tip-btn" aria-label="More about importing" aria-describedby="tip-data-import" aria-expanded="false">?</button></div>
         <div class="tip-body" id="tip-data-import" hidden>Threads, characters, and personas are <strong>merged</strong> &mdash; existing entries are kept and only new IDs are added. Full backup replaces everything.</div>
         <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
-          <label class="avatar-file-btn" style="margin:0;" title="Import a threads JSON">
+          <label class="avatar-file-btn" tabindex="0" role="button" style="margin:0;" title="Import a threads JSON">
             Threads&hellip;
             <input type="file" accept=".json,application/json" style="display:none" onchange="importData(this,'threads')">
           </label>
-          <label class="avatar-file-btn" style="margin:0;" title="Import a characters JSON">
+          <label class="avatar-file-btn" tabindex="0" role="button" style="margin:0;" title="Import a characters JSON">
             Characters&hellip;
             <input type="file" accept=".json,application/json" style="display:none" onchange="importData(this,'cards')">
           </label>
-          <label class="avatar-file-btn" style="margin:0;" title="Import a personas JSON">
+          <label class="avatar-file-btn" tabindex="0" role="button" style="margin:0;" title="Import a personas JSON">
             Personas&hellip;
             <input type="file" accept=".json,application/json" style="display:none" onchange="importData(this,'personas')">
           </label>
-          <label class="avatar-file-btn" style="margin:0;" title="Import a full backup &mdash; replaces all current data">
+          <label class="avatar-file-btn" tabindex="0" role="button" style="margin:0;" title="Import a full backup &mdash; replaces all current data">
             Full Backup&hellip;
             <input type="file" accept=".json,application/json" style="display:none" onchange="importData(this,'all')">
           </label>
@@ -2101,5 +2213,8 @@ gobbo.tool(&#39;roll_dice&#39;, {
 <script src="js/27-files-panel.js"></script>
 <script src="js/28-update.js"></script>
 <script src="js/29-groups.js"></script>
+<script src="js/30-inspire.js"></script>
+<script src="js/31-comfyui.js"></script>
+<script src="js/32-pictures.js"></script>
 </body>
 </html>

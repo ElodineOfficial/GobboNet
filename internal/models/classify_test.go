@@ -598,8 +598,8 @@ func TestUsableEmbeddedTemplate(t *testing.T) {
 // engine in the field, and the list stays at it on purpose: a name valid only
 // on the newer engine would still be a bug there. Every name below is also
 // present at b10456 (checked against its src/llama-chat.cpp: 54 names, a
-// superset of these 53; b10456 adds granite-4.1), and at b12774, the pin since
-// 1.8.2, whose --help lists the same 54.
+// superset of these 53; b10456 adds granite-4.1), at b12774 (1.8.2 and 1.8.3),
+// and at b12977, the pin after 1.8.3: both list the same 54.
 //
 // Passing a name llama.cpp does not know is not a soft failure. Its detector
 // falls back to treating the argument as the template *body*, so every request

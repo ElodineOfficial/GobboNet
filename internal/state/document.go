@@ -73,7 +73,33 @@ func parseDocument(raw []byte) (*document, error) {
 	if err := json.Unmarshal(rawThreads, &d.threads); err != nil {
 		return nil, fmt.Errorf("threads is not an array: %w", err)
 	}
+	// Held compact, because compact is what writeJSON stores (#75). A file
+	// written whole by PUT /state keeps whatever spacing the upload had, and a
+	// thread's etag is a hash of its bytes: without this, the first patch to
+	// any one chat re-encoded every chat, every etag moved, and the next
+	// append to a chat nobody touched came back 412.
+	for i, t := range d.threads {
+		c, err := compactJSON(t)
+		if err != nil {
+			return nil, fmt.Errorf("thread %d: %w", i, err)
+		}
+		d.threads[i] = c
+	}
 	return d, nil
+}
+
+// compactJSON strips insignificant whitespace, exactly as writeJSON does on
+// the way out, so a value's bytes in memory are the bytes that get stored.
+// A value that is already compact is returned as it is.
+func compactJSON(raw []byte) (json.RawMessage, error) {
+	var buf bytes.Buffer
+	if err := json.Compact(&buf, raw); err != nil {
+		return nil, err
+	}
+	if buf.Len() == len(raw) {
+		return json.RawMessage(raw), nil
+	}
+	return json.RawMessage(buf.Bytes()), nil
 }
 
 // marshalJSON encodes without HTML escaping.

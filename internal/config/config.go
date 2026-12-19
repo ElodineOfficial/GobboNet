@@ -34,6 +34,7 @@ import (
 	"github.com/BurntSushi/toml"
 
 	"github.com/ElodineOfficial/GobboNet/internal/catalog"
+	"github.com/ElodineOfficial/GobboNet/internal/comfy"
 	"github.com/ElodineOfficial/GobboNet/internal/engine"
 	"github.com/ElodineOfficial/GobboNet/internal/mods"
 	"github.com/ElodineOfficial/GobboNet/internal/search"
@@ -137,6 +138,28 @@ type Config struct {
 	// search off, stays off (settleSearch) -- but nothing else uses it, and
 	// config get, config set and the typo check do not know it.
 	SearchURL string `toml:"search_url" retired:"1.8.2"`
+
+	// --- ComfyUI (1.8.4) ----------------------------------------------------
+	// Pictures from the user's own ComfyUI, asked for from a chat. Off until
+	// switched on in CONFIG > Advanced. This server talks to ComfyUI, never
+	// the page (internal/comfy). comfyui_checkpoint is the model the built-in
+	// workflow uses: empty, the first ComfyUI lists. The user's own workflow
+	// is a file in <data_dir>/comfyui, not a setting.
+	ComfyUIEnabled    bool   `toml:"comfyui_enabled"`
+	ComfyUIURL        string `toml:"comfyui_url"`
+	ComfyUICheckpoint string `toml:"comfyui_checkpoint"`
+	// Who runs ComfyUI: "gobbonet" (SET UP COMFYUI put it in
+	// <data_dir>/comfyui and GobboNet starts and stops it) or "own" (the
+	// user's, at comfyui_url). comfyui_torch is the PyTorch build setup
+	// installs, "auto" letting uv pick it for the driver; comfyui_idle_minutes
+	// stands GobboNet's ComfyUI down after that long without a picture.
+	ComfyUIMode        string `toml:"comfyui_mode"`
+	ComfyUITorch       string `toml:"comfyui_torch"`
+	ComfyUIIdleMinutes int    `toml:"comfyui_idle_minutes"`
+	// comfyui_pause_chat unloads the chat model while a picture is made, so
+	// ComfyUI has the whole graphics card, and the next message brings it
+	// back once the picture is done. Off by default (1.8.4, step 4).
+	ComfyUIPauseChat bool `toml:"comfyui_pause_chat"`
 
 	// LLMAPIKey is sent upstream and never exposed to the browser.
 	// LLMAPIKeyFile is read at startup and wins over the inline value, so the
@@ -383,6 +406,10 @@ func Default() Config {
 		LLMURL:              DefaultLLMURL,
 		SearchProvider:      search.DefaultProvider,
 		SearchWikipediaLang: search.DefaultWikipediaLang,
+		ComfyUIURL:          comfy.DefaultURL,
+		ComfyUIMode:         comfy.ModeGobboNet,
+		ComfyUITorch:        comfy.TorchAuto,
+		ComfyUIIdleMinutes:  DefaultComfyUIIdleMinutes,
 		EmbedURL:            DefaultEmbedURL,
 		EmbedMode:           EmbedManaged,
 		EmbedCtx:            DefaultEmbedCtx,
@@ -578,11 +605,55 @@ func Load(path string) (Config, error) {
 	cfg.applyEnv()
 	cfg.settleSearch(md.IsDefined("search_provider") || envSet("SEARCH_PROVIDER"),
 		md.IsDefined("search_url") || envSet("SEARCH_URL"))
+	cfg.settleComfyUI()
 	if err := cfg.normalise(); err != nil {
 		return cfg, err
 	}
 	return cfg, nil
 }
+
+// settleComfyUI checks the ComfyUI settings (1.8.4). One that cannot be used
+// is warned about and read the safe way -- a bad address as ComfyUI's own,
+// a bad model name as none chosen -- rather than stopping GobboNet from
+// starting: pictures are optional.
+func (c *Config) settleComfyUI() {
+	if u, err := comfy.NormalizeURL(c.ComfyUIURL); err != nil {
+		fmt.Fprintf(os.Stderr, " [!] %v. Using ComfyUI's own address, %s.\n", err, comfy.DefaultURL)
+		c.ComfyUIURL = comfy.DefaultURL
+	} else {
+		c.ComfyUIURL = u
+	}
+	if ck, err := comfy.NormalizeCheckpoint(c.ComfyUICheckpoint); err != nil {
+		fmt.Fprintf(os.Stderr, " [!] %v. The built-in workflow uses the first model ComfyUI has.\n", err)
+		c.ComfyUICheckpoint = ""
+	} else {
+		c.ComfyUICheckpoint = ck
+	}
+	if m, err := comfy.NormalizeMode(c.ComfyUIMode); err != nil {
+		fmt.Fprintf(os.Stderr, " [!] %v. Using %q.\n", err, comfy.ModeGobboNet)
+		c.ComfyUIMode = comfy.ModeGobboNet
+	} else {
+		c.ComfyUIMode = m
+	}
+	if t, err := comfy.NormalizeTorch(c.ComfyUITorch); err != nil {
+		fmt.Fprintf(os.Stderr, " [!] %v. Using %q.\n", err, comfy.TorchAuto)
+		c.ComfyUITorch = comfy.TorchAuto
+	} else {
+		c.ComfyUITorch = t
+	}
+	if c.ComfyUIIdleMinutes < 0 || c.ComfyUIIdleMinutes > MaxComfyUIIdleMinutes {
+		fmt.Fprintf(os.Stderr, " [!] comfyui_idle_minutes = %d is not between 0 and %d. Using %d.\n",
+			c.ComfyUIIdleMinutes, MaxComfyUIIdleMinutes, DefaultComfyUIIdleMinutes)
+		c.ComfyUIIdleMinutes = DefaultComfyUIIdleMinutes
+	}
+}
+
+// ComfyUI stand-down: 10 minutes without a picture by default; 0 never; at
+// most a day.
+const (
+	DefaultComfyUIIdleMinutes = 10
+	MaxComfyUIIdleMinutes     = 1440
+)
 
 // envSet reports whether GOBBONET_<key>, or the older GEMMA_<key>, is set.
 func envSet(key string) bool {
@@ -770,6 +841,17 @@ func (c *Config) applyEnv() {
 	envStr("SEARCH_SEARXNG_URL", &c.SearchSearXNGURL)
 	// Retired with search_url (1.8.2), and read only to carry it over.
 	envStr("SEARCH_URL", &c.SearchURL)
+	envStr("COMFYUI_URL", &c.ComfyUIURL)
+	envStr("COMFYUI_CHECKPOINT", &c.ComfyUICheckpoint)
+	envStr("COMFYUI_MODE", &c.ComfyUIMode)
+	envStr("COMFYUI_TORCH", &c.ComfyUITorch)
+	if raw := os.Getenv("GOBBONET_COMFYUI_ENABLED"); raw != "" {
+		if b, err := strconv.ParseBool(raw); err == nil {
+			c.ComfyUIEnabled = b
+		} else {
+			fmt.Fprintf(os.Stderr, " [!] ignoring GOBBONET_COMFYUI_ENABLED=%q: not true or false\n", raw)
+		}
+	}
 	envStr("EMBED_URL", &c.EmbedURL)
 	envStr("EMBED_MODE", &c.EmbedMode)
 	envStr("LLM_API_KEY", &c.LLMAPIKey)

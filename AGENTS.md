@@ -4,7 +4,7 @@ GobboNet is a private, offline chat app for local GGUF models. One Go binary,
 `gobbonet`, serves the chat page, proxies to llama.cpp and supervises it. The
 Windows and Linux launchers and installers around it handle first-run setup.
 
-This file describes the tree as of 1.8.3. Where it and the code disagree, the
+This file describes the tree as of 1.8.4. Where it and the code disagree, the
 code is right, and this file should be fixed in the same change. It names files
 and functions rather than line numbers, because line numbers go stale.
 
@@ -66,14 +66,14 @@ and functions rather than line numbers, because line numbers go stale.
 | --- | --- |
 | `cmd/gobbonet/` | The binary: `serve` (the default), `launch`, `setup`, `set-password`, `config`, `doctor`, `check`, `engine`, `keyring`, `decrypt`, `autostart`, `uninstall`, `update`, `version`. Run `gobbonet --help`. |
 | `internal/` | Go packages, listed below. |
-| `chat.html`, `js/`, `css/` | The chat page: 29 JS modules (`01-config.js` to `29-groups.js`) and 21 stylesheets, as plain `<script>` and `<link>` tags. There is no bundler. `manifest.webmanifest` and `icons/` are its phone home-screen name and icons. |
+| `chat.html`, `js/`, `css/` | The chat page: 30 JS modules (`01-config.js` to `30-inspire.js`) and 21 stylesheets, as plain `<script>` and `<link>` tags. There is no bundler. `manifest.webmanifest` and `icons/` are its phone home-screen name and icons. |
 | `default-characters.json` | The built-in character presets offered on the landing page. |
 | `launch.bat` | Windows first run and "Setup or add a model": password, hardware probe, engine download, model menu. It then writes the settings into `gobbonet.exe`'s config and starts it. |
 | `setup-lan.bat`, `teardown-lan.bat` | Windows LAN access: subnet-scoped firewall rules (`GobboNet-Web`, `GobboNet-mDNS`, program rule `GobboNet`), and their removal. Both remove the URL reservations versions up to 1.7.9 made; neither adds one. |
 | `stop-gobbonet.bat`, `Repair Windows shortcuts.bat` | Stop everything; re-point Start menu and desktop shortcuts at `gobbonet.exe launch`. |
 | `hardware-probe.ps1`, `hw-recommend.ps1`, `identify-model.ps1` | Windows hardware detection, model recommendation, and GGUF identification for the launcher. |
 | `installer-win/` | **The Windows installer that ships** (NSIS). |
-| `catalog/` | `models.ini`, the model catalogue every platform reads, and `gen-catalog.py`, which generates it from `launch.bat`. A model moved to OLDER MODELS (1.8.2) sets `MODEL_LEGACY=1` in its download block and is listed between `:menu_older` and `:menu_older_done` in the menu; the generator checks the two agree, writes `legacy=1`, and refuses a recommendation that is an older model. `pin-hashes.py` pins each model's SHA-256 into `launch.bat` from HuggingFace's LFS pointers and then regenerates `models.ini` and `gobbonet_model_list.json`, the live list to upload to goblincorps.com (`--check --require-all` before a release; `--save-pointers FILE` on a machine that can reach HuggingFace, then that file as `GOBBONET_PIN_FIXTURE` where the catalogue is edited); `gen-remote-catalog.py` writes the live list on its own, stamped `release` from `VERSION` (1.8.3). A GobboNet newer than the live list's `release` uses its bundled `models.ini` instead, so re-run it when `VERSION` moves and upload the result with the release (docs/BUILDING.md). (Was `installer/` until 1.7.9.) |
+| `catalog/` | `models.ini`, the model catalogue every platform reads, and `gen-catalog.py`, which generates it from `launch.bat`. A model moved to OLDER MODELS (1.8.2) sets `MODEL_LEGACY=1` in its download block and is listed between `:menu_older` and `:menu_older_done` in the menu; the generator checks the two agree, writes `legacy=1`, and refuses a recommendation that is an older model. `pin-hashes.py` pins each model's SHA-256 into `launch.bat` from HuggingFace's LFS pointers and then regenerates `models.ini` and `gobbonet_model_list.json`, the live list to upload to goblincorps.com (`--check --require-all` before a release; `--save-pointers FILE` on a machine that can reach HuggingFace, then that file as `GOBBONET_PIN_FIXTURE` where the catalogue is edited); `gen-remote-catalog.py` writes the live list on its own, stamped `release` from `VERSION` (1.8.4). A GobboNet newer than the live list's `release` uses its bundled `models.ini` instead, so re-run it when `VERSION` moves and upload the result with the release (docs/BUILDING.md). (Was `installer/` until 1.7.9.) |
 | `installer-linux/` | The `.deb`, the Linux launcher `gobbonet-launch`, and its first-run wizard (`gobbonet-setup.py` + `wizard.html`). |
 | `installer-fedora/` | The `.rpm`. Install with `sudo dnf install`. |
 | `linux-amd64/` | The ZIP's Linux runtime: launcher, wizard copy and, once built, the binary and engine. |
@@ -141,13 +141,24 @@ and functions rather than line numbers, because line numbers go stale.
   `muse`) also gets `--chat-template-kwargs {"reasoning_strength":"low"}`
   (`MuseTemplateKwargs`, 1.8.2): the engine's default for every request, which
   a request's own `chat_template_kwargs` is merged over key by key.
-- **The engine's log** (pinned b12774 since 1.8.2) is read in three places:
+- **Qwen 4** (architecture `qwen4exp`) needs llama.cpp b12969 or later. The
+  classifiers (`classify.go`, `identify-model.ps1`) give it id `qwen4`, which
+  chat.html's `MODEL_REGISTRY` names; family `qwen`, its own Jinja template,
+  `<think>` reasoning that the server splits out. The thinking switch's
+  `enable_thinking: false` is what its template turns into reasoning effort
+  "off"; never send `reasoning_effort` beside `enable_thinking`, which its
+  template refuses as conflicting. On an older engine it fails with "unknown
+  pre-tokenizer type", which `cause.go` reads as `engine_too_old`.
+  `tests/test-qwen4.mjs` and `internal/models/qwen4_test.go` hold this.
+- **The engine's log** (pinned b12977 from 1.8.4; b12774 in 1.8.2 and 1.8.3)
+  is read in three places:
   `listeningMarkers` (`cause.go`, for `gobbonet doctor`), the console filter
   (`enginefilter.go`) and the load summary (`loadsummary.go`). Its wording is
   internal to llama.cpp and changed with b12774 ("server_run_i: model
   loaded", "server_on_li: listening on http://..."), so match what follows the
   function name, which it truncates to a column, and check a real log of the
-  new build whenever `engine.sha256` moves (`b12774_lines_test.go` is one).
+  new build whenever `engine.sha256` moves (`b12774_lines_test.go` is one;
+  b12977's server source logs these lines with the same wording).
   `internal/supervisor/template_args_test.go` holds this.
 - **Config:** `config.toml` is found in this order: `--config`,
   `$GOBBONET_CONFIG`, `$XDG_CONFIG_HOME/gobbonet/`, `~/.config/gobbonet/`, then
@@ -190,11 +201,13 @@ and functions rather than line numbers, because line numbers go stale.
   then only `25-tutorial.js`, which waits on `window.GobboNet.ready`, and
   `26-mcp.js` (MCP servers, 1.8.0), `27-files-panel.js` (the Files panel,
   1.8.0) and `28-update.js` (the update button, 1.8.0), which nothing calls
-  before the page is in use. `29-groups.js` (group chats, 1.8.0) is last and
+  before the page is in use. `29-groups.js` (group chats, 1.8.0) comes next and
   is the exception: the reply paths, the prompt builder and the renderers
   call into it, always behind `typeof fn === 'function'`, because the test
   harnesses load modules singly; it re-renders once after boot in case the
-  first render ran before it had loaded.
+  first render ran before it had loaded. `30-inspire.js` (chat inspiration,
+  #80) comes after it; `sendMessage()` and `updateInputState()` call into it
+  behind `typeof`.
   The module headers point to a `REFACTOR-PLAN.md` that is no longer in the
   tree; the order in `chat.html` is what counts.
 - **State:** one `state` object (`js/04-state.js`, versioned by
@@ -269,7 +282,7 @@ and functions rather than line numbers, because line numbers go stale.
   word is banned at its own token or a safe leading piece, a phrase at its
   rarest word, and common words and short fragments never. Bans are picked
   from `/tokenize` with pieces, cached per model. There is no real CFG: the
-  pinned llama-server (b12774 since 1.8.2) takes no negative prompt or guidance
+  pinned llama-server (b12977 from 1.8.4; b12774 in 1.8.2 and 1.8.3) takes no negative prompt or guidance
   scale for chat models, and `n_probs` returns only the top N tokens, not the
   logits CFG would mix (checked against the b10456 source for 1.8.0, and for
   1.8.2 against b12910's, newer than the pin: its only cfg_scale is for
@@ -302,6 +315,87 @@ and functions rather than line numbers, because line numbers go stale.
   as the user's with the speaker's name in front. Anything that needs "the
   character of this chat" in a group uses `replyCardForThread()` or
   `makeCastResolver(thread).cardFor(msg)`, not `getActiveCard()`.
+- **Chat inspiration** (#80, `js/30-inspire.js`): the 💡 button beside the
+  message box asks the loaded model for three ideas for the user's next
+  message, written as the active persona, from the persona's description,
+  the chat's lore and its last 12 messages. Picking one only fills the
+  message box. It builds its own short prompt (`inspireBuildMessages`), never
+  through `buildContextMessages()`, which can start a lore pass and archive
+  messages; it stores nothing; and it never runs beside a reply:
+  `sendMessage()` closes its tray (`inspireClose`) and `updateInputState()`
+  closes it when a reply starts or the chat changes (`inspireSync`). The
+  model's text reaches the tray only through `escapeHtml()`, and its buttons
+  use one delegated listener, never inline handlers.
+  `tests/test-inspire.mjs` holds this.
+- **Which messages leave first** (`card.truncateFrom`, `js/08-rag.js`): when
+  a chat outgrows its context, `buildContextMessages()` takes messages oldest
+  first, or, for a card set to `'middle'`, keeps the chat's first two messages
+  word for word (while they use at most 15% of the input budget) and takes
+  from just after them. Both places messages leave go through the same
+  helpers (`truncateOpeningCount`, `truncateArchiveOrder`,
+  `truncateLastResortOrder`, `truncateTrimIndex`): the lore pass's batch and
+  the send-time trim when lore is off. Read the field through
+  `cardTruncateFrom()`, so a card without it is `'oldest'`. Folded messages
+  are then not always a prefix of the chat, so anything that looks for "where
+  the folded messages end" finds the last folded one, as the lore divider in
+  `js/13-dashboard.js` does. `tests/test-truncate-from.mjs` holds this.
+- **A toast that opens a chat** (`showModelSwitchToast(msg, kind, ms,
+  { threadId })`, `js/02-model.js`): with a chat id the header toast becomes
+  a button (`t-link`, `role="button"`, `tabindex="0"`) that opens that chat
+  on click, or on Enter through the `role="button"` key handler in
+  `js/18-utils.js`. Only a showing linked toast takes clicks
+  (`#model-switch-toast.visible.t-link`); every other toast keeps
+  `pointer-events: none`, and the link is cleared when the toast times out or
+  another toast replaces it. A reply that finishes in a chat other than the
+  one on screen goes through `notifyReplyFinishedElsewhere()`
+  (`js/10-chat.js`), from each place a reply can settle off-screen.
+  `tests/test-reply-toast-link.mjs` holds this.
+- **Folders for characters and personas** (CAST FOLDERS, `js/15-cards.js`):
+  `state.cardFolders` and `state.personaFolders` (`{ id, name, collapsed }`,
+  read through `normalizeCastFolders()` in `js/04-state.js`), named by
+  `card.folderId` / `persona.folderId`. A folderId that names no folder here
+  is "no folder" at paint time (`castFolderKeyFn`), as for chats (#61); the
+  stored value is left alone. `renderCastGrid()` draws both grids: flat, as
+  before, with no folders; otherwise a section per folder with its rows in a
+  `.cast-folder-body` (id from `castSectionId`), then NO FOLDER. Array
+  position is still the order, and `moveCastEntry(..., keyOf)` moves an entry
+  past the next member of its own folder. The Characters, Personas and
+  one-character exports carry the folders in use; imports place them with
+  `_placeImportedCast()` (`js/21-data.js`), by the chats' rules.
+  Rows drag (`castDragAttrs`): onto a folder header or NO FOLDER to file or
+  unfile, onto another row of the same kind to sit beside it in its folder
+  (`castPlaceBeside`). NO FOLDER is always drawn once folders exist, as a
+  drop target. The home screen's "Your characters" uses the same folders
+  (`landingCharsHtml()` in `js/13-dashboard.js`) and shares `collapsed` with
+  CAST; the card kind's render also redraws the home screen when it shows
+  (`castRefreshLanding`). `tests/test-cast-folders.mjs` holds this.
+- **Keyboard access** (PR #77): a row that holds buttons of its own (a chat,
+  a folder, a character or persona, a home-page card) can't be a `<button>`,
+  so the part that opens it is `role="button" tabindex="0"`, and one keydown
+  listener in `js/18-utils.js` clicks it on Enter or Space. Repaints of the
+  sidebar, the messages, the home page and the character and persona grids
+  go through `keepFocusAcross()` (`js/12-render.js`), which puts focus back
+  on the same control in the new copy, and the sidebar and home page skip a
+  repaint that would change nothing (`sameMarkup()`). Focus that came from a
+  click is marked `data-pointer-focus` on `<html>`, so a row's hidden buttons
+  also open for a screen reader's focus. A new clickable row keeps to this;
+  `tests/test-accessibility.mjs` holds it.
+- **Control names** (PR #78): a button that shows only a symbol carries
+  an `aria-label` (built ones too: a chat's buttons sit in a group named
+  after the chat, each button its one word), every number box and checkbox
+  has a label or an `aria-label`, and the web search button is "Web search"
+  whatever its tooltip says. A new control keeps to this;
+  `tests/test-accessibility-names.mjs` holds it.
+- **Panels are dialogs** (PR #79, `wireDialogs` in `js/18-utils.js`): one
+  MutationObserver on each `.modal-backdrop`'s `open` class makes every panel
+  a named `role="dialog"`, moves focus into it, keeps Tab inside, hides what
+  is behind it from screen readers (`aria-hidden`, not `inert`) and returns
+  focus to the opener on close, so no open or close function knows about it.
+  A new panel needs only to be a `.modal-backdrop` in `chat.html` with an
+  `<h2>`. Escape in ADD A MODEL closes just the catalogue. A file button
+  (a `<label>` around a hidden file input) is `tabindex="0" role="button"`
+  and opens on Enter or Space. `tests/test-accessibility-dialogs.mjs` holds
+  it.
 - **The update button** (1.8.0, `js/28-update.js`, `internal/update`):
   the page only ever asks this server; the server asks GitHub, and only when
   CHECK FOR UPDATES is pressed. Never add an automatic check: PRIVATE BY

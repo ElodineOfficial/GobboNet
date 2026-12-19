@@ -1,4 +1,4 @@
-# Files GobboNet's releases took out of the source (1.8.3).
+# Files GobboNet's releases took out of the source (1.8.4).
 #
 # A ZIP extracted over an older folder or checkout adds and replaces files but
 # cannot delete any, so every file a release removed may still be there. 1.8.2
@@ -19,6 +19,32 @@
 # as `gone`. tests/test-removed-files.py holds every line to this.
 #
 # kind  since   path
+
+# 1.8.4: its changelogs, given out first under names with no version and
+# shipped under CHANGELOG-1.8.4-* names.
+gone    1.8.4   docs/changelog/CHANGELOG-accessibility-dialogs.md
+gone    1.8.4   docs/changelog/CHANGELOG-accessibility-file-buttons.md
+gone    1.8.4   docs/changelog/CHANGELOG-accessibility-focus.md
+gone    1.8.4   docs/changelog/CHANGELOG-accessibility-names.md
+gone    1.8.4   docs/changelog/CHANGELOG-accessibility-open-from-keyboard.md
+gone    1.8.4   docs/changelog/CHANGELOG-accessibility-tests.md
+gone    1.8.4   docs/changelog/CHANGELOG-card-split.md
+gone    1.8.4   docs/changelog/CHANGELOG-cast-folders-2.md
+gone    1.8.4   docs/changelog/CHANGELOG-cast-folders.md
+gone    1.8.4   docs/changelog/CHANGELOG-chat-inspiration.md
+gone    1.8.4   docs/changelog/CHANGELOG-comfyui-1.md
+gone    1.8.4   docs/changelog/CHANGELOG-comfyui-imagegen.md
+gone    1.8.4   docs/changelog/CHANGELOG-comfyui-pause-chat.md
+gone    1.8.4   docs/changelog/CHANGELOG-comfyui-pictures.md
+gone    1.8.4   docs/changelog/CHANGELOG-comfyui-setup.md
+gone    1.8.4   docs/changelog/CHANGELOG-llama-b12977.md
+gone    1.8.4   docs/changelog/CHANGELOG-qwen4.md
+gone    1.8.4   docs/changelog/CHANGELOG-rag-example.md
+gone    1.8.4   docs/changelog/CHANGELOG-reply-toast-link.md
+gone    1.8.4   docs/changelog/CHANGELOG-spaced-save-tag.md
+gone    1.8.4   docs/changelog/CHANGELOG-standdown-indicator.md
+gone    1.8.4   docs/changelog/CHANGELOG-truncate-from.md
+gone    1.8.4   docs/changelog/CHANGELOG-undo-swipe.md
 
 # 1.8.2: update signing, replaced by GitHub's own release listing.
 stub    1.8.2   internal/update/manifest.go

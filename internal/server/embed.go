@@ -22,7 +22,12 @@ const embedWakeWait = 20 * time.Second
 func (s *Server) AttachEmbedder(e *supervisor.Embedder) {
 	s.embed = e
 	if e != nil && s.sup != nil {
-		s.sup.OnStandDown = e.StandDown
+		// GobboNet's own ComfyUI stands down too (1.8.4), but does not come
+		// back with the chat model: it starts when a picture needs it.
+		s.sup.OnStandDown = func() {
+			e.StandDown()
+			s.comfyStandDown()
+		}
 		s.sup.OnWake = e.Wake
 	}
 }

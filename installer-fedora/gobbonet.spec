@@ -328,6 +328,16 @@ fi
 %{_datadir}/icons/hicolor/256x256/apps/gobbonet.png
 
 %changelog
+* Sun Dec 13 2026 GobboNet - 1.8.4-1
+- 1.8.4. Same package layout; the engine is now llama.cpp b12977, which
+  runs Qwen 4.
+- ComfyUI can be set up from CONFIG > Advanced > ComfyUI, and pictures it
+  makes are saved in the chat. It can pause the chat model while it works.
+- Characters and personas can be sorted into folders.
+- Characters choose whether lore compression drops the oldest or the
+  middle messages.
+- The "reply finished" popup opens that chat.
+
 * Tue Dec 08 2026 GobboNet - 1.8.3-1
 - 1.8.3, fixes to 1.8.2. Same package layout and engine (llama.cpp b12774).
 - Chats can no longer vanish from every device at once: a page that had

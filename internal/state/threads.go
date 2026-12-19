@@ -325,6 +325,15 @@ func putThread(w http.ResponseWriter, r *http.Request, t target, id string) {
 		httpx.Error(w, r, http.StatusBadRequest, "body is not a JSON object")
 		return
 	}
+	// Stored compact, so the etag this answers with is the one every later
+	// read, append and delete computes from the stored bytes (#75). Hashing the
+	// body as sent gave a spaced upload a tag nothing else would ever match.
+	compact, err := compactJSON(body)
+	if err != nil {
+		httpx.Error(w, r, http.StatusBadRequest, "body is not valid JSON")
+		return
+	}
+	body = compact
 
 	mu := lockFor(t.path)
 	mu.Lock()

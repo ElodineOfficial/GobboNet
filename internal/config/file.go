@@ -13,6 +13,7 @@ import (
 	"sync"
 
 	"github.com/ElodineOfficial/GobboNet/internal/atomicfile"
+	"github.com/ElodineOfficial/GobboNet/internal/comfy"
 	"github.com/ElodineOfficial/GobboNet/internal/search"
 )
 
@@ -87,6 +88,50 @@ search_wikipedia_lang = "en"
 # "http://127.0.0.1:8888". Its settings.yml has to allow JSON answers:
 # docs/SEARXNG.md shows how. Empty until you set one up.
 search_searxng_url = ""
+
+# --- ComfyUI pictures ------------------------------------------------------
+# Pictures in your chats, made by ComfyUI. Off until you switch it on in
+# CONFIG > Advanced > ComfyUI. This server talks to ComfyUI, so a phone asks
+# for pictures the same way the PC does, and ComfyUI needs no settings of
+# its own.
+comfyui_enabled = false
+
+# Who runs ComfyUI. "gobbonet": SET UP COMFYUI in CONFIG downloads ComfyUI,
+# PyTorch for your graphics card and a starter model into
+# <data_dir>/comfyui, and GobboNet starts it when a picture is asked for and
+# stops it when it is not needed. "own": you run ComfyUI yourself, at
+# comfyui_url below.
+comfyui_mode = "gobbonet"
+
+# Your own ComfyUI (comfyui_mode = "own"): the address you open it at in a
+# browser. "http://127.0.0.1:8188" is ComfyUI's own default. For ComfyUI on
+# another PC, start it with --listen and put that PC's address here.
+comfyui_url = "http://127.0.0.1:8188"
+
+# The model the built-in workflow uses, as ComfyUI lists it (sub-folder and
+# all). Empty means the first checkpoint ComfyUI has. Your own workflow,
+# uploaded in CONFIG (exported from ComfyUI with Workflow > Export (API)),
+# names its own models and is kept in <data_dir>/comfyui/workflow.json.
+comfyui_checkpoint = ""
+
+# The PyTorch build SET UP COMFYUI installs. "auto" lets the installer look
+# at your graphics driver and pick (CUDA for NVIDIA, ROCm for AMD on Linux,
+# XPU for Intel Arc, the CPU without a card). Set "cpu", or a build like
+# "cu126" (older NVIDIA cards) or "rocm7.2", only if auto picks wrongly; then
+# press SET UP AGAIN.
+comfyui_torch = "auto"
+
+# GobboNet's ComfyUI stops after this many minutes without a picture, to give
+# the graphics card's memory back to the chat model. It starts again when the
+# next picture is asked for. 0 keeps it running.
+comfyui_idle_minutes = 10
+
+# true: while ComfyUI makes a picture, GobboNet unloads the chat model so
+# ComfyUI has all of the graphics card's memory. The chat model loads again
+# when you send the next message, once the picture is done (a message sent
+# while a picture is being made waits for it). Only for the chat model
+# GobboNet runs itself, and only useful when ComfyUI runs on this PC.
+comfyui_pause_chat = false
 
 # --- Embedding server (semantic search) ----------------------------------
 # The small model that lets RAG match notes by meaning. embed_mode says who
@@ -225,7 +270,7 @@ server_exe = ""
 # GPU placement: -1 = automatic fitting with headroom, 0 = CPU only.
 # A positive number is an explicit layer count (99 requests up to 99).
 # Auto preserves your model, context and KV precision; CPU work may be slower.
-# Requires an engine supporting --fit and --fit-target (pinned b12774 does).
+# Requires an engine supporting --fit and --fit-target (pinned b12977 does).
 gpu_layers = -1
 
 # Free GPU memory targeted by automatic fitting, per device, in MiB.
@@ -671,6 +716,14 @@ func validateValue(key, value string) error {
 		_, err = search.NormalizeLang(value)
 	case "search_searxng_url":
 		_, err = search.NormalizeSearXNGURL(value)
+	case "comfyui_url":
+		_, err = comfy.NormalizeURL(value)
+	case "comfyui_checkpoint":
+		_, err = comfy.NormalizeCheckpoint(value)
+	case "comfyui_mode":
+		_, err = comfy.NormalizeMode(value)
+	case "comfyui_torch":
+		_, err = comfy.NormalizeTorch(value)
 	}
 	if err != nil {
 		return err

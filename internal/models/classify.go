@@ -263,8 +263,8 @@ func Classify(in ClassifyInput) Record {
 		// That was true once and is not now: the name landed between b5300 and
 		// b5600, and it is present in b8941 (the build the old comment named),
 		// b9294 (Windows' pin until 1.7.8, still on existing installs),
-		// b10456 and b12774 (the pin everywhere since 1.8.2: its built-in
-		// list is b10456's, all 54 names). The same comment called the trailing
+		// b10456, b12774 (1.8.2 and 1.8.3) and b12977 (the pin after 1.8.3):
+		// their built-in list is b10456's, all 54 names). The same comment called the trailing
 		// space "harmless for inference"; it is the bug.
 		//
 		// Prefer the model's own template. It is right by construction for a
@@ -437,6 +437,12 @@ func Classify(in ClassifyInput) Record {
 	case strings.Contains(template, "<|im_start|>"):
 		rec.UseJinja = 1
 		switch {
+		case arch == "qwen4exp" || strings.HasPrefix(arch, "qwen4"):
+			// Qwen 4 (llama.cpp b12969 and later). Its own registry entry in
+			// chat.html, for the name and the hint; everything else is the
+			// Qwen line's: its own Jinja template, <think> reasoning, which
+			// the server splits out (--reasoning-format auto).
+			rec.Family, rec.ID = "qwen", "qwen4"
 		case strings.HasPrefix(arch, "qwen"):
 			rec.Family, rec.ID = "qwen", "qwen"
 		case strings.HasPrefix(arch, "phi"):
@@ -589,6 +595,7 @@ var archFromName = []struct {
 	re   *regexp.Regexp
 	arch string
 }{
+	{regexp.MustCompile(`qwen[-_.]?4(?:[^0-9]|$)`), "qwen4exp"},
 	{regexp.MustCompile(`qwen[-_.]?3(?:\.\d+)?.*(?:a\d+b|moe)`), "qwen3moe"},
 	{regexp.MustCompile(`qwen[-_.]?3`), "qwen3"},
 	{regexp.MustCompile(`qwen`), "qwen2"},
