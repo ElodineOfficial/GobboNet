@@ -51,6 +51,9 @@ People who opened pull requests.
   repaint that keeps focus where it was. PR #77. A name a screen reader can
   say for every control, PR #78, and panels that behave as dialogs, with
   file buttons reachable from the keyboard, PR #79.
+- Chris (@Escher2112) - A Mac port of GobboNet, run on a real M1 Max, with what
+  that turned up: a slow first start of the engine, a retrieval model nothing
+  downloaded, and an engine left running after a Force Quit. PR #76.
 
 ## Themes
 
@@ -67,6 +70,16 @@ THEMES (1.8.5).
   and personas in the sidebar, each with its own chats and folders.
 - Cyrus649 - Gobbo Nosferatu, a vampire-goblin crypt with coffin avatars and
   tombstone headers.
+
+## Mods
+
+People whose mods shaped what GobboNet does itself.
+
+- JoeyHarz - The Comfy UI Image Gen mod, whose approach GobboNet's own ComfyUI
+  pictures follow: the (Prompt) marker, and how finished pictures are fetched
+  (1.8.4).
+- LiuAnshan - The ImageGen Button mod, which GobboNet's pictures were made to
+  work with (1.8.4).
 
 ## Security
 
@@ -141,6 +154,11 @@ saved considerably more time than the patch that followed them.
 - @Anke-Dragonsong - Found that a chat saved with spaced JSON got a version
   tag its next message was refused with (412), and narrowed it to the tag,
   not lost data. Issue #75.
+- Omio [TETR] - Tested on Ubuntu and asked how GobboNet is meant to be
+  restarted, which led to gobbonet stop, gobbonet restart and a clean stop on
+  every usual signal (1.8.5).
+- slippyIceHero - Shared how they stop the AppImage on NixOS, in the same
+  Discord thread (1.8.5).
 
 Thanks also to the GobboNet Discord community, whose testing and reports
 shaped fixes across the 1.5 and 1.6 releases.
