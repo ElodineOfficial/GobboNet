@@ -299,6 +299,35 @@ async function _refreshMyExt() {
   } catch (_) { /* keep what we had */ }
 }
 
+/* ── MODS sections fold like CONFIG's (Eli, Dec 22) ──
+   Each section is a <details> whose heading folds it, remembered on this
+   device with CONFIG's own helpers (sectionRemember / sectionRestore in
+   js/18-utils.js). LOADED EXTENSIONS starts closed, the rest open. */
+const MODS_SECTION_KEY = 'gobbonet.mods.open.';   // + data-mods-section
+
+function modsSections() {
+  const modal = document.getElementById('ext-modal');
+  if (!modal || !modal.querySelectorAll) return [];
+  return [...modal.querySelectorAll('details[data-mods-section]')].map(det => {
+    const name = det.getAttribute('data-mods-section');
+    return { det, key: MODS_SECTION_KEY + name, defOpen: name !== 'loaded' };
+  });
+}
+
+function initModsSections() {
+  if (typeof sectionRemember !== 'function' || typeof sectionRestore !== 'function') return;
+  for (const s of modsSections()) {
+    sectionRemember(s.det, s.key);
+    sectionRestore(s.det, s.key, s.defOpen);
+  }
+}
+
+/** Open the folded MODS section holding the element with this id. */
+function _modsReveal(id) {
+  const el = document.getElementById(id);
+  if (el && typeof revealCollapsed === 'function') revealCollapsed(el);
+}
+
 function openExtensions() {
   const cur = _myExtSourceLocal();
   document.getElementById('ext-enabled').checked = cur.enabled;
@@ -307,9 +336,11 @@ function openExtensions() {
   updateExtStatusLabel();
   renderExtEntries();
   renderModList();
+  renderThemeList();
   renderEndorsedList();
   renderExtStatusList();
   renderMacroList();
+  initModsSections();
   const modal = document.getElementById('ext-modal');
   modal.classList.add('open');
   if (!modal._touchWatch) {   // typing counts as editing: a late refresh must not overwrite it
@@ -319,6 +350,7 @@ function openExtensions() {
   // Then ask the server for the latest, and redraw only what nobody has
   // started editing.
   if (IS_SERVED) {
+    loadThemeList();
     Promise.all([loadMods(), _refreshMyExt()]).then(() => {
       renderModList();
       if (_extDraftTouched) return;
@@ -449,12 +481,12 @@ function renderModList() {
     body.className = 'mod-body';
     const name = document.createElement('div');
     name.className = 'mod-name';
-    name.textContent = (m.name || m.id) + (m.version ? '  v' + m.version : '');
+    name.textContent = (m.name || m.id) + _modVerTag(m.version);
     body.appendChild(name);
     const meta = document.createElement('div');
     meta.className = 'mod-meta';
     const files = (m.files || []).filter(f => f.type === 'css' || f.type === 'js');
-    const origin = { editor: 'made in this panel', legacy: 'your extensions from before 1.7.9', endorsed: 'endorsed' }[m.origin] || 'added by hand';
+    const origin = { editor: 'made in this panel', legacy: 'your extensions from before 1.7.9', endorsed: 'endorsed', bundled: 'a theme that comes with GobboNet' }[m.origin] || 'added by hand';
     meta.textContent = (m.description ? m.description + ' · ' : '') +
       files.length + (files.length === 1 ? ' file' : ' files') + ' · ' + origin + (m.author ? ' · by ' + m.author : '');
     body.appendChild(meta);
@@ -616,7 +648,7 @@ function showModNotice(id, text) {
     row.appendChild(b);
     return b;
   };
-  btn('OPEN MODS', () => { box.hidden = true; openExtensions(); });
+  btn('OPEN MODS', () => { box.hidden = true; openExtensions(); _modsReveal('mods-list'); });
   if (_mods.canManage) {
     btn('SWITCH BACK ON', async () => {
       box.hidden = true;
@@ -628,10 +660,142 @@ function showModNotice(id, text) {
   box.appendChild(row);
 }
 
+/* ── Themes that come with GobboNet (1.8.5) ──
+
+   GET  /theme-list.json         the themes inside the program, marked against what is installed
+   POST /theme-list/install {id} copy one into the mods folder and switch it on (this PC only)
+
+   Made by GobboNet's users, checked, and shipped in the program, so nothing
+   is downloaded: the list is there as soon as MODS opens, offline too. An
+   installed theme is a mod like any other, with its switch under YOUR MODS. */
+
+let _themes = { data: null, loading: false };
+
+function _themeNote(text, isError) {
+  const el = document.getElementById('themes-note');
+  if (!el) return;
+  el.textContent = text || '';
+  el.style.display = text ? '' : 'none';
+  el.classList.toggle('mods-note-error', !!isError);
+}
+
+async function loadThemeList() {
+  if (!IS_SERVED || _themes.loading) return _themes.data;
+  _themes.loading = true;
+  try {
+    const r = await fetch('/theme-list.json', { cache: 'no-store' });
+    const j = await r.json().catch(() => ({}));
+    if (r.status === 404) _themes.data = { mods: [], old: true };
+    else if (!r.ok) _themes.data = { mods: [], error: j.error || ('HTTP ' + r.status) };
+    else _themes.data = j;
+  } catch (e) {
+    _themes.data = { mods: [], error: 'Could not reach GobboNet: ' + e.message };
+  } finally {
+    _themes.loading = false;
+  }
+  renderThemeList();
+  return _themes.data;
+}
+
+/** The bundled themes switched on now, other than id. */
+function _themesOnBesides(id) {
+  return (_mods.list || []).filter(m => m && m.origin === 'bundled' && m.enabled && m.id !== id).map(m => m.name || m.id);
+}
+
+function renderThemeList() {
+  const box = document.getElementById('themes-list');
+  const d = _themes.data;
+  if (!box) return;
+  box.textContent = '';
+  const hint = (text, cls) => {
+    const el = document.createElement('div');
+    el.className = 'form-hint' + (cls ? ' ' + cls : '');
+    el.textContent = text;
+    box.appendChild(el);
+  };
+  if (!IS_SERVED) { hint('Themes need GobboNet’s server; this page was opened as a file.'); return; }
+  if (!d) { hint('Reading the themes…'); return; }
+  if (d.old) { hint('The GobboNet program running is older than this page and has no themes: start it again with the new program file.'); return; }
+  if (d.error) hint(d.error, 'mods-note-error');
+  const list = Array.isArray(d.mods) ? d.mods : [];
+  for (const m of list) {
+    if (!m) continue;
+    const row = document.createElement('div');
+    row.className = 'mod-row endorsed-row theme-row' + (m.state === 'installed' ? ' endorsed-installed' : '');
+    row.setAttribute('data-theme-id', m.id);
+    row.style.gridTemplateColumns = '1fr auto';
+    const body = document.createElement('div');
+    body.className = 'mod-body';
+    const name = document.createElement('div');
+    name.className = 'mod-name';
+    name.textContent = (m.name || m.id) + _modVerTag(m.version);
+    if (m.state === 'update') {
+      const badge = document.createElement('span');
+      badge.className = 'mod-badge mod-badge-update';
+      badge.textContent = 'UPDATE';
+      name.appendChild(badge);
+    }
+    body.appendChild(name);
+    const meta = document.createElement('div');
+    meta.className = 'mod-meta';
+    meta.textContent = (m.description ? m.description + ' · ' : '') + 'by ' + (m.author || '[author to be credited]') +
+      (m.state === 'installed' ? ' · installed' : m.state === 'update' ? ' · you have ' + _modVerSay(m.installed) : '');
+    body.appendChild(meta);
+    if (m.state === 'taken') {
+      const err = document.createElement('div');
+      err.className = 'mod-error';
+      err.textContent = 'A mod called ' + m.id + ' is already in your mods folder and did not come with GobboNet, so it is left alone.';
+      body.appendChild(err);
+    }
+    row.appendChild(body);
+    const tools = document.createElement('div');
+    tools.className = 'mod-tools';
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'btn btn-sm';
+    const label = { new: 'INSTALL', update: 'UPDATE', installed: 'INSTALLED' }[m.state] || 'UNAVAILABLE';
+    b.textContent = label;
+    b.setAttribute('aria-label', label + ': ' + (m.name || m.id));
+    b.disabled = !d.canManage || !(m.state === 'new' || m.state === 'update');
+    if (!d.canManage && (m.state === 'new' || m.state === 'update')) b.title = 'Install from GobboNet on the PC it runs on.';
+    b.onclick = () => installTheme(m.id, b);
+    tools.appendChild(b);
+    row.appendChild(tools);
+    box.appendChild(row);
+  }
+  if (!d.canManage && list.length) hint('Themes are installed from GobboNet on the PC it runs on; from here you can look.');
+}
+
+async function installTheme(id, btn) {
+  const m = ((_themes.data && _themes.data.mods) || []).find(x => x && x.id === id);
+  const name = (m && m.name) || id;
+  _themeNote('');
+  if (btn) { btn.disabled = true; btn.textContent = 'INSTALLING…'; }
+  let j;
+  try {
+    j = await _modPost('/theme-list/install', { id: id });
+  } catch (e) {
+    _themeNote(e.message, true);
+    await loadThemeList();
+    return null;
+  }
+  _modFailedOnce.delete(id);
+  await loadMods();
+  renderModList();
+  await applyExtensions();
+  await loadThemeList();
+  const others = _themesOnBesides(id);
+  _themeNote((j.updated
+    ? 'Updated ' + name + ' to v' + j.version + '; it is still ' + (j.enabled ? 'on' : 'off') + ', as you had it.'
+    : 'Installed ' + name + ' and switched it on. Its switch is under YOUR MODS.') +
+    (others.length ? ' ' + others.join(', ') + (others.length === 1 ? ' is' : ' are') + ' on too; themes can fight, so switch the one you do not want off under YOUR MODS.' : ''), false);
+  return j;
+}
+
 /* ── Endorsed mods (1.7.9, F6) ──
 
    GET  /mod-list.json[?refresh=1]   the list, marked against what is installed
-   POST /mod-list/install {id}       download, check every SHA-256, install (this PC only)
+   POST /mod-list/install {id}       fetch or take the files, check every SHA-256, install (this PC only)
 
    Nothing is fetched until BROWSE is clicked. Mods marked adult stay covered
    until the viewer says they are 18 or older, remembered on this device only. */
@@ -732,7 +896,7 @@ function renderEndorsedList() {
     body.className = 'mod-body';
     const name = document.createElement('div');
     name.className = 'mod-name';
-    name.textContent = (m.name || m.id) + (m.version ? '  v' + m.version : '');
+    name.textContent = (m.name || m.id) + _modVerTag(m.version);
     if (m.adult) {
       const badge = document.createElement('span');
       badge.className = 'mod-badge';
@@ -749,18 +913,11 @@ function renderEndorsedList() {
     const meta = document.createElement('div');
     meta.className = 'mod-meta';
     meta.textContent = (m.description ? m.description + ' · ' : '') + (m.author ? 'by ' + m.author : 'endorsed') +
-      (m.state === 'installed' ? ' · installed' : m.state === 'update' ? ' · you have v' + m.installed : '');
+      (m.state === 'installed' ? ' · installed' : m.state === 'update' ? ' · you have ' + _modVerSay(m.installed) : '');
     body.appendChild(meta);
-    if (m.homepage && /^https:\/\//.test(m.homepage)) {
-      const a = document.createElement('a');
-      a.href = m.homepage;
-      a.target = '_blank';
-      a.rel = 'noopener noreferrer';
-      a.className = 'mod-meta';
-      a.textContent = 'More about it';
-      body.appendChild(a);
-    }
-    const why = m.state === 'problem' ? (m.problem || 'This build cannot install it.')
+    // No "More about it" link on each row (Eli, Dec 22): every one led to the
+    // same extras page that OPEN THE EXTRAS PAGE above already opens.
+    const why = m.state === 'problem' ? (m.problem ? 'This one ' + m.problem + '.' : 'This build cannot install it.')
       : m.state === 'taken' ? 'A mod called ' + m.id + ' is already in your mods folder and did not come from this list, so it is left alone.'
       : '';
     if (why) {
@@ -802,6 +959,12 @@ function renderEndorsedList() {
   }
 }
 
+/** A mod's version for people: catalog.json gives each mod the date it
+ *  was last updated (YYYY-MM-DD) in place of a version number. */
+function _modIsDate(v) { return /^\d{4}-\d{2}-\d{2}$/.test(String(v || '')); }
+function _modVerTag(v) { return v ? (_modIsDate(v) ? '  (updated ' + v + ')' : '  v' + v) : ''; }
+function _modVerSay(v) { return _modIsDate(v) ? 'the ' + v + ' version' : 'v' + v; }
+
 async function installEndorsedMod(id, btn) {
   const m = ((_endorsed.data && _endorsed.data.mods) || []).find(x => x && x.id === id);
   const name = (m && m.name) || id;
@@ -820,8 +983,8 @@ async function installEndorsedMod(id, btn) {
   renderModList();
   await applyExtensions();
   _endorsedNote(j.updated
-    ? 'Updated ' + name + ' to v' + j.version + '; it is still ' + (j.enabled ? 'on' : 'off') + ', as you had it.'
-    : 'Installed ' + name + ' v' + j.version + ' and switched it on. Its switch is under YOUR MODS.', false);
+    ? 'Updated ' + name + ' to ' + _modVerSay(j.version) + '; it is still ' + (j.enabled ? 'on' : 'off') + ', as you had it.'
+    : 'Installed ' + name + (_modIsDate(j.version) ? ' (the ' + j.version + ' version)' : ' v' + j.version) + ' and switched it on. Its switch is under YOUR MODS.', false);
   await browseEndorsedMods(false, true);
   return j;
 }

@@ -1,0 +1,434 @@
+/* Sidebar Overhaul 0.3.0 -- styles. Core colour tokens only, so themes apply.
+   Every class is prefixed so- ; the chat rows also carry core's .thread-item. */
+
+#sidebar.so-on #thread-list { display: none !important; }
+
+/* HOME / + THREAD / + GROUP: chats start from 💬 on a tile, and the
+   GOBBONET title goes home. Hidden rather than removed: the tour keeps
+   "+ THREAD" as a fallback target and skips what it cannot see. */
+#sidebar.so-on .sidebar-new-row { display: none !important; }
+#sidebar .sidebar-header h1.so-home-link { cursor: pointer; }
+#sidebar .sidebar-header h1.so-home-link:hover { filter: brightness(1.25); }
+#sidebar .sidebar-header h1.so-home-link:focus-visible { outline: 1px solid var(--cyan-bright); outline-offset: 3px; }
+
+/* Home screen: four buttons the width of DEFAULT CHARACTERS below them. */
+.so-home-actions {
+  display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px;
+}
+.so-home-btn {
+  width: 100%; min-width: 0; margin: 0; min-height: 64px;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px;
+  white-space: normal; text-align: center; line-height: 1.25; font-size: 11px;
+}
+.so-home-ic { font-size: 20px; line-height: 1; }
+@media (max-width: 700px) { .so-home-actions { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+#so-root {
+  container-type: inline-size; container-name: so-root;
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;          /* only scrolls when open panes hit their minimums */
+  overflow-x: hidden;
+}
+
+/* ── Panes ─────────────────────────────────────────────────────── */
+.so-pane { display: flex; flex-direction: column; min-height: 0; }
+.so-pane.so-open { min-height: 132px; }
+.so-pane:not(.so-open) { flex: 0 0 auto !important; }
+.so-pane:not(.so-open) > .so-pane-body { display: none; }
+
+.so-pane-hdr {
+  display: flex; align-items: center; gap: 6px;
+  padding: 7px 10px;
+  background: var(--elevated, var(--surface));
+  border-top: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+  font-size: 11px; letter-spacing: 1.5px; font-weight: 700;
+  color: var(--cyan-mid, var(--cyan-bright));
+  cursor: pointer; user-select: none;
+  position: sticky; top: 0; z-index: 2;
+}
+.so-pane-hdr:focus-visible { outline: 1px solid var(--cyan-bright); outline-offset: -2px; }
+.so-pane-title { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.so-pane-hdr .so-btn, .so-pane-hdr .so-sq { flex: 0 0 auto; }
+.so-pane-hdr { gap: 2px; }
+.so-pane-hdr .so-pane-title { margin-left: 4px; }
+label.so-sq { margin: 0; }
+.so-pane-count { opacity: 0.6; font-weight: 400; }
+.so-pane-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 4px 4px 10px; }
+
+.so-split {
+  flex: 0 0 6px; cursor: row-resize; touch-action: none;
+  background: transparent; position: relative;
+}
+.so-split::after {
+  content: ''; position: absolute; left: 40%; right: 40%; top: 2px; height: 2px;
+  border-radius: 2px; background: var(--border);
+}
+.so-split:hover::after, .so-split.so-dragging::after { background: var(--cyan-mid, var(--cyan-bright)); }
+
+/* ── Small buttons ─────────────────────────────────────────────── */
+.so-btn {
+  font: inherit; font-size: 10px; letter-spacing: 1px; text-transform: uppercase;
+  background: transparent; color: var(--cyan-mid, var(--cyan-bright));
+  border: 1px solid var(--border); border-radius: var(--radius, 3px);
+  padding: 3px 7px; cursor: pointer; white-space: nowrap; line-height: 1.4;
+}
+.so-btn:hover { color: var(--cyan-bright); border-color: var(--cyan-mid, var(--cyan-bright)); }
+
+/* Square buttons: tile controls, sorts, folder controls. Always visible. */
+.so-sq {
+  flex: 0 0 auto; box-sizing: border-box;
+  width: 21px; height: 21px; padding: 0;
+  display: inline-flex; align-items: center; justify-content: center;
+  font: inherit; font-size: 12px; line-height: 1;
+  background: transparent; color: var(--cyan-mid, var(--cyan-bright));
+  border: 1px solid transparent; border-radius: min(var(--radius, 3px), 6px);
+  cursor: pointer; opacity: 0.75;
+  text-shadow: none;   /* emoji smear under an inherited glow */
+}
+.so-sq:hover, .so-sq:focus-visible { opacity: 1; border-color: var(--border); background: color-mix(in srgb, var(--white) 5%, transparent); color: var(--cyan-bright); }
+.so-sq.so-on { opacity: 1; border-color: var(--cyan-mid, var(--cyan-bright)); background: color-mix(in srgb, var(--cyan-bright) 12%, transparent); color: var(--cyan-bright); }
+.so-sq.so-danger:hover { color: var(--red-neon); border-color: var(--red-neon); }
+/* The + on "new" buttons is a corner mark, so every square stays square. */
+.so-sq { position: relative; }
+.so-sq sup {
+  position: absolute; right: 0; bottom: 0; top: auto;
+  font-size: 9px; font-weight: 700; line-height: 1; vertical-align: baseline;
+  color: var(--cyan-bright);
+}
+.so-az { font-size: 8.5px; font-weight: 700; letter-spacing: -0.3px; }
+
+/* ── Rows ──────────────────────────────────────────────────────── */
+.so-row {
+  display: flex; align-items: center; gap: 7px;
+  padding: 5px 6px; border-radius: var(--radius, 3px);
+  cursor: pointer; min-width: 0;
+}
+.so-row:hover { background: color-mix(in srgb, var(--white) 3%, transparent); }
+.so-row:focus-visible { outline: 1px solid var(--cyan-bright); outline-offset: -1px; }
+.so-chev { width: 12px; flex: 0 0 12px; font-size: 11px; color: var(--cyan-dim, var(--label)); }
+.so-txt { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.so-name {
+  color: var(--white); font-size: 13px;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.so-sub {
+  color: var(--label); font-size: 10.5px;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.so-count { font-size: 10px; color: var(--label); flex: 0 0 auto; }
+.so-gen { color: var(--magenta); font-size: 10px; flex: 0 0 auto; }
+
+/* Round avatar. A group without its own picture shows up to four members:
+   halves, thirds or quarters of the circle. */
+.so-avwrap { position: relative; flex: 0 0 38px; width: 38px; height: 38px; align-self: flex-start; margin-top: 1px; }
+.so-av {
+  display: grid; width: 100%; height: 100%;
+  border-radius: 50%; overflow: hidden; gap: 1px;
+  background: var(--border);
+  box-shadow: 0 0 0 1px var(--border);
+}
+.so-av-n1 { grid-template-columns: 1fr; }
+.so-av-n2 { grid-template-columns: 1fr 1fr; }
+.so-av-n3 { grid-template-columns: 1fr 1fr 1fr; }
+.so-av-n4 { grid-template-columns: 1fr 1fr; grid-template-rows: 1fr 1fr; }
+.so-face {
+  display: flex; align-items: center; justify-content: center;
+  min-width: 0; min-height: 0; overflow: hidden;
+  background: var(--elevated, var(--surface));
+}
+.so-face img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.so-face-initial { color: var(--cyan-bright); font-size: 15px; font-weight: 700; }
+.so-av-n2 .so-face-initial, .so-av-n3 .so-face-initial { font-size: 11px; }
+.so-av-n4 .so-face-initial { font-size: 9px; }
+.so-badge {
+  position: absolute; right: -7px; bottom: -5px;
+  min-width: 15px; height: 15px; padding: 0 3px; box-sizing: border-box;
+  border-radius: 8px; background: var(--surface); border: 1px solid var(--border);
+  color: var(--label); font-size: 9px; line-height: 13px; text-align: center;
+}
+.so-avwrap .so-gen { position: absolute; left: -3px; top: -4px; }
+
+.so-owner.so-current > .so-owner-row { border-left-color: var(--cyan-bright); }
+.so-owner.so-current .so-av { box-shadow: 0 0 0 1px var(--cyan-bright); }
+
+/* A character / group tile: name and buttons on one line, the start of its
+   writing style (or members) under them. */
+.so-tile { align-items: flex-start; padding: 7px 4px 7px 6px; gap: 7px; border-left: 2px solid transparent; }
+.so-owner.so-is-open > .so-tile { border-left-color: var(--border); }
+.so-line1 { display: flex; align-items: center; gap: 4px; min-width: 0; }
+.so-line1 .so-name { flex: 1 1 auto; min-width: 0; font-weight: 600; }
+.so-tbtns { display: flex; flex: 0 0 auto; gap: 1px; }
+.so-snip {
+  white-space: normal; margin-top: 3px; line-height: 1.35;
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2;
+  overflow: hidden;
+}
+.so-owner.so-is-open > .so-tile { background: color-mix(in srgb, var(--white) 2.5%, transparent); }
+.so-owner.so-pinned > .so-tile .so-name::before { content: '\1F4CC'; font-size: 9px; margin-right: 4px; }
+.so-owner.so-current > .so-owner-row .so-name { color: var(--cyan-bright); }
+.so-owner-special .so-name { color: var(--label); font-style: italic; }
+
+.so-kids { padding-left: 14px; }
+/* The always-there line under a chat's name: buttons left, numbers right. */
+.so-chat-line { display: flex; align-items: center; gap: 6px; margin: 4px 0 0 -4px; min-width: 0; }
+.so-chat-acts { display: flex; gap: 1px; flex: 0 0 auto; }
+.so-chat-meta {
+  margin-left: auto; display: flex; gap: 8px; flex: 0 1 auto; min-width: 0;
+  color: var(--label); font-size: 10px; white-space: nowrap; overflow: hidden;
+}
+.so-chat-meta > span { display: inline-flex; align-items: center; gap: 2px; }
+.so-chat .so-chat-acts .so-sq { opacity: 0.55; }
+.so-chat:hover .so-chat-acts .so-sq, .so-chat.active .so-chat-acts .so-sq, .so-chat .so-chat-acts .so-sq.so-on { opacity: 0.85; }
+.so-chat .so-chat-acts .so-sq:hover, .so-chat .so-chat-acts .so-sq:focus-visible { opacity: 1; }
+.so-empty { color: var(--label); font-size: 11px; padding: 6px 10px; font-style: italic; }
+
+/* Folders: section folders (rows) and chat folders (inside an owner) */
+.so-folder-row .so-name { font-size: 12px; color: var(--cyan-mid, var(--cyan-bright)); }
+.so-folder-row .so-fbtns { display: flex; flex: 0 0 auto; gap: 2px; }
+.so-folder-icon { flex: 0 0 auto; font-size: 12px; }
+
+/* Chats reuse core's .thread-item look; trim it to fit the tree. One class:
+   beats core's .thread-item (loaded first), loses to a theme's own spacing. */
+.so-chat { padding: 6px 6px 6px 10px; margin: 1px 0; align-items: center; }
+.so-chat .thread-body { flex: 1; min-width: 0; }
+
+
+.so-rename {
+  flex: 1; min-width: 0; font: inherit; font-size: 12px;
+  background: var(--black); color: var(--white);
+  border: 1px solid var(--cyan-mid, var(--border)); border-radius: 3px; padding: 2px 5px;
+}
+
+/* Popover list built by the mod reuses core's .sidebar-popover look */
+.so-pop .pop-item { display: block; width: 100%; text-align: left; }
+.so-pop .pop-item-active { color: var(--cyan-bright); }
+.so-check { max-height: 50vh; overflow-y: auto; }
+.so-check .pop-item[aria-pressed="true"] { color: var(--cyan-bright); }
+
+/* ── Scheduled tasks ───────────────────────────────────────────── */
+.so-sched-time .so-face { font-size: 10px; font-weight: 700; color: var(--cyan-bright); letter-spacing: 0; }
+.so-sched.so-done .so-tile { opacity: 0.55; }
+
+/* ── Personas ──────────────────────────────────────────────────── */
+.so-persona.so-current > .so-tile { background: color-mix(in srgb, var(--cyan-bright) 7%, transparent); }
+.so-badge-on { color: var(--cyan-bright); border-color: var(--cyan-mid, var(--cyan-bright)); font-weight: 700; }
+.so-pane-who {
+  display: inline-flex; align-items: center; gap: 5px; margin-left: 8px;
+  color: var(--white); font-weight: 400; letter-spacing: 0.5px; text-transform: none; font-size: 11px;
+  max-width: 100%; overflow: hidden; text-overflow: ellipsis; vertical-align: middle;
+}
+.so-av-mini { width: 16px; height: 16px; flex: 0 0 16px; }
+.so-av-mini .so-face-initial { font-size: 9px; }
+
+/* ── Compact footer: core's six buttons flattened into one scrolling row ── */
+#sidebar .sidebar-footer.so-compact {
+  display: flex; align-items: stretch; gap: 6px;
+  overflow-x: auto; overflow-y: hidden;
+  scrollbar-width: none; overscroll-behavior-x: contain;
+}
+#sidebar .sidebar-footer.so-compact::-webkit-scrollbar { display: none; }
+/* One class: beats core's .sidebar-footer padding, loses to a theme's own. */
+.so-compact { padding: 8px 10px; }
+#sidebar .sidebar-footer.so-compact .sidebar-footer-btns { display: contents; }
+/* Every item in the row -- the six buttons, core's sync status and ⋯ --
+   is one height, set here once: a minimum, so bigger text grows the whole
+   row together instead of spilling out. */
+#sidebar .sidebar-footer.so-compact { --so-foot-h: 32px; }
+#sidebar .sidebar-footer.so-compact .btn:not(.so-footer-more) {
+  flex: 0 0 auto; width: auto; min-width: 0; margin: 0;
+  white-space: nowrap; font-size: 11px; padding: 0 10px;
+}
+#sidebar .sidebar-footer.so-compact .btn,
+#sidebar .sidebar-footer.so-compact .sync-indicator {
+  box-sizing: border-box; height: auto; min-height: var(--so-foot-h);
+  display: inline-flex; align-items: center; justify-content: center;
+}
+/* Core's sync status (only when served, not on file://) joins the row,
+   after the six buttons and before ⋯. */
+#sidebar .sidebar-footer.so-compact .sync-indicator {
+  order: 98; flex: 0 0 auto; margin: 0; padding: 0 9px; white-space: nowrap;
+  border-color: var(--border); line-height: 1;
+}
+#sidebar .sidebar-footer .so-footer-more {
+  flex: 0 0 auto; width: 40px; min-width: 40px; margin: 0; padding: 0; font-size: 18px; line-height: 1;
+  order: 99;
+  position: sticky; right: 0; z-index: 1;
+  background: var(--black);
+  /* fade on the left; a solid strip on the right hides buttons scrolling
+     through the footer's padding */
+  box-shadow: -14px 0 10px -2px var(--black), 12px 0 0 0 var(--black);
+}
+#sidebar .sidebar-footer:not(.so-compact) .so-footer-more { display: none; }
+
+/* Footer order: CONFIG, MODS, DATA, ABOUT, then sync status and ⋯.
+   SCHED and CHARS are hidden: the SCHEDULED pane, the tiles' ✍️ and "new"
+   buttons, COPY in the edit windows and drag-and-drop do what they did.
+   Hidden rather than removed: the tour still points at CHARS (phase 6).
+   The open grid (⋯) uses the same order. */
+#sidebar.so-on:not(.so-stock-footer):not(.so-show-sched) .sidebar-footer #sched-btn,
+#sidebar.so-on:not(.so-stock-footer):not(.so-show-chars) .sidebar-footer [data-tour="characters"] { display: none !important; }
+/* A section hidden in CONFIG brings its window's button back: SCHED, or
+   CHARS for groups and personas. "One-row footer" off is core's grid as is. */
+#sidebar.so-on:not(.so-stock-footer) .sidebar-footer [data-tour="config"] { order: 1; }
+#sidebar.so-on:not(.so-stock-footer) .sidebar-footer #ext-btn { order: 2; }
+#sidebar.so-on:not(.so-stock-footer) .sidebar-footer #data-btn { order: 3; }
+#sidebar.so-on:not(.so-stock-footer) .sidebar-footer [data-tour="characters"] { order: 4; }
+#sidebar.so-on:not(.so-stock-footer) .sidebar-footer #sched-btn { order: 5; }
+#sidebar.so-on:not(.so-stock-footer) .sidebar-footer [onclick^="openAbout"] { order: 6; }
+#sidebar .sidebar-footer.so-footer-open {
+  display: grid; grid-template-columns: 1fr 1fr; gap: 6px;
+}
+#sidebar .sidebar-footer.so-footer-open .sidebar-footer-btns { display: contents; }
+#sidebar .sidebar-footer.so-footer-open .btn { width: 100%; margin: 0; }
+#sidebar .sidebar-footer.so-footer-open .sync-indicator { order: 98; margin: 0; align-self: center; }
+
+/* ── Touch: bigger targets, controls always visible ─────────────── */
+@media (pointer: coarse) {
+  .so-row { min-height: 44px; }
+  .so-chat.thread-item { min-height: 44px; }
+  .so-btn { padding: 8px 10px; font-size: 11px; }
+    .so-pane-hdr { min-height: 44px; }
+  .so-chev { width: 16px; flex-basis: 16px; font-size: 14px; }
+  .so-split { flex-basis: 14px; }
+  .so-chat .so-chat-acts .so-sq { opacity: 0.85; }
+  .so-sq { width: 28px; height: 30px; font-size: 14px; }
+  .so-tbtns { gap: 0; }
+  .so-sq sup { right: 3px; bottom: 4px; font-size: 10px; }
+  .so-az { font-size: 10px; }
+  .so-tile { min-height: 0; }
+  .so-avwrap { flex-basis: 40px; width: 40px; height: 40px; }
+  #sidebar .sidebar-footer.so-compact { --so-foot-h: 44px; }
+  #sidebar .sidebar-footer.so-compact .btn:not(.so-footer-more) { padding: 0 12px; font-size: 12px; }
+  #sidebar .sidebar-footer .so-footer-more { width: 46px; min-width: 46px; }
+}
+
+/* Short screens (a phone held sideways): open panes may shrink further. */
+@media (max-height: 500px) {
+  .so-pane.so-open { min-height: 96px; }
+}
+
+/* A narrow sidebar on a touch screen (a phone held sideways is 260px):
+   smaller squares, so a name still shows beside them. */
+@media (pointer: coarse) {
+  @container so-root (max-width: 300px) {
+    .so-sq { width: 23px; height: 28px; font-size: 12px; }
+    .so-az { font-size: 9px; }
+    .so-avwrap { flex-basis: 32px; width: 32px; height: 32px; }
+    .so-tile { gap: 6px; }
+  }
+}
+
+/* Thin section headers (0.13.0): CONFIG's choice on any device, and always
+   on a phone held sideways (the JS sets .so-strips-thin for both). The
+   pane's buttons stay full width; only the height goes. */
+#so-root.so-strips-thin .so-pane-hdr { min-height: 0; padding-top: 2px; padding-bottom: 2px; font-size: 10px; }
+#so-root.so-strips-thin .so-pane-hdr .so-sq { height: 20px; }
+@media (pointer: coarse) {
+  #so-root.so-strips-thin .so-pane-hdr { min-height: 30px; padding-top: 0; padding-bottom: 0; }
+  #so-root.so-strips-thin .so-pane-hdr .so-sq { height: 28px; }
+}
+
+/* Edit windows: the export row sits right above DELETE / COPY ... SAVE,
+   as one block with it, aligned left like DELETE. */
+.modal-actions.so-export-row { margin-bottom: 0; justify-content: flex-start; }
+.modal-actions.so-export-row + .modal-actions { margin-top: 10px; border-top: 0; padding-top: 0; }
+
+/* ── Drag and drop (phase 4) ───────────────────────────────────── */
+/* Rows are handles: no text selection or iOS callout while holding one. */
+#so-root [data-drag] { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+body.so-drag-active, body.so-drag-active * { cursor: grabbing !important; }
+.so-dragging { opacity: 0.35; }
+.so-drag-ghost {
+  position: fixed !important; left: 0; top: 0; z-index: 10000; margin: 0 !important;
+  pointer-events: none; opacity: 0.92;
+  background: var(--elevated, var(--surface));
+  border: 1px solid var(--cyan-mid, var(--cyan-bright)); border-radius: var(--radius, 3px);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.55);
+}
+/* Where it lands: a line above or below a row, or a dashed outline "into". */
+#so-root .so-drop-before { box-shadow: inset 0 2px 0 0 var(--cyan-bright) !important; }
+#so-root .so-drop-after  { box-shadow: inset 0 -2px 0 0 var(--cyan-bright) !important; }
+#so-root .so-drop-into {
+  outline: 1px dashed var(--cyan-bright); outline-offset: -2px;
+  background: color-mix(in srgb, var(--cyan-bright) 10%, transparent) !important;
+}
+
+.so-more-chats { display: block; width: calc(100% - 8px); margin: 4px; text-align: center; }
+
+/* The note about stock-sidebar folders, at the top of CHARACTERS */
+.so-note {
+  margin: 4px 4px 8px; padding: 8px 9px; font-size: 11px; line-height: 1.5;
+  border: 1px dashed var(--cyan-mid, var(--border)); border-radius: var(--radius, 3px);
+  color: var(--label);
+}
+.so-note b { color: var(--cyan-bright); font-weight: 600; }
+.so-note-btns { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 7px; }
+#so-data-stock button:disabled { opacity: 0.4; cursor: not-allowed; }
+
+/* ── Settings in CONFIG (0.9.0) ── */
+.so-pane[hidden] { display: none !important; }
+/* Compact tiles: no writing-style preview, smaller picture. Scheduled rows
+   keep their line: it says when they run. */
+#so-root.so-tiles-compact .so-pane:not([data-pane="sched"]) .so-tile .so-snip { display: none; }
+#so-root.so-tiles-compact .so-pane:not([data-pane="sched"]) .so-tile { align-items: center; padding-top: 4px; padding-bottom: 4px; }
+#so-root.so-tiles-compact .so-pane:not([data-pane="sched"]) .so-avwrap { flex-basis: 26px; width: 26px; height: 26px; margin-top: 0; align-self: center; }
+#so-root.so-tiles-compact .so-face-initial { font-size: 11px; }
+#so-root.so-tiles-compact .so-av-n2 .so-face-initial,
+#so-root.so-tiles-compact .so-av-n3 .so-face-initial,
+#so-root.so-tiles-compact .so-av-n4 .so-face-initial { font-size: 7px; }
+/* Chat buttons on the open chat only (and one being used from the keyboard).
+   The numbers stay on every chat. */
+#so-root.so-acts-open .so-chat:not(.active):not(:focus-within) .so-chat-acts { display: none; }
+/* Without its buttons, a chat's numbers move up beside its name. */
+#so-root.so-acts-open .so-chat:not(.active):not(:focus-within) .thread-body { display: flex; flex-direction: row; flex-wrap: wrap; align-items: center; column-gap: 6px; }
+#so-root.so-acts-open .so-chat:not(.active):not(:focus-within) .thread-name-row { flex: 1 1 0; min-width: 0; }
+#so-root.so-acts-open .so-chat:not(.active):not(:focus-within) .so-chat-line { order: 1; flex: 0 0 auto; margin: 0; }
+#so-root.so-acts-open .so-chat:not(.active):not(:focus-within) .thread-body > :not(.thread-name-row):not(.so-chat-line) { order: 2; flex-basis: 100%; }
+.so-cfg { margin-top: 12px; padding: 12px; border: 1px solid var(--border); border-radius: var(--radius); }
+.so-cfg .so-cfg-sub { font-size: 11px; color: var(--label); margin: 10px 0 4px; letter-spacing: 0.04em; }
+.so-cfg .so-cfg-row { display: flex; flex-wrap: wrap; gap: 4px 16px; }
+
+/* ── Importing several characters (0.11.0) ──
+   Core's own .modal-backdrop / .modal / .form-group / .btn, so a theme
+   styles it as it styles every other window. Only the list is ours. */
+#so-import { z-index: 100; }   /* as core's panels: it is appended last, so it still sits over them */
+#so-import .so-imp { display: flex; flex-direction: column; max-width: 720px; overflow: hidden; }
+#so-import .so-imp-main { display: flex; flex-direction: column; min-height: 0; flex: 1 1 auto; }
+.so-imp-sum { font-size: 13px; line-height: 1.5; margin: 0 0 10px; color: var(--white); }
+.so-imp-sum b { color: var(--cyan-bright); }
+.so-imp-skipped { font-size: 12px; margin: 0 0 10px; color: color-mix(in srgb, var(--white) 55%, transparent); }
+.so-imp-skipped summary { cursor: pointer; }
+.so-imp-skipped ul { margin: 6px 0 0 18px; max-height: 120px; overflow-y: auto; }
+.so-imp-skipped li { margin: 2px 0; overflow-wrap: anywhere; }
+.so-imp-list { flex: 1 1 auto; min-height: 0; overflow-y: auto; border: 1px solid var(--border); border-radius: var(--radius, 3px); }
+.so-imp-item + .so-imp-item { border-top: 1px solid var(--border); }
+.so-imp-head { display: flex; align-items: center; gap: 8px; padding: 0 0 0 10px; }
+.so-imp-inc { flex: 0 0 auto; width: 16px; height: 16px; cursor: pointer; accent-color: var(--cyan-mid, var(--cyan-bright)); }
+.so-imp-toggle {
+  flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: 10px;
+  padding: 8px 10px 8px 0; background: none; border: 0; color: inherit; font: inherit; text-align: left; cursor: pointer;
+}
+.so-imp-toggle:focus-visible { outline: 1px solid var(--cyan-bright); outline-offset: -1px; }
+.so-imp-face { flex: 0 0 38px; width: 38px; height: 38px; border-radius: 50%; object-fit: cover; border: 1px solid var(--border); }
+.so-imp-initial { display: flex; align-items: center; justify-content: center; font-weight: 700; color: var(--cyan-bright); }
+.so-imp-title { flex: 1 1 auto; min-width: 0; display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 6px; }
+.so-imp-name { font-weight: 700; color: var(--white, inherit); overflow-wrap: anywhere; }
+.so-imp-spec { font-size: 10px; letter-spacing: 0.05em; color: var(--label, inherit); }
+.so-imp-file, .so-imp-notes { flex-basis: 100%; font-size: 11px; color: color-mix(in srgb, var(--white) 55%, transparent); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.so-imp-notes { color: var(--magenta); white-space: normal; }
+.so-imp-chev { flex: 0 0 auto; color: var(--label, inherit); transition: transform 0.15s; }
+.so-imp-item.so-open .so-imp-chev { transform: rotate(90deg); }
+.so-imp-item.so-open > .so-imp-head { background: color-mix(in srgb, var(--cyan-bright) 6%, transparent); }
+.so-imp-item.so-off .so-imp-toggle { opacity: 0.45; }
+.so-imp-body { padding: 12px 12px 2px; border-top: 1px dashed var(--border); }
+.so-imp-body .form-group { margin-bottom: 12px; }
+.so-imp-body input[type="text"], .so-imp-body textarea { width: 100%; box-sizing: border-box; }
+.so-imp-body textarea { resize: vertical; }
+.so-imp-actions { display: flex; justify-content: flex-end; gap: 8px; padding-top: 14px; flex: 0 0 auto; }
+@media (max-width: 600px) {
+  #so-import .so-imp { width: 100%; max-width: none; height: 100%; max-height: none; border-radius: 0; padding: 16px; }
+}

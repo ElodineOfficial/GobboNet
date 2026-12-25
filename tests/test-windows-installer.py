@@ -171,8 +171,22 @@ class WhatItInstalls(unittest.TestCase):
         self.assertLess(INSTALL.index('stop-gobbonet.bat" /quiet'), INSTALL.index('File "${APPSRC}\\gobbonet.exe"'))
         self.assertIn('"$INSTDIR\\gobbonet.exe" uninstall --yes --keep-models', UNINSTALL)
         un_go = (ROOT / 'cmd' / 'gobbonet' / 'uninstall.go').read_text(encoding='utf-8')
-        for flag in ('"yes"', '"keep-models"'):
+        for flag in ('"yes"', '"keep-models"', '"list-picture-models"', '"remove-picture-models"'):
             self.assertIn('fs.Bool(%s' % flag, un_go)
+
+    def test_the_models_question_is_asked_once_and_before_anything_is_deleted(self):
+        # 1.8.5: ComfyUI's models are in the data folder, so gobbonet.exe is
+        # what deletes them, and it has to know the answer when it runs.
+        self.assertEqual(UNINSTALL.count('Delete the downloaded models too?'), 1)
+        order = ['stop-gobbonet.bat" /quiet', 'uninstall --list-picture-models', 'Delete the downloaded models too?',
+                 'uninstall --yes --keep-models --remove-picture-models', 'Delete "$INSTDIR\\gobbonet.exe"', 'RMDir /r "$INSTDIR\\models"']
+        at = [UNINSTALL.index(x) for x in order]
+        self.assertEqual(at, sorted(at), order)
+        # Only a Yes deletes: both deletions are inside $DeleteModels == "1".
+        self.assertEqual(UNINSTALL.count('StrCpy $DeleteModels "1"'), 1)
+        for line in ('--remove-picture-models', 'RMDir /r "$INSTDIR\\models"'):
+            before = UNINSTALL[:UNINSTALL.index(line)]
+            self.assertIn('${If} $DeleteModels == "1"', before[before.rindex('${If}'):], line)
 
 
 class TheLanSetupShortcut(unittest.TestCase):

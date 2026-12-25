@@ -146,7 +146,7 @@ func TestFetchFillsBucketsFromTheBundledList(t *testing.T) {
 	// Stamped for the client: a list older than it would be set aside whole.
 	body = stamp(t, body, "1.7.7")
 	cache, _ := json.Marshal(cacheFile{FetchedAt: time.Now(), Body: string(body)})
-	if err := os.WriteFile(filepath.Join(dir, cacheName), cache, 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, CacheName), cache, 0o600); err != nil {
 		t.Fatal(err)
 	}
 	c, notes, err := Fetch(Options{Enabled: false, CacheDir: dir, ClientVersion: "1.7.7", BundledPath: bundledINI})

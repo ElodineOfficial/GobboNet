@@ -48,7 +48,7 @@ function _comfyEls() {
     enabled: $('set-comfy-enabled'), url: $('set-comfy-url'), ckpt: $('set-comfy-checkpoint'),
     ckptRow: $('comfy-ckpt-row'), ckptHint: $('comfy-ckpt-hint'), summary: $('comfy-workflow-summary'),
     upload: $('comfy-wf-upload'), reset: $('comfy-wf-reset'), file: $('comfy-wf-file'),
-    save: $('comfy-save'), test: $('comfy-test'), status: $('comfy-status'), out: $('comfy-test-output'),
+    test: $('comfy-test'), status: $('comfy-status'), out: $('comfy-test-output'),
     modeG: $('set-comfy-mode-gobbonet'), modeO: $('set-comfy-mode-own'),
     managed: $('comfy-managed'), own: $('comfy-own'), info: $('comfy-setup-info'),
     starterRow: $('comfy-starter-row'), starter: $('comfy-starter'), starterHint: $('comfy-starter-hint'),
@@ -57,6 +57,11 @@ function _comfyEls() {
     startBtn: $('comfy-start-btn'), stopBtn: $('comfy-stop-btn'), openBtn: $('comfy-open-btn'),
     repairBtn: $('comfy-repair-btn'), removeBtn: $('comfy-remove-btn'), setupStatus: $('comfy-setup-status'),
     pause: $('set-comfy-pause-chat'), pauseHint: $('comfy-pause-hint'),
+    promptFrom: $('set-comfy-prompt-from'),
+    preset: $('comfy-preset'), presetHint: $('comfy-preset-hint'), presetFiles: $('comfy-preset-files'),
+    presetProg: $('comfy-preset-progress'), presetProgLabel: $('comfy-preset-progress-label'),
+    presetProgBar: $('comfy-preset-progress-bar'), presetProgMsg: $('comfy-preset-progress-msg'),
+    presetStop: $('comfy-preset-stop'), more: $('comfy-more'),
   };
 }
 
@@ -96,6 +101,10 @@ function comfyWorkflowLines(wf, checkpoint) {
     lines.push('Built-in: one picture from a checkpoint, sized from the model’s name.');
     const model = wf.checkpoint || checkpoint;
     lines.push('Model: ' + (model || 'the first one ComfyUI has'));
+  } else if (wf.source === 'preset') {
+    lines.push('Preset: ' + (wf.name || wf.preset || 'a ready-made workflow') + '.');
+    if (wf.width && wf.height) lines.push('Size: ' + wf.width + ' × ' + wf.height);
+    if (wf.checkpoint) lines.push('Model: ' + wf.checkpoint);
   } else {
     lines.push('Yours: ' + (wf.name || 'workflow.json') + (wf.nodes ? ', ' + wf.nodes + ' nodes' : ''));
     if (wf.prompt) lines.push('The prompt goes into ' + comfySlotText(wf.prompt) + '.');
@@ -114,9 +123,276 @@ function _comfyShowWorkflow(wf, checkpoint) {
   if (!f.summary) return;
   f.summary.textContent = comfyWorkflowLines(wf, checkpoint).join('\n');
   if (wf && wf.problem) f.summary.dataset.tone = 'err'; else delete f.summary.dataset.tone;
-  const builtin = !wf || wf.source === 'built-in';
-  if (f.ckptRow) f.ckptRow.style.display = builtin ? '' : 'none';
-  if (f.reset) f.reset.style.display = builtin ? 'none' : '';
+  // The model row is for the built-in workflow, as chosen on the page.
+  const chosen = f.preset ? f.preset.value : (!wf || wf.source === 'built-in' ? 'builtin' : '');
+  if (f.ckptRow) f.ckptRow.style.display = chosen === 'builtin' ? '' : 'none';
+  if (f.reset) f.reset.style.display = comfyStatus && comfyStatus.uploaded_name ? '' : 'none';
+}
+
+/* ================================================================
+   PRESETS (1.8.5)
+
+   Four ready-made workflows, each optional, picked from the Workflow
+   list beside the built-in one and the person's own upload. The list
+   is saved by CONFIG's SAVE like everything else: POST /comfy/preset.
+   With GobboNet's own ComfyUI, choosing a preset downloads what it
+   still lacks (pinned files, each checked); with the person's own
+   ComfyUI the box lists which file goes in which models folder. Every
+   address shown comes from the server: this page has none of its own.
+================================================================ */
+
+function _comfyPresets() {
+  return comfyStatus && Array.isArray(comfyStatus.presets) ? comfyStatus.presets : [];
+}
+
+function _comfyPresetByKey(key) {
+  return _comfyPresets().find(p => p.key === key) || null;
+}
+
+/* The files a preset still needs in GobboNet's ComfyUI. */
+function comfyPresetMissing(p) {
+  return (p && Array.isArray(p.files) ? p.files : []).filter(x => !x.have);
+}
+
+function _comfyBytes(files) {
+  return files.reduce((n, x) => n + (Number(x.bytes) || 0), 0);
+}
+
+function _comfyPresetDownloading() {
+  const d = comfyStatus && comfyStatus.preset_download;
+  return d && d.state === 'running' ? d : null;
+}
+
+/* The list: built-in, the four, and the person's own when one is kept.
+   keep is the value to hold on to (an edit not saved yet). */
+function _comfyFillPresets(keep) {
+  const f = _comfyEls();
+  if (!f.preset || !comfyStatus) return;
+  const own = _comfyMode() === 'own';
+  const installed = !!comfyStatus.installed;
+  f.preset.textContent = '';
+  const add = (value, label) => {
+    const o = document.createElement('option');
+    o.value = value;
+    o.textContent = label;
+    f.preset.appendChild(o);
+  };
+  add('builtin', 'Built-in: your model, 25 steps');
+  for (const p of _comfyPresets()) {
+    const missing = comfyPresetMissing(p);
+    let tail;
+    if (!own && installed && !missing.length) tail = 'downloaded';
+    else if (!own && installed) tail = comfySize(_comfyBytes(missing)) + ' to download';
+    else tail = comfySize(_comfyBytes(Array.isArray(p.files) ? p.files : []));
+    add(p.key, p.display + ' (' + tail + ')');
+  }
+  if (comfyStatus.uploaded_name) add('uploaded', 'Yours: ' + comfyStatus.uploaded_name);
+  const values = Array.from(f.preset.options).map(o => o.value);
+  const want = keep && values.includes(keep) ? keep : (comfyStatus.choice || 'builtin');
+  f.preset.value = values.includes(want) ? want : 'builtin';
+  if (f.more) {
+    const url = String(comfyStatus.more_workflows_url || '');
+    if (/^https:\/\//.test(url)) { f.more.href = url; f.more.style.display = ''; }
+    else { f.more.removeAttribute('href'); f.more.style.display = 'none'; }
+  }
+  _comfyShowPresetChoice();
+}
+
+/* What the chosen entry is, will cost and needs, under the list. */
+function _comfyShowPresetChoice() {
+  const f = _comfyEls();
+  if (!f.preset || !f.presetHint) return;
+  const key = f.preset.value;
+  const p = _comfyPresetByKey(key);
+  const own = _comfyMode() === 'own';
+  const installed = !!(comfyStatus && comfyStatus.installed);
+  f.presetHint.textContent = '';
+  if (f.presetFiles) { f.presetFiles.textContent = ''; f.presetFiles.style.display = 'none'; }
+  // The summary describes the workflow in use; while another is picked and
+  // not saved yet, the hint describes that one instead.
+  if (f.summary) f.summary.style.display = comfyStatus && key !== (comfyStatus.choice || 'builtin') ? 'none' : '';
+  if (f.ckptRow) f.ckptRow.style.display = key === 'builtin' ? '' : 'none';
+  if (key === 'builtin') {
+    f.presetHint.textContent = 'One picture from a model you choose below, in 25 steps.';
+    return;
+  }
+  if (key === 'uploaded') {
+    f.presetHint.textContent = 'The workflow you uploaded, as you built it in ComfyUI.';
+    return;
+  }
+  if (!p) return;
+  const parts = [p.about || ''];
+  const vram = _comfySetup && _comfySetup.plan && _comfySetup.plan.gpu ? Number(_comfySetup.plan.gpu.vram_gb) || 0 : 0;
+  if (p.min_vram_gb) {
+    if (!own && vram && vram < p.min_vram_gb) {
+      parts.push('It wants about ' + p.min_vram_gb + ' GB of graphics memory and your card has ' + vram + ' GB, so pictures may be slow or fail.');
+    } else if (!own && vram) {
+      parts.push('Your card’s ' + vram + ' GB is enough for it.');
+    } else {
+      parts.push('It wants about ' + p.min_vram_gb + ' GB of graphics memory.');
+    }
+  } else {
+    parts.push('It runs on any card, and on the CPU.');
+  }
+  const files = Array.isArray(p.files) ? p.files : [];
+  const missing = comfyPresetMissing(p);
+  const dl = _comfyPresetDownloading();
+  if (own) {
+    parts.push('Put the files below in your ComfyUI’s models folders, then press TEST.');
+  } else if (!installed) {
+    parts.push('Set ComfyUI up first; after that, SAVE downloads its files (' + comfySize(_comfyBytes(files)) + ').');
+  } else if (dl && dl.preset === p.key) {
+    parts.push('Its files are downloading now.');
+  } else if (missing.length) {
+    parts.push('SAVE downloads ' + missing.length + ' file' + (missing.length === 1 ? '' : 's') + ' (' + comfySize(_comfyBytes(missing)) + ') into GobboNet’s ComfyUI, checking each one. You can keep chatting meanwhile.');
+  } else {
+    parts.push('Its files are already downloaded.');
+  }
+  f.presetHint.append(parts.filter(Boolean).join(' '));
+  // The licences, once each, with their pages.
+  const seen = new Set();
+  const lic = files.filter(x => x.license && !seen.has(x.license) && seen.add(x.license));
+  if (lic.length) {
+    f.presetHint.append(' Licence' + (lic.length === 1 ? '' : 's') + ': ');
+    lic.forEach((x, i) => {
+      if (i) f.presetHint.append(', ');
+      if (/^https:\/\//.test(String(x.license_url || ''))) {
+        const a = document.createElement('a');
+        a.href = x.license_url;
+        a.target = '_blank';
+        a.rel = 'noopener noreferrer';
+        a.textContent = x.license;
+        f.presetHint.append(a);
+      } else {
+        f.presetHint.append(x.license);
+      }
+    });
+    f.presetHint.append('.');
+  }
+  if (own && f.presetFiles) {
+    for (const x of files) {
+      const li = document.createElement('li');
+      li.append('models/' + x.folder + '/');
+      if (/^https:\/\//.test(String(x.url || ''))) {
+        const a = document.createElement('a');
+        a.href = x.url;
+        a.target = '_blank';
+        a.rel = 'noopener noreferrer';
+        a.textContent = x.name;
+        li.append(a);
+      } else {
+        li.append(x.name);
+      }
+      li.append(' (' + comfySize(x.bytes) + ')');
+      f.presetFiles.appendChild(li);
+    }
+    f.presetFiles.style.display = files.length ? '' : 'none';
+  }
+}
+
+/* True when SAVE has preset work to do: another entry was chosen, or the
+   chosen preset still lacks files GobboNet can download now. */
+function _comfyPresetPending() {
+  const f = _comfyEls();
+  if (!f.preset || !comfyStatus || !Array.isArray(comfyStatus.presets)) return false;
+  const key = f.preset.value;
+  if (key !== (comfyStatus.choice || 'builtin')) return true;
+  const p = _comfyPresetByKey(key);
+  return !!(p && _comfyMode() === 'gobbonet' && comfyStatus.mode !== 'own' && comfyStatus.installed &&
+    comfyPresetMissing(p).length && !_comfyPresetDownloading());
+}
+
+function _comfyShowPresetProgress() {
+  const f = _comfyEls();
+  if (!f.presetProg) return;
+  const d = _comfyPresetDownloading();
+  f.presetProg.style.display = d ? '' : 'none';
+  if (!d) return;
+  if (f.presetProgLabel) {
+    f.presetProgLabel.textContent = 'Downloading ' + (d.display || d.preset || 'the preset') + (d.file ? ': ' + d.file : '') + '…';
+  }
+  const pct = Math.max(0, Math.min(100, Number(d.percent) || 0));
+  if (f.presetProgBar) f.presetProgBar.style.width = pct.toFixed(1) + '%';
+  const bar = f.presetProgBar && f.presetProgBar.parentElement;
+  if (bar) bar.setAttribute('aria-valuenow', String(Math.round(pct)));
+  if (f.presetProgMsg) {
+    const got = d.total ? comfySize(d.done) + ' of ' + comfySize(d.total) : '';
+    f.presetProgMsg.textContent = [got, d.message || ''].filter(Boolean).join(' · ');
+  }
+}
+
+let _comfyPresetTimer = null;
+
+/* Follows a preset download until it ends, then says how it went. */
+function _comfyPollPreset() {
+  if (_comfyPresetTimer) return;
+  const tick = async () => {
+    let data = null;
+    try {
+      const resp = await fetch(COMFY_URL + '/status', { cache: 'no-store' });
+      if (resp.ok) data = await resp.json();
+    } catch (e) { /* a missed poll is tried again */ }
+    if (!data) return;
+    const d = data.preset_download;
+    if (d && d.state === 'running') {
+      if (comfyStatus) comfyStatus.preset_download = d;
+      _comfyShowPresetProgress();
+      return;
+    }
+    clearInterval(_comfyPresetTimer);
+    _comfyPresetTimer = null;
+    _comfyShow(data);
+    _comfyPresetEnded(d);
+  };
+  _comfyPresetTimer = setInterval(tick, 1000);
+}
+
+function _comfyPresetEnded(d) {
+  if (!d) return;
+  const name = d.display || d.preset || 'The preset';
+  const say = (msg, kind) => { try { if (typeof showModelSwitchToast === 'function') showModelSwitchToast(msg, kind, 6000); } catch (_) {} };
+  if (d.state === 'done') {
+    _comfyStatusLine(name + ' is downloaded and ready for pictures. TEST checks it.', 'ok');
+    say(name + ' is downloaded and ready for pictures.', 'info');
+  } else if (d.state === 'cancelled') {
+    _comfyStatusLine('Downloading ' + name + ' was stopped. SAVE carries on from where it stopped.', '');
+  } else if (d.state === 'error') {
+    _comfyStatusLine('Downloading ' + name + ' stopped: ' + (d.message || 'something went wrong.') + ' SAVE tries again.', 'err');
+    say('Downloading ' + name + ' stopped: ' + (d.message || 'something went wrong.'), 'warn');
+  }
+}
+
+async function stopComfyPresetDownload() {
+  if (!COMFY_URL) return;
+  const f = _comfyEls();
+  if (f.presetStop) f.presetStop.disabled = true;
+  try {
+    const resp = await fetch(COMFY_URL + '/preset', { method: 'DELETE' });
+    const data = await resp.json().catch(() => ({}));
+    if (!resp.ok) _comfyStatusLine(data.error || ('Could not stop the download (error ' + resp.status + ').'), 'err');
+  } catch (e) {
+    _comfyStatusLine('Could not reach the server.', 'err');
+  } finally {
+    if (f.presetStop) f.presetStop.disabled = !(comfyStatus && comfyStatus.editable);
+  }
+}
+
+/* SAVE's part for the list: choose the entry, which may start a download.
+   Resolves to { ok, error, downloading, data }. */
+async function _comfySavePreset() {
+  const f = _comfyEls();
+  try {
+    const resp = await fetch(COMFY_URL + '/preset', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ choice: f.preset.value })
+    });
+    const data = await resp.json().catch(() => ({}));
+    if (!resp.ok) return { ok: false, error: data.error || ('The workflow could not be chosen (error ' + resp.status + ').') };
+    return { ok: true, downloading: !!data.downloading, note: data.note || '', data };
+  } catch (e) {
+    return { ok: false, error: 'Could not reach the server.' };
+  }
 }
 
 /* The model list: what TEST found, with the saved choice kept even when
@@ -154,25 +430,39 @@ function _comfyNotes(data) {
   return notes.join(' ');
 }
 
+// True once someone changes the tick, the address, GobboNet's or their own
+// ComfyUI, the model or the pause tick in an open CONFIG, until CONFIG's SAVE
+// saves it or CONFIG is opened again (1.8.5). A refresh after setup, a
+// workflow upload or REMOVE keeps those changes on screen until SAVE.
+let _comfyEdited = false;
+
 function _comfyShow(data) {
   comfyStatus = data;
   if (typeof pictureShowButton === 'function') { try { pictureShowButton(data); } catch (e) {} }
   const f = _comfyEls();
   const editable = !!data.editable;
-  if (f.enabled) f.enabled.checked = !!data.enabled;
-  if (f.url) f.url.value = data.url || '';
+  const keep = _comfyEdited && editable;
+  if (!keep) _comfyEdited = false;
+  if (!keep) {
+    if (f.enabled) f.enabled.checked = !!data.enabled;
+    if (f.url) f.url.value = data.url || '';
+    const m = data.mode === 'own' ? 'own' : 'gobbonet';
+    if (f.modeG) f.modeG.checked = m === 'gobbonet';
+    if (f.modeO) f.modeO.checked = m === 'own';
+  }
   const mode = data.mode === 'own' ? 'own' : 'gobbonet';
-  if (f.modeG) f.modeG.checked = mode === 'gobbonet';
-  if (f.modeO) f.modeO.checked = mode === 'own';
   // GobboNet's own ComfyUI: its models are known without starting it.
   if (mode === 'gobbonet' && data.installed) {
     _comfyCheckpoints = Array.isArray(data.checkpoints) ? data.checkpoints : [];
   }
-  _comfyFillCheckpoints(data.checkpoint || '');
+  _comfyFillCheckpoints(keep && f.ckpt ? f.ckpt.value : (data.checkpoint || ''));
+  _comfyFillPresets(keep && f.preset ? f.preset.value : '');
   _comfyShowWorkflow(data.workflow, data.checkpoint);
-  if (f.pause) f.pause.checked = !!data.pause_chat;
+  _comfyShowPresetProgress();
+  if (f.pause && !keep) f.pause.checked = !!data.pause_chat;
+  if (f.promptFrom && !keep) f.promptFrom.value = _comfyPromptFrom(data);
   _comfyShowPause(data);
-  for (const el of [f.enabled, f.url, f.ckpt, f.save, f.upload, f.reset, f.modeG, f.modeO, f.pause]) if (el) el.disabled = !editable;
+  for (const el of [f.enabled, f.url, f.ckpt, f.upload, f.reset, f.modeG, f.modeO, f.pause, f.promptFrom, f.preset, f.presetStop]) if (el) el.disabled = !editable;
   if (f.test) f.test.disabled = false;
   _comfyShowMode();
 }
@@ -200,17 +490,19 @@ function _comfyShowMode() {
   if (f.own) f.own.style.display = own ? '' : 'none';
   if (f.managed) f.managed.style.display = own ? 'none' : '';
   if (!own && COMFY_URL && !_comfySetup) loadComfySetup();
+  if (comfyStatus) _comfyFillPresets(f.preset ? f.preset.value : '');
 }
 
 function _comfyWire() {
   const f = _comfyEls();
-  if (!f.save || f.save.dataset.wired) return;
-  f.save.dataset.wired = '1';
-  f.save.addEventListener('click', () => saveComfySettings());
+  if (!f.test || f.test.dataset.wired) return;
+  f.test.dataset.wired = '1';
   f.test.addEventListener('click', () => testComfyConnection());
   f.upload.addEventListener('click', () => { if (f.file) { f.file.value = ''; f.file.click(); } });
   f.file.addEventListener('change', () => { if (f.file.files && f.file.files[0]) uploadComfyWorkflow(f.file.files[0]); });
   f.reset.addEventListener('click', () => resetComfyWorkflow());
+  if (f.preset) f.preset.addEventListener('change', () => _comfyShowPresetChoice());
+  if (f.presetStop) f.presetStop.addEventListener('click', () => stopComfyPresetDownload());
   for (const r of [f.modeG, f.modeO]) if (r) r.addEventListener('change', () => _comfyShowMode());
   if (f.starter) f.starter.addEventListener('change', () => _comfyShowPlan());
   if (f.setupBtn) f.setupBtn.addEventListener('click', () => startComfySetup());
@@ -223,16 +515,25 @@ function _comfyWire() {
     if (run && run.url) window.open(run.url, '_blank', 'noopener');
   });
   if (f.removeBtn) f.removeBtn.addEventListener('click', () => removeComfy());
+  // Last, so each field's own handler stays first.
+  for (const el of [f.enabled, f.url, f.ckpt, f.modeG, f.modeO, f.pause, f.promptFrom, f.preset]) {
+    if (!el) continue;
+    el.addEventListener('change', () => { _comfyEdited = true; });
+    el.addEventListener('input', () => { _comfyEdited = true; });
+  }
 }
 
+/** Fill CONFIG's ComfyUI box from the server. Opening CONFIG starts afresh. */
 async function loadComfyPanel() {
   const f = _comfyEls();
-  if (!f.save) return;
+  if (!f.enabled || !f.test) return;
   _comfyWire();
+  _comfyEdited = false;
   _comfyOutput(null);
   const off = (why) => {
-    for (const el of [f.enabled, f.url, f.ckpt, f.save, f.test, f.upload, f.reset, f.modeG, f.modeO,
-      f.setupBtn, f.repairBtn, f.startBtn, f.stopBtn, f.removeBtn, f.cancelBtn, f.starter, f.pause]) if (el) el.disabled = true;
+    for (const el of [f.enabled, f.url, f.ckpt, f.test, f.upload, f.reset, f.modeG, f.modeO,
+      f.setupBtn, f.repairBtn, f.startBtn, f.stopBtn, f.removeBtn, f.cancelBtn, f.starter, f.pause,
+      f.promptFrom, f.preset, f.presetStop]) if (el) el.disabled = true;
     _comfyStatusLine(why);
   };
   if (!COMFY_URL) {
@@ -253,9 +554,17 @@ async function loadComfyPanel() {
     _comfyShow(data);
     _comfyStatusLine(_comfyNotes(data));
     if (data.setup && data.setup.state === 'running') _comfyPollSetup();
+    if (data.preset_download && data.preset_download.state === 'running') _comfyPollPreset();
   } catch (e) {
     off('Could not reach the server to read ComfyUI’s settings.');
   }
+}
+
+/* What a picture's prompt is written from (comfyui_prompt_from, 1.8.5):
+   'card' (the character, the persona and the message) unless the server
+   says 'message'. An older server sends nothing, which is 'card'. */
+function _comfyPromptFrom(data) {
+  return data && data.prompt_from === 'message' ? 'message' : 'card';
 }
 
 function _comfyBody() {
@@ -266,14 +575,30 @@ function _comfyBody() {
     url: f.url ? f.url.value.trim() : '',
     checkpoint: f.ckpt ? f.ckpt.value : '',
     pause_chat: !!(f.pause && f.pause.checked),
+    prompt_from: f.promptFrom && f.promptFrom.value === 'message' ? 'message' : 'card',
   };
 }
 
-async function saveComfySettings() {
+/** True when the ComfyUI box differs from what the server has saved. */
+function comfyFormChanged() {
+  if (!comfyStatus) return false;
+  const b = _comfyBody();
+  return b.enabled !== !!comfyStatus.enabled
+    || b.mode !== (comfyStatus.mode === 'own' ? 'own' : 'gobbonet')
+    || b.url !== String(comfyStatus.url || '').trim()
+    || b.checkpoint !== (comfyStatus.checkpoint || '')
+    || b.pause_chat !== !!comfyStatus.pause_chat
+    || b.prompt_from !== _comfyPromptFrom(comfyStatus)
+    || _comfyPresetPending();
+}
+
+/** Save the ComfyUI box for every device. CONFIG's SAVE calls this (1.8.5
+ *  has no SAVE COMFYUI of its own). { test: true } tries ComfyUI straight
+ *  after, as TEST does. Resolves to { ok, error, data }. */
+async function saveComfySettings(opts) {
   const f = _comfyEls();
-  if (!f.save || !COMFY_URL) return;
+  if (!f.enabled || !COMFY_URL) return { ok: false, error: 'This page was not opened from the GobboNet server.' };
   const body = _comfyBody();
-  f.save.disabled = true;
   _comfyOutput(null);
   _comfyStatusLine('Saving…');
   try {
@@ -282,28 +607,66 @@ async function saveComfySettings() {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body)
     });
-    const data = await resp.json().catch(() => ({}));
+    let data = await resp.json().catch(() => ({}));
     if (!resp.ok) {
       // Nothing was saved; what is typed stays, so it can be corrected.
-      _comfyStatusLine(data.error || ('Could not save ComfyUI’s settings (error ' + resp.status + ').'), 'err');
-      return;
+      const error = data.error || ('Could not save ComfyUI’s settings (error ' + resp.status + ').');
+      _comfyStatusLine(error, 'err');
+      return { ok: false, error };
     }
+    // The list goes second, so a preset meets the mode just saved.
+    let pre = null;
+    if (_comfyPresetPending()) {
+      pre = await _comfySavePreset();
+      if (!pre.ok) {
+        _comfyShow(data);
+        _comfyStatusLine('Saved, but ' + pre.error, 'err');
+        return { ok: false, error: pre.error, data };
+      }
+      data = pre.data;
+    }
+    _comfyEdited = false;
     _comfyShow(data);
+    if (pre && pre.downloading) {
+      const p = _comfyPresetByKey(data.choice);
+      const name = p ? p.display : 'the preset';
+      _comfyStatusLine('Saved. Downloading ' + name + '’s files' + (p ? ' (' + comfySize(_comfyBytes(comfyPresetMissing(p))) + ')' : '') + '; pictures use it once that is done.', 'ok');
+      _comfyPollPreset();
+      return { ok: true, data, downloading: true, preset: name };
+    }
+    if (pre && pre.note) {
+      _comfyStatusLine('Saved, but its files were not downloaded: ' + pre.note, 'err');
+      return { ok: true, data, note: pre.note };
+    }
     if (!data.enabled) {
       _comfyStatusLine(('Saved: ComfyUI is off, so no pictures are asked for. ' + _comfyNotes(data)).trim(), 'ok');
-      return;
-    }
-    if (data.mode !== 'own' && !data.installed) {
+    } else if (data.mode !== 'own' && !data.installed) {
       _comfyStatusLine('Saved. Press SET UP COMFYUI above to download it; pictures work once that is done.', 'ok');
-      return;
+    } else if (opts && opts.test) {
+      await testComfyConnection('Saved. ');
+    } else {
+      _comfyStatusLine(('Saved. TEST checks that pictures will work. ' + _comfyNotes(data)).trim(), 'ok');
     }
-    // On: try it at once, so one press says whether pictures will work.
-    await testComfyConnection('Saved. ');
+    return { ok: true, data };
   } catch (e) {
     _comfyStatusLine('Could not reach the server.', 'err');
-  } finally {
-    f.save.disabled = !(comfyStatus && comfyStatus.editable);
+    return { ok: false, error: 'Could not reach the server.' };
   }
+}
+
+/** CONFIG's SAVE: save the ComfyUI box too when it was changed on the PC
+ *  GobboNet runs on, and say so if that fails, since CONFIG has closed. */
+async function comfySaveWithConfig() {
+  if (!COMFY_URL || !comfyStatus || !comfyStatus.editable || !comfyFormChanged()) return { ok: true, changed: false };
+  const res = await saveComfySettings();
+  const say = (msg, kind) => { try { if (typeof showModelSwitchToast === 'function') showModelSwitchToast(msg, kind, 6000); } catch (_) {} };
+  if (!res.ok) say('ComfyUI’s settings were not saved: ' + res.error, 'warn');
+  else if (res.downloading) say('ComfyUI saved. Downloading ' + res.preset + '’s files; CONFIG > Advanced > ComfyUI shows how far along.', 'info');
+  else if (res.note) say('ComfyUI saved, but the preset’s files were not downloaded: ' + res.note, 'warn');
+  else if (res.data && res.data.enabled && res.data.mode !== 'own' && !res.data.installed) {
+    say('ComfyUI saved. Press SET UP COMFYUI in CONFIG > Advanced > ComfyUI to download it.', 'info');
+  }
+  return Object.assign({ changed: true }, res);
 }
 
 /* What TEST found, for a person: the status line and the details. */
@@ -340,7 +703,7 @@ async function testComfyConnection(prefix) {
   if (!COMFY_URL || !f.test) return;
   const editable = !!(comfyStatus && comfyStatus.editable);
   const body = editable ? _comfyBody() : null;
-  if (body) { delete body.enabled; delete body.pause_chat; }
+  if (body) { delete body.enabled; delete body.pause_chat; delete body.prompt_from; }
   f.test.disabled = true;
   _comfyOutput(null);
   _comfyStatusLine((prefix || '') + (body && body.mode === 'own' ? 'Testing ComfyUI…' : 'Testing ComfyUI, starting it first if it is not running (that can take a minute)…'));
@@ -398,7 +761,11 @@ async function uploadComfyWorkflow(file) {
       _comfyStatusLine(data.error || ('The workflow could not be used (error ' + resp.status + ').'), 'err');
       return;
     }
+    const f = _comfyEls();
+    if (f.preset) f.preset.value = 'uploaded';
     _comfyShow(data);
+    if (f.preset) f.preset.value = data.choice || 'uploaded';
+    _comfyShowPresetChoice();
     _comfyStatusLine('Using your workflow, for every device. Press TEST to check that ComfyUI has every node it needs.', 'ok');
   } catch (e) {
     _comfyStatusLine('Could not reach the server.', 'err');
@@ -412,11 +779,16 @@ async function resetComfyWorkflow() {
     const resp = await fetch(COMFY_URL + '/workflow', { method: 'DELETE' });
     const data = await resp.json().catch(() => ({}));
     if (!resp.ok) {
-      _comfyStatusLine(data.error || ('Could not go back to the built-in workflow (error ' + resp.status + ').'), 'err');
+      _comfyStatusLine(data.error || ('Could not remove your workflow (error ' + resp.status + ').'), 'err');
       return;
     }
+    const f = _comfyEls();
+    const wasYours = f.preset && f.preset.value === 'uploaded';
     _comfyShow(data);
-    _comfyStatusLine('Back to the built-in workflow. Your file was removed from GobboNet’s data folder.', 'ok');
+    if (wasYours && f.preset) { f.preset.value = data.choice || 'builtin'; _comfyShowPresetChoice(); }
+    const now = _comfyPresetByKey(data.choice);
+    _comfyStatusLine('Your workflow was removed from GobboNet’s data folder. Pictures now use ' +
+      (now ? now.display : 'the built-in workflow') + '.', 'ok');
   } catch (e) {
     _comfyStatusLine('Could not reach the server.', 'err');
   }
@@ -621,6 +993,7 @@ async function loadComfySetup(quiet) {
     _comfySetup = data;
     _comfyFillStarters(data.plan || {});
     _comfyShowPlan();
+    if (comfyStatus) _comfyShowPresetChoice(); // the card's memory is known now
     if (data.progress && data.progress.state === 'running') _comfyPollSetup();
     return data;
   } catch (e) {

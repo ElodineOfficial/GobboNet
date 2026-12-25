@@ -406,7 +406,6 @@ function renderMessages() {
     if (!isGenerating) {
       if (isUser) {
         actionsHtml = `
-          <button class="msg-action-btn btn-branch" onclick="forkAt(${i})" title="Branch conversation from here">⑂ Branch</button>
           <button class="msg-action-btn btn-edit" onclick="editMessage(${i})" title="Edit">Edit</button>
           <button class="msg-action-btn btn-delete" onclick="deleteMessage(${i})" title="Delete">Del</button>
           <button class="msg-action-btn" onclick="copyMessage(${i})" title="Copy">Copy</button>`;
@@ -432,7 +431,6 @@ function renderMessages() {
         }
       } else {
         actionsHtml = `
-          <button class="msg-action-btn btn-branch" onclick="forkAt(${i})" title="Branch from this reply — start a new thread that keeps this reply as its last AI turn, then pick up fresh">⑂ Branch</button>
           <button class="msg-action-btn btn-edit" onclick="editMessage(${i})" title="Edit">Edit</button>
           <button class="msg-action-btn" onclick="copyMessage(${i})" title="Copy">Copy</button>
           <button class="msg-action-btn btn-delete" onclick="deleteMessage(${i})" title="Delete">Del</button>`;
@@ -459,6 +457,21 @@ function renderMessages() {
           actionsHtml += `\n          <button class="msg-action-btn btn-reroll" onclick="rerollMessage()" title="Regenerate (keeps the current response as a variant you can flip back to)">Reroll</button>`;
         }
       }
+      // 1.8.5: ⑂ Branch, 🎨 Picture and 🔊 Listen sit in a small ▾ menu at
+      // the end of the row (js/36-msg-menu.js), so the row keeps to Edit,
+      // Copy, Del and Reroll. 🎨 Picture shows only while ComfyUI is on
+      // (pictureCanMake, js/32-pictures.js), and 🔊 Listen only on a
+      // character's reply once Kokoro is set up (js/34-voice.js).
+      const moreItems = [{
+        kind: 'branch', cls: 'btn-branch', label: '⑂ Branch',
+        title: isUser ? 'Branch conversation from here'
+          : 'Branch from this reply — start a new thread that keeps this reply as its last AI turn, then pick up fresh',
+      }];
+      if (typeof pictureCanMake === 'function' && pictureCanMake() && String(m.content || '').trim()) {
+        moreItems.push({ kind: 'picture', cls: 'btn-picture', label: '🎨 Picture', title: 'Make a picture of this message and the character card' });
+      }
+      if (typeof voiceMenuItem === 'function') { const v = voiceMenuItem(m, i); if (v) moreItems.push(v); }
+      if (typeof msgMenuHtml === 'function') actionsHtml += msgMenuHtml(i, moreItems);
     }
 
     if (isEditing) {
@@ -1122,6 +1135,7 @@ function updateInputState() {
   const inputArea = document.querySelector('.input-area');
   const contextInfo = document.getElementById('context-info');
   if (inputArea)   inputArea.style.display   = hasThread ? '' : 'none';
+  if (!hasThread && typeof inputMenuClose === 'function') inputMenuClose(false);
   if (contextInfo) contextInfo.style.display = hasThread ? '' : 'none';
   // The cast-mismatch strip is not touched here. It is a live region that has
   // to stay in the DOM and unhidden to work at all, and an empty one occupies

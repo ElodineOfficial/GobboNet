@@ -234,6 +234,10 @@ func (s *Server) comfySetupRoute(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteJSON(w, r, http.StatusOK, s.comfySetupView(r, false))
 		return
 	}
+	if s.comfy.PresetDownloadStatus().State == comfy.SetupRunning {
+		httpx.Error(w, r, http.StatusConflict, "A preset's files are downloading; wait for that or stop it first.")
+		return
+	}
 	// A running ComfyUI has its files open; setting up again replaces them.
 	s.dropComfyRunner()
 	gpu := s.comfyGPU()
@@ -347,6 +351,10 @@ func (s *Server) comfyRemoveRoute(w http.ResponseWriter, r *http.Request) {
 	}
 	if s.comfy.SetupRunning() {
 		httpx.Error(w, r, http.StatusConflict, "ComfyUI is being set up; cancel that first.")
+		return
+	}
+	if s.comfy.PresetDownloadStatus().State == comfy.SetupRunning {
+		httpx.Error(w, r, http.StatusConflict, "A preset's files are downloading; stop that first.")
 		return
 	}
 	s.dropComfyRunner()

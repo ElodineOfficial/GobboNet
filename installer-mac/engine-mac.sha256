@@ -1,0 +1,7 @@
+# llama.cpp's Mac builds, taken from the release's own downloads on 22 December
+# 2026. The build has to be the one ../engine.sha256 names; build-mac.sh
+# refuses anything else. arm64 runs on the graphics chip through Metal; x64 has
+# no Metal and runs on the processor. Both need macOS 13.3.
+MAC_LLAMA_BUILD=b12977
+MAC_ARM64_SHA256=3eca6041c3a4e1a42c56136c34b88c55f5dc52028b8947f3e688548de1d7b1c9
+MAC_X64_SHA256=3c8fd1a9910907f13bb47481499222bad2ad47d23772347cb1c16663ace83a0f

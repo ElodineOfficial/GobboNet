@@ -50,12 +50,12 @@ console.log('\n=== this device\'s switch ===');
 {
   const p = page();
   p.ctx.showSearchSwitch();
-  ok(p.ctx.on() === false && !p.btn.classList.contains('active') && p.attrs['aria-pressed'] === 'false',
+  ok(p.ctx.on() === false && !p.btn.classList.contains('active') && p.attrs['aria-checked'] === 'false',
      'a device that never switched it on: off, and the button says so');
   ok(/off on this device/.test(p.btn.title), 'its title says it is this device\'s', p.btn.title);
   p.ctx.toggleSearch();
   ok(p.ctx.on() === true && p.store['gobbonet.webSearch'] === 'on', 'switched on here: kept in this browser');
-  ok(p.btn.classList.contains('active') && p.attrs['aria-pressed'] === 'true' && /ON on this device/.test(p.btn.title),
+  ok(p.btn.classList.contains('active') && p.attrs['aria-checked'] === 'true' && /ON on this device/.test(p.btn.title),
      'and the button shows it at once');
   ok(p.ctx.state.searchEnabled === false && p.saves() === 0, 'nothing is written to the shared state');
   p.ctx.toggleSearch();
@@ -95,10 +95,11 @@ console.log('\n=== what another device says is ignored ===');
 console.log('\n=== the page ===');
 {
   const HTML = read('chat.html');
-  ok(/id="search-toggle" onclick="toggleSearch\(\)" title="Web search is off on this device\.[^"]*" aria-pressed="false">/.test(HTML),
-     'the button starts off, and says it is this device\'s');
+  ok(/id="search-toggle" onclick="toggleSearch\(\)" title="Web search is off on this device\.[^"]*" role="menuitemcheckbox" aria-checked="false">/.test(HTML),
+     'the switch starts off, and says it is this device\'s (1.8.5: a checkbox in the input bar\'s menu)');
+  ok(/id="search-toggle-state" aria-hidden="true">OFF</.test(HTML), 'and its row says OFF');
   const CHARS = read('default-characters.json');
-  ok(/Web search: 🔍 by the input \(per device\)/.test(CHARS), 'the Gobbonet Informant says it is per device');
+  ok(/Web search: 🔍 in the ▲ menu beside Send \(per device\)/.test(CHARS), 'the Gobbonet Informant says it is per device');
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);

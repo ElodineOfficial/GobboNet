@@ -1,0 +1,12 @@
+{
+  "id": "palette-rainbow-connection",
+  "name": "Palette // Rainbow Connection",
+  "version": "1.2.3",
+  "order": 1,
+  "author": "Dae (DaeNight)",
+  "description": "A clean one-colour look, pink out of the box, in dark, light, pastel or vivid. Comes with Palette Picker 1.0: a PALETTE tab on the right edge to pick any colour and strength.",
+  "files": [
+    "Palette-Rainbow-Connection-v1.2.3.css",
+    "Palette-Picker-v1.0.js"
+  ]
+}

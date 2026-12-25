@@ -80,6 +80,28 @@ type Settings struct {
 	// PauseChat unloads the chat model while a picture is made, so ComfyUI
 	// has the whole graphics card (comfyui_pause_chat, off by default).
 	PauseChat bool `json:"pause_chat"`
+	// PromptFrom is what a picture's prompt is written from (1.8.5):
+	// PromptFromCard, the character, the persona and the message, or
+	// PromptFromMessage, the message alone (comfyui_prompt_from).
+	PromptFrom string `json:"prompt_from"`
+}
+
+// What a picture's prompt is written from (comfyui_prompt_from).
+const (
+	PromptFromCard    = "card"
+	PromptFromMessage = "message"
+)
+
+// NormalizePromptFrom checks comfyui_prompt_from. Empty is the character,
+// the persona and the message, as before 1.8.5.
+func NormalizePromptFrom(raw string) (string, error) {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "", PromptFromCard:
+		return PromptFromCard, nil
+	case PromptFromMessage:
+		return PromptFromMessage, nil
+	}
+	return "", fmt.Errorf(`comfyui_prompt_from must be %q (the character, the persona and the message) or %q (only the message), not %q`, PromptFromCard, PromptFromMessage, raw)
 }
 
 // The stand-down bound, as config.go has it.
@@ -166,6 +188,9 @@ func Normalize(s Settings) (Settings, error) {
 	if s.Checkpoint, err = NormalizeCheckpoint(s.Checkpoint); err != nil {
 		return s, err
 	}
+	if s.PromptFrom, err = NormalizePromptFrom(s.PromptFrom); err != nil {
+		return s, err
+	}
 	return s, nil
 }
 
@@ -186,6 +211,10 @@ type Service struct {
 	// (picture.go).
 	picOnce  sync.Once
 	pictures *pictures
+
+	// A preset's files coming down (presets.go): one at a time.
+	presetOnce sync.Once
+	presetDL   *presetJob
 }
 
 // New makes the service. dataDir is GobboNet's data folder; the workflow is
@@ -269,6 +298,15 @@ func (s *Service) Workflow() Summary {
 	if path == "" {
 		return builtinSummary(s.Settings().Checkpoint)
 	}
+	switch c := s.Choice(); c {
+	case "":
+	case ChoiceBuiltin:
+		return builtinSummary(s.Settings().Checkpoint)
+	default:
+		if p, ok := PresetByKey(c); ok {
+			return s.presetSummary(p)
+		}
+	}
 	raw, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return builtinSummary(s.Settings().Checkpoint)
@@ -296,6 +334,15 @@ func (s *Service) LoadWorkflow() (Workflow, error) {
 	path := s.WorkflowPath()
 	if path == "" {
 		return nil, nil
+	}
+	switch c := s.Choice(); c {
+	case "":
+	case ChoiceBuiltin:
+		return nil, nil
+	default:
+		if p, ok := PresetByKey(c); ok {
+			return p.Workflow(), nil
+		}
 	}
 	raw, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
@@ -332,11 +379,14 @@ func (s *Service) SaveWorkflow(name string, raw []byte) (Summary, error) {
 		name = workflowFile
 	}
 	_ = writeAtomic(filepath.Join(s.dir, nameFile), []byte(name+"\n"))
+	// An upload is used straight away, whatever was chosen before.
+	s.clearChoice()
 	sum.Source, sum.Name = SourceUploaded, name
 	return sum, nil
 }
 
-// ResetWorkflow goes back to the built-in workflow.
+// ResetWorkflow removes the uploaded workflow. A preset chosen in the
+// meantime stays chosen; otherwise the built-in workflow is used again.
 func (s *Service) ResetWorkflow() error {
 	if s.dir == "" {
 		return nil

@@ -1,13 +1,146 @@
-GobboNet 1.8.4
+GobboNet 1.8.5
 
-1.8.4 is 1.8.3 with the changes below. Coming from 1.8.2 or earlier,
-everything under GOBBONET 1.8.3, GOBBONET 1.8.2, GOBBONET 1.8.1 and
-GOBBONET 1.8.0 further down is new to you as well. Details for each change
-are in docs/changelog/CHANGELOG-1.8.4-*.md, 1.8.3's in
+1.8.5 is 1.8.4 with the changes below. Coming from 1.8.3 or earlier,
+everything under GOBBONET 1.8.4, GOBBONET 1.8.3, GOBBONET 1.8.2,
+GOBBONET 1.8.1 and GOBBONET 1.8.0 further down is new to you as well.
+Details for each change are in docs/changelog/CHANGELOG-1.8.5-*.md, 1.8.4's
+in docs/changelog/CHANGELOG-1.8.4-*.md, 1.8.3's in
 docs/changelog/CHANGELOG-1.8.3-*.md, and 1.8.2's in
 docs/changelog/CHANGELOG-1.8.2-*.md.
 
-NEW IN 1.8.4
+NEW IN 1.8.5
+- GobboNet for Mac. GobboNet-1.8.5-mac.dmg is one download for Apple
+  silicon and Intel, macOS 13.3 or newer. The installer has the Windows
+  installer's look and pages. GobboNet then has a Dock icon: click it for
+  the chat, quit it to stop everything. The model list goes by the Mac's
+  own memory and says which model suits it, Open at Login is in the
+  GobboNet menu, and so is an uninstaller that asks before it touches your
+  models. On Apple silicon models run on the Mac's graphics; on an Intel
+  Mac they run on the processor, so pick a small one. It is the first
+  release for Mac, so please report what you find. MAC-START-HERE.md is
+  the guide.
+- Replies read aloud. CONFIG > Advanced > Voice: SET UP KOKORO says what
+  it downloads (about 200 MB) and the space it needs (about 440 MB), then
+  sets up Kokoro, a small voice model that runs on the PC's processor, in
+  GobboNet's own folder. It needs no graphics card, takes no memory from
+  the chat model or ComfyUI, and sends nothing anywhere. Pick a voice (41,
+  in seven languages), a speed, and whether the whole reply is read or only
+  the words in quotation marks; CONFIG's SAVE saves these with everything
+  else, and they stay after a restart. 🔊 Listen, in the ▾ menu on a character's
+  reply, reads that reply; Read replies aloud in the ▲ menu reads each new
+  reply as it finishes (off until you switch it on, on that device only).
+  Each character card can choose its own voice in the card editor.
+- BROWSE CARDS. CAST > BROWSE CARDS shows AI Character Cards or Character
+  Tavern, your pick, in a window inside GobboNet, with tabs to switch.
+  Download a card with the site's own button, then drop it on the bar
+  under the window or press IMPORT CARD; REVIEW IT opens it in the editor.
+  It is the site itself, with its own sign-in and rules; GobboNet sends
+  nothing to it and loads it only while the window is open.
+- Picture presets. CONFIG > Advanced > ComfyUI > Workflow is now a list:
+  the built-in workflow and four ready-made presets, each optional. Fast
+  SDXL (4 steps) and Fast SD 1.5 (LCM, fine on small cards and the CPU)
+  add a small speed-up file to a starter model; FLUX.2 klein 4B (about
+  8 GB of graphics memory) draws better pictures and lettering; Z-Image
+  Turbo (about 12 GB) is the most lifelike. Pick one and press SAVE:
+  GobboNet downloads what it lacks into its own ComfyUI, checking every
+  file, with a bar and STOP DOWNLOADING. Each says how much it downloads,
+  whether your card is big enough and its licence. With your own ComfyUI
+  the list shows which file goes in which models folder. MORE WORKFLOWS
+  opens ComfyUI's template library; your own upload stays in the list.
+- A picture of any message. While ComfyUI is on, every message, yours too,
+  has 🎨 Picture in its ▾ menu. It draws that one message with the
+  character card and your persona's description.
+- Write a picture's prompt from, in CONFIG > Advanced > ComfyUI: the
+  character, your persona and the message (the default, as before), or
+  only the message, which leaves the cards out and draws just what the
+  message says. SAVE at the bottom of CONFIG saves it.
+- Stopping and restarting on Linux and macOS. Closing GobboNet's terminal,
+  logging out or kill -QUIT used to end GobboNet and leave the chat model,
+  ComfyUI and Kokoro running on the graphics card. Now they stop first, as
+  with Ctrl+C. New commands: gobbonet stop and gobbonet restart, from any
+  terminal (./gobbonet stop in the ZIP's folder, ./GobboNet-*.AppImage stop
+  for the AppImage), for a GobboNet in the background or started from the
+  menu. Restart keeps the same window or launcher.
+- RESTART in CONFIG > Basics restarts GobboNet the same way from its own
+  page, on the PC it runs on; the page reloads when it is back.
+- THEMES in MODS: seven looks from GobboNet's theme contest come with
+  GobboNet, so they install with one click and no download. They are
+  listed in the viewers' ranking: 1st DaeNight (Palette // Rainbow
+  Connection with a colour picker, Gobbo Glamour, a theme maker, and Steal
+  Your Heart); a three-way tie for 2nd, Larck Drakengold (Game Boy),
+  Roguetinkerer (Light Mode) and Cringe (Sidebar Overhaul); 3rd Cyrus
+  (Gobbo Nosferatu). Each was checked for anything unsafe and fitted to
+  1.8.5 where it needed it (the ▲ menu, CONFIG's new sections, phones).
+  None of them loads anything from the internet: Gobbo Glamour's Google
+  Fonts were swapped for fonts already on your device. An installed theme
+  has its own switch under YOUR MODS; switch one off before trying
+  another.
+- MODS folds like CONFIG: every section (YOUR MODS, THEMES, ENDORSED MODS,
+  STYLESHEETS, SCRIPTS, CUSTOM MACROS, LOADED EXTENSIONS) opens and closes
+  from its heading and stays the way you left it on that device. LOADED
+  EXTENSIONS starts closed.
+- ENDORSED MODS rows no longer each have a "More about it" link: they all
+  went to the extras page, which OPEN THE EXTRAS PAGE already opens.
+- The character and persona lists fit a phone. The folder button is now a
+  small folder ▾ at the end of each row, after Del, and drops down the
+  folder list (no folder, each folder, a new one), like a message's ▾. On
+  a phone the buttons sit on their own line under the name.
+- CREDITS at the bottom of ABOUT: a section that opens and closes like
+  CONFIG's, thanking everyone who has helped build GobboNet, by name.
+- Gob Ross, a new default character for pictures. He knows how ComfyUI
+  works in GobboNet: setting it up, which workflow suits your graphics
+  card, sharing the card with the chat model, prompts and the common
+  errors, and says so when something is not in his notes. Add him from
+  DEFAULT CHARACTERS on the home screen.
+- Tidier message buttons. A message's row keeps Edit, Copy, Del (and
+  Reroll and ◀ ▶ where they apply); ⑂ Branch, 🎨 Picture and 🔊 Listen
+  are in a small ▾ menu at the end of the row. It drops down, or opens up
+  when there is no room below, and works from the keyboard.
+- One SAVE in CONFIG. SAVE at the bottom of CONFIG now saves the Voice
+  and ComfyUI boxes with everything else; SAVE VOICE and SAVE COMFYUI are
+  gone. Both are kept in config.toml, so they stay after a restart, and
+  only the PC GobboNet runs on can change them. TEST is still beside
+  ComfyUI to try it at once. A phone or another device can pick its own
+  voice and speed there; SAVE keeps them in that device's browser.
+- The buttons beside the message box fold into one menu: ▲ beside SEND
+  holds 💡 ideas, 🎨 Make a picture and 🔍 Web search (with ON or OFF).
+- The Gobbonet Informant knows 1.8.4 and 1.8.5: ComfyUI, its presets and Gob Ross,
+  folders in CAST, 💡, the editor's Standard and Advanced, voice and BROWSE
+  CARDS. If you
+  added it before, its tile on the home screen says UPDATE.
+- CONTRIBUTORS.md adds the people whose reports and pull requests shaped
+  1.5.8 through 1.7.9 and who were missing from it.
+
+FIXED IN 1.8.5
+- Approved mods never reached MODS. BROWSE ENDORSED MODS asked
+  goblincorps.com for a list that was never put up. It now reads
+  catalog.json, the list the extras page shows, and INSTALL takes each
+  mod's text from it, with nothing else downloaded.
+- After CHECK FOR UPDATES and RESTART NOW, the new AppImage ran the old
+  one's engine until GobboNet was closed and opened again. It now takes its
+  own engine as it starts; gobbonet doctor says when one is left over.
+- On Linux, Ctrl+C in GobboNet's terminal left the chat model running on the
+  graphics card, and closing the terminal sometimes did, when GobboNet was
+  started with the gobbonet command (the packages and the zip) or the
+  AppImage. Older releases do this too. If yours did: pkill llama-server.
+- Uninstalling left things behind: GobboNet's own ComfyUI with every picture
+  it drew from your chats, Kokoro, your mods, and a few small files. The
+  Windows uninstaller and gobbonet uninstall remove them now. The question
+  about downloaded models covers ComfyUI's picture models too, and No keeps
+  both. A ComfyUI you installed yourself is never touched. If you uninstalled
+  1.8.4 after setting ComfyUI up, what it left is in the comfyui folder in
+  .local/share/gobbonet in your user folder, and you can delete it.
+- The version is 1.8.5 everywhere: the page, the program, ABOUT, the
+  installer and the packages. The engine is still llama.cpp b12977.
+- On a phone, inside a chat, the status words at the top right (for
+  example STANDING DOWN), the dot and the lock ran off the right edge. The
+  model picker now gives up room first, the MODEL word is hidden there,
+  and the status words may take two short lines. The empty message box
+  shows "Type your message..." on one line instead of "Type your".
+
+GOBBONET 1.8.4
+
+NEW
 - Pictures with ComfyUI. CONFIG > Advanced > ComfyUI: SET UP COMFYUI shows
   what it will download for your graphics card, then downloads and sets up
   ComfyUI, PyTorch and a starter model into GobboNet's own folder, and
@@ -43,7 +176,7 @@ NEW IN 1.8.4
   Dae).
 - The RAG Storybook's "?" note ends with a worked example.
 
-FIXED IN 1.8.4
+FIXED
 - A chat saved with spaced-out JSON was refused its next message, with the
   chat said to have changed elsewhere (issue #75). The PC now reads and
   saves every chat in one compact form, so its version tag stays the same.
@@ -323,8 +456,8 @@ CHANGED
   and every documented build command works without the executable bit.
 
 WINDOWS UPDATE
-With the installer: close GobboNet and run GobboNetSetup-1_8_4.exe. It
-installs over your current copy (1.8.3 or older), keeps your models,
+With the installer: close GobboNet and run GobboNetSetup-1_8_5.exe. It
+installs over your current copy (1.8.4 or older), keeps your models,
 conversations and password, and deletes 1.7's old fileserver.ps1.
 With the zip: close GobboNet first (Windows cannot replace gobbonet.exe
 while it runs), then extract this complete update over the GobboNet
@@ -337,16 +470,17 @@ If you use GobboNet from your phone, run setup-lan.bat as Administrator
 once: it removes the URL reservation older versions made. From 1.8.2 on,
 ABOUT > CHECK FOR UPDATES does the update for you (1.8.0 and 1.8.1 cannot:
 update those by hand, once).
-The engine you have is kept either way. 1.8.4 pins b12977, which Qwen 4
-needs; every other model runs on the old one too. To take b12977, close
+The engine you have is kept either way. 1.8.5 pins b12977, as 1.8.4 did,
+which Qwen 4 needs; every other model runs on the old one too. To take b12977, close
 GobboNet, rename or delete the llama-cpp folder in the GobboNet folder, and
 start GobboNet: launch.bat downloads b12977 (about 300 MB) and checks it
 against engine.sha256.
 
 LINUX UPDATE
-With the .deb or the .rpm: close GobboNet and install the new package over
-the old one, sudo apt install ./gobbonet_1.8.4*_amd64.deb or
-sudo dnf install ./gobbonet-1.8.4-*.fedora.x86_64.rpm, from the folder you
+With the .deb or the .rpm: close GobboNet (pkill -x gobbonet; from 1.8.5
+on, gobbonet stop) and install the new package over the old one,
+sudo apt install ./gobbonet_1.8.5*_amd64.deb or
+sudo dnf install ./gobbonet-1.8.5-*.fedora.x86_64.rpm, from the folder you
 downloaded it to. Your settings, models and conversations are not part of the
 package, and stay. The packages and the AppImage carry b12977 themselves.
 With the zip: close GobboNet, replace the linux-amd64 folder with the one
@@ -360,6 +494,13 @@ on, ABOUT > CHECK FOR UPDATES updates the zip and the AppImage (1.8.0 and
 1.8.1 cannot: update those by hand, once). For the zip
 it replaces only the program, so on Fedora 45 or later extract a zip once to
 get openssl3 (the AppImage is replaced whole and has it).
+
+MAC UPDATE
+Open the new .dmg and run the installer in it over the old GobboNet. It
+closes GobboNet first and keeps your chats, models, settings and password.
+CHECK FOR UPDATES in ABOUT tells you when there is a new one and links the
+release page; it does not replace the app by itself, because a Mac will not
+open a signed app that was changed.
 
 FOR THE GIT REPOSITORY
 Extracting a zip cannot delete files, so a checkout updated that way keeps
@@ -404,6 +545,12 @@ top; the ones that make throwaway chats or characters remove them.
                                       Informant, the 1.8.1 fixes a page shows,
                                       and with GN_UPDATE_CHECK the update
                                       key; asks GitHub only then)
+1.8.5's checks are separate files, not in this zip: 1.8.5-version.js (the
+number on the page, the server and ABOUT, the Informant, the engine, and
+1.8.5's changes in the page), and one for each change, named after it:
+credits-check.js, informant-check.js, appimage-engine-check.js,
+mods-check.js, input-menu-check.js, comfy-pictures-check.js,
+kokoro-check.js, browse-cards-check.js and msg-menu-check.js.
 1.8.4's checks are separate files, not in this zip: 1.8.4-version.js (the
 number on the page, the server and ABOUT, the Informant, the engine, and
 1.8.4's changes in the page), and one for each change, named after it:
@@ -426,7 +573,19 @@ update parts of 1.8.0-update-button.js and 1.8.1-version.js: those expect
 1.8.0's signed updates, and fail there.
 
 VALIDATION
-For 1.8.4 (run on Linux x64, Go 1.25.0):
+For 1.8.5 (run on Linux x64, Go 1.25.0, engine b12977):
+- Go: every package with tests passes, also under -race for voice, the
+  config and the server; internal/version's check against the release tag
+  passes once v1.8.5 is tagged (docs/BUILDING.md). go vet clean for linux
+  and windows; the program builds for Windows, both Macs and Linux on ARM.
+- JavaScript: 97 of 97 suites. Python: 44 of 45; test-linux-onboarding.py
+  needs linux-amd64/gobbonet-launch to be executable, as for 1.8.4.
+- Kokoro was set up for real by this program on Linux x64 (11 seconds,
+  about 440 MB) and four voices, in English, Spanish and French, each made
+  a reply's sound in under a second on the processor.
+- The eight 1.8.5 zips, extracted in order over 1.8.4, give exactly this
+  tree. Each change's own checks are in its changelog, and 1.8.5-version.js
+  ran in a scripted page against this program built as 1.8.5.
 - Go: every package with tests passes, also under -race for ComfyUI, the
   server and the engine's supervisor; internal/version's check against the
   release tag passes once v1.8.4 is tagged (docs/BUILDING.md). go vet clean
@@ -473,7 +632,12 @@ For 1.8.2, whose changes are all in this zip too:
   downloaded from github.com matched the SHA-256 GitHub lists for it and
   the program in it said 1.8.1-go-f212b3c; a wrong SHA-256, and the same
   version again, were refused.
-1.8.4's installer and packages are built from this zip next. Until then,
+1.8.5's Windows installer and Linux packages, built from this zip's files and
+checked beside the official 1.8.3's, are in
+CHANGELOG-1.8.5-windows-installer.md, -linux-installer.md, -appimage.md and
+-fedora-installer.md. 1.8.4's are
+in CHANGELOG-1.8.4-windows-installer.md, -linux-installer.md,
+-fedora-installer.md and -appimage.md. Before them,
 1.8.2's Windows installer and Linux packages, built from 1.8.2's zip one at
 a time, with the engine pinned now (b12774); the programs in them were that
 zip's, stamped 1.8.2-go-nogit.20261204:
@@ -545,6 +709,22 @@ chat model answering in a group chat or through card tools. On Linux: a
 desktop (the .deb, .rpm and AppImage were installed and run in a container
 and in Fedora root filesystems, with the browser driven headless), and
 SELinux.
+For 1.8.5: a real Mac. The Mac installer and app were built on Linux; their
+pages, installing, updating, first run and uninstalling ran there against a
+stand-in app, and the disk image, programs and signatures were checked file
+by file, but the windows, the Dock, Metal and macOS's own warnings were not
+(CHANGELOG-1.8.5-mac.md). Windows itself (the program was built for it, and
+the installer ran under Wine). So Kokoro on both (its setup is tested with
+stand-in downloads); BROWSE
+CARDS in a real browser (Node tests with a stand-in page here, and the two
+sites were read to see that they allow being shown in a window;
+browse-cards-check.js opens it on your PC); the AppImage's engine switch
+through a real update (stand-in mounts here); the program fetching
+catalog.json from goblincorps.com itself (its format was read from the site,
+and the tests use a copy); each message's ▾ menu in a real browser (Node
+tests and a scripted page here, which draw no layout, so whether it opens
+up or down was tested with stand-in sizes; msg-menu-check.js opens it on
+your PC).
 For 1.8.4: Windows and macOS (the program was built for them, not run); a
 real ComfyUI, a real graphics card and a real chat model (stand-ins for
 ComfyUI and llama-server here, so how long a picture takes and how much

@@ -62,7 +62,7 @@ func (s *Server) handleModList(w http.ResponseWriter, r *http.Request) {
 	resp := map[string]any{
 		"url":       s.cfg.ModListURL,
 		"canManage": fromThisPC(r),
-		"page":      "https://goblincorps.com/gobbonet_extras",
+		"page":      mods.ExtrasPage,
 		"mods":      []modListRow{},
 	}
 	if s.cfg.ModListURL == "" {

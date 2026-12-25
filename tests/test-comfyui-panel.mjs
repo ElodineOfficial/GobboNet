@@ -37,12 +37,15 @@ console.log('\n=== A. the page ===');
   ok(group > HTML.indexOf('id="mcp-group"') && group < HTML.indexOf('id="config-file-group"'), 'after MCP Servers, before the config file');
   const box = HTML.slice(group, HTML.indexOf('id="config-file-group"'));
   for (const id of ['set-comfy-enabled', 'set-comfy-url', 'comfy-workflow-summary', 'comfy-wf-upload', 'comfy-wf-reset', 'comfy-wf-file',
-    'set-comfy-checkpoint', 'comfy-save', 'comfy-test', 'comfy-status', 'comfy-test-output',
+    'set-comfy-checkpoint', 'comfy-test', 'comfy-status', 'comfy-test-output',
     'set-comfy-mode-gobbonet', 'set-comfy-mode-own', 'comfy-managed', 'comfy-own', 'comfy-setup-info', 'comfy-starter',
     'comfy-progress', 'comfy-progress-bar', 'comfy-setup-btn', 'comfy-cancel-btn', 'comfy-start-btn', 'comfy-stop-btn',
     'comfy-open-btn', 'comfy-repair-btn', 'comfy-remove-btn', 'comfy-setup-status']) {
     ok(box.includes('id="' + id + '"'), 'it holds #' + id);
   }
+  ok(!box.includes('id="comfy-save"') && !/SAVE COMFYUI/.test(box) && /SAVE at the bottom of CONFIG saves these/.test(box), 'there is no SAVE COMFYUI: CONFIG\'s SAVE saves the box');
+  const saveFn = CARDS.slice(CARDS.indexOf('function saveSettings()'), CARDS.indexOf('function previewAvatarScale'));
+  ok(/comfySaveWithConfig\(\)/.test(saveFn), 'CONFIG\'s SAVE saves the ComfyUI box too');
   ok(/id="comfy-wf-file" accept="\.json,application\/json" hidden/.test(box), 'the file picker takes JSON and is hidden behind its button');
   ok(/aria-describedby="tip-comfy"/.test(box) && /class="tip-body" id="tip-comfy" hidden/.test(box), 'its ? opens a note, as every box does');
   ok(/Export \(API\)/.test(box) && /\(Prompt\)/.test(box) && /comfyui_enabled/.test(box), 'the note says how to export a workflow, how to mark the prompt, and the config keys');
@@ -72,6 +75,7 @@ function el(id) {
     appendChild(c) { this.children.push(c); return c; },
     append(...xs) { for (const x of xs) { this.children.push(x); this._t = (this._t || '') + (typeof x === 'string' ? x : x.textContent); } },
     setAttribute(k, v) { this.attrs[k] = String(v); },
+    removeAttribute(k) { delete this.attrs[k]; delete this.href; },
     get options() { return this.children; },
     click() { this.clicks++; (this.listeners.click || []).forEach(f => f({})); },
   };
@@ -84,11 +88,15 @@ function el(id) {
 
 function makePage(served = true) {
   const ids = ['set-comfy-enabled', 'set-comfy-url', 'set-comfy-checkpoint', 'comfy-ckpt-row', 'comfy-ckpt-hint', 'comfy-workflow-summary',
-    'comfy-wf-upload', 'comfy-wf-reset', 'comfy-wf-file', 'comfy-save', 'comfy-test', 'comfy-status', 'comfy-test-output',
+    'comfy-wf-upload', 'comfy-wf-reset', 'comfy-wf-file', 'comfy-test', 'comfy-status', 'comfy-test-output',
     'set-comfy-mode-gobbonet', 'set-comfy-mode-own', 'comfy-managed', 'comfy-own', 'comfy-setup-info', 'comfy-starter-row',
     'comfy-starter', 'comfy-starter-hint', 'comfy-progress', 'comfy-progress-label', 'comfy-progress-bar', 'comfy-progress-msg',
     'comfy-setup-btn', 'comfy-cancel-btn', 'comfy-start-btn', 'comfy-stop-btn', 'comfy-open-btn', 'comfy-repair-btn',
     'comfy-remove-btn', 'comfy-setup-status'];
+  // 1.8.5: the presets. A page with only the 1.8.4 ids (served=old) still works.
+  if (served !== 'no-presets') ids.push('comfy-preset', 'comfy-preset-hint', 'comfy-preset-files', 'comfy-preset-progress',
+    'comfy-preset-progress-label', 'comfy-preset-progress-bar', 'comfy-preset-progress-msg', 'comfy-preset-stop', 'comfy-more',
+    'set-comfy-prompt-from');
   const els = Object.fromEntries(ids.map(id => [id, el(id)]));
   const calls = [];
   const confirms = [];
@@ -99,7 +107,7 @@ function makePage(served = true) {
     setInterval: (f) => setInterval(f, 5), clearInterval,
     confirm: (q) => { confirms.push(q); return ctx.answers.length ? ctx.answers.shift() : true; },
     answers: [],
-    IS_SERVED: served,
+    IS_SERVED: !!served,
     window: { location: { origin: 'http://127.0.0.1:8080' }, open: (u) => opened.push(u) },
     document: {
       getElementById: (id) => els[id] || null,
@@ -171,7 +179,7 @@ await (async () => {
   {
     const { ctx, els, calls } = makePage(false);
     await ctx.loadComfyPanel();
-    ok(calls.length === 0 && els['comfy-save'].disabled && els['comfy-test'].disabled && /Opened from a file/.test(els['comfy-status'].textContent),
+    ok(calls.length === 0 && els['set-comfy-enabled'].disabled && els['comfy-test'].disabled && /Opened from a file/.test(els['comfy-status'].textContent),
        'opened as a file, the box is off and says why');
   }
   // An older server.
@@ -188,13 +196,17 @@ await (async () => {
     await p.ctx.loadComfyPanel();
     const e = p.els;
     ok(e['set-comfy-enabled'].checked && e['set-comfy-url'].value === 'http://192.168.1.10:8188', 'the saved settings are shown');
-    ok(['set-comfy-enabled', 'set-comfy-url', 'set-comfy-checkpoint', 'comfy-save', 'comfy-wf-upload'].every(id => e[id].disabled) && !e['comfy-test'].disabled,
+    ok(['set-comfy-enabled', 'set-comfy-url', 'set-comfy-checkpoint', 'comfy-wf-upload'].every(id => e[id].disabled) && !e['comfy-test'].disabled,
        'nothing can be changed from another device, but TEST can be pressed');
     ok(/set up on the PC GobboNet runs on/.test(e['comfy-status'].textContent), 'and it says where to change them');
     eq(p.opts(), ['', 'juggernautXL.safetensors'], 'the saved model is in the list before any TEST');
     await p.ctx.testComfyConnection();
     const t = p.calls.find(c => c.url.endsWith('/comfy/test'));
     eq(t.body, '', 'TEST from a phone sends nothing: the server tries what is saved');
+    e['set-comfy-url'].value = 'http://elsewhere:8188';
+    const n0 = p.calls.length;
+    const r0 = await p.ctx.comfySaveWithConfig();
+    ok(!r0.changed && p.calls.length === n0, "a phone's CONFIG SAVE never sends ComfyUI's settings");
   }
   // On this PC: SAVE with ComfyUI on runs TEST straight after.
   {
@@ -204,15 +216,25 @@ await (async () => {
     p.routes['POST /comfy/test'] = [200, testOK];
     await p.ctx.loadComfyPanel();
     const e = p.els;
-    ok(!e['comfy-save'].disabled && !e['set-comfy-url'].disabled && e['comfy-wf-reset'].style.display === 'none' && e['comfy-ckpt-row'].style.display === '',
+    ok(!e['set-comfy-url'].disabled && e['comfy-wf-reset'].style.display === 'none' && e['comfy-ckpt-row'].style.display === '',
        'on this PC everything can be changed; with the built-in workflow, its model can be chosen and there is nothing to reset');
+    let rc = await p.ctx.comfySaveWithConfig();
+    ok(rc.ok && !rc.changed && !p.calls.some(c => c.url.endsWith('/comfy/settings')), "CONFIG's SAVE with the box untouched sends nothing");
     e['set-comfy-enabled'].checked = true;
     e['set-comfy-url'].value = '  127.0.0.1:8188 ';
-    e['comfy-save'].click();
-    await new Promise(r => setTimeout(r, 0));
-    await new Promise(r => setTimeout(r, 0));
+    e['set-comfy-url'].listeners.input[0]();
+    ok(p.ctx.comfyFormChanged(), 'a changed box is seen as changed');
+    // A workflow upload refreshes the box; what was typed stays.
+    p.routes['POST /comfy/workflow'] = [200, status()];
+    await p.ctx.uploadComfyWorkflow({ name: 'w.json', size: 10, text: async () => '{}' });
+    ok(e['set-comfy-enabled'].checked && e['set-comfy-url'].value === '  127.0.0.1:8188 ', 'a refresh keeps what was changed but not saved');
+    rc = await p.ctx.comfySaveWithConfig();
+    ok(rc.ok && rc.changed && !p.calls.some(c => c.url.endsWith('/comfy/test')), "CONFIG's SAVE saves the changed box, and does not start ComfyUI to test it");
+    ok(!p.ctx.comfyFormChanged(), 'after which nothing is left unsaved');
+    p.calls.length = 0;
+    await p.ctx.saveComfySettings({ test: true });
     const save = p.calls.find(c => c.url.endsWith('/comfy/settings'));
-    eq(JSON.parse(save.body), { enabled: true, mode: 'own', url: '127.0.0.1:8188', checkpoint: '', pause_chat: false }, 'SAVE sends what is in the box');
+    eq(JSON.parse(save.body), { enabled: true, mode: 'own', url: '127.0.0.1:8188', checkpoint: '', pause_chat: false, prompt_from: 'card' }, 'SAVE sends what is in the box');
     const test = p.calls.find(c => c.url.endsWith('/comfy/test'));
     ok(test && p.calls.indexOf(test) > p.calls.indexOf(save), 'and then tests it');
     eq(JSON.parse(test.body), { mode: 'own', url: '127.0.0.1:8188', checkpoint: '' }, 'TEST on this PC tries what is typed, not whether it is on');
@@ -220,7 +242,6 @@ await (async () => {
     eq(p.opts(), ['', 'dreamshaper_8.safetensors', 'juggernautXL.safetensors'], 'TEST fills the model list from ComfyUI');
     ok(/ComfyUI has 2 models/.test(e['comfy-ckpt-hint'].textContent), 'and says how many it has');
     ok(e['comfy-test-output'].style.display === 'block' && /Graphics: NVIDIA/.test(e['comfy-test-output'].textContent), 'the details are shown under it');
-    ok(!e['comfy-save'].disabled, 'SAVE can be pressed again');
 
     // Switched off: no TEST.
     const n = p.calls.length;
@@ -260,19 +281,21 @@ await (async () => {
        'a workflow saved from the editor is refused with how to export it, and the built-in one stays');
     const up = p.calls.filter(c => c.url.endsWith('/comfy/workflow')).pop();
     eq(JSON.parse(up.body), { name: 'editor.json', text: '{"nodes":[],"links":[]}' }, 'the file goes to the server by name and text');
-    p.routes['POST /comfy/workflow'] = [200, status({ workflow: userWF })];
+    p.routes['POST /comfy/workflow'] = [200, status({ workflow: userWF, uploaded_name: 'my flux.json', choice: 'uploaded' })];
     await p.ctx.uploadComfyWorkflow({ name: 'my flux.json', size: 4000, text: async () => '{}' });
     ok(/^Yours: my flux\.json/.test(e['comfy-workflow-summary'].textContent) && e['comfy-ckpt-row'].style.display === 'none' && e['comfy-wf-reset'].style.display === '',
        'an uploaded workflow is summarised; it names its own model, and can be reset');
+    ok(e['comfy-preset'].value === 'uploaded', 'an upload is chosen in the Workflow list at once');
     ok(/Press TEST/.test(e['comfy-status'].textContent), 'and TEST is suggested, to check the nodes');
     const n = p.calls.length;
     await p.ctx.uploadComfyWorkflow({ name: 'huge.json', size: 5 * 1024 * 1024, text: async () => '' });
     ok(p.calls.length === n && /larger than 4 MB/.test(e['comfy-status'].textContent), 'a file too large is never sent');
-    p.routes['DELETE /comfy/workflow'] = [200, status()];
+    p.routes['DELETE /comfy/workflow'] = [200, status({ choice: 'builtin' })];
     e['comfy-wf-reset'].click();
     await new Promise(r => setTimeout(r, 0));
     await new Promise(r => setTimeout(r, 0));
-    ok(/^Built-in/.test(e['comfy-workflow-summary'].textContent) && /Back to the built-in workflow/.test(e['comfy-status'].textContent), 'USE THE BUILT-IN ONE goes back to it');
+    ok(/^Built-in/.test(e['comfy-workflow-summary'].textContent) && /removed/.test(e['comfy-status'].textContent) && /built-in workflow/.test(e['comfy-status'].textContent)
+       && e['comfy-preset'].value === 'builtin' && e['comfy-wf-reset'].style.display === 'none', 'REMOVE MY WORKFLOW removes it, and the built-in one is used again');
   }
 })();
 
@@ -464,6 +487,164 @@ await (async () => {
     await own.ctx.loadComfyPanel();
     await tick();
     ok(!own.calls.some(c => c.url.includes('/comfy/setup')), 'the own mode never asks about a setup');
+  }
+})();
+
+console.log('\n=== E. presets (1.8.5) ===');
+await (async () => {
+  const until = async (cond) => { for (let i = 0; i < 400 && !cond(); i++) await new Promise(r => setTimeout(r, 5)); return cond(); };
+  const tick = async () => { for (let i = 0; i < 4; i++) await new Promise(r => setTimeout(r, 0)); };
+  const file = (name, folder, bytes, have) => ({ name, folder, bytes, license: 'Apache 2.0', license_url: 'https://example.invalid/apache',
+    url: 'https://example.invalid/' + name, sha256: 'ab'.repeat(32), ...(have ? { have: true } : {}) });
+  const presets = (have) => [
+    { key: 'fast-sdxl', display: 'Fast SDXL (4 steps)', about: 'SDXL in 4 steps.', min_vram_gb: 8, steps: 4, size: 1024,
+      files: [file('sd_xl_base_1.0.safetensors', 'checkpoints', 6938078334, true), file('sdxl_lightning_4step_lora.safetensors', 'loras', 393854592, have)] },
+    { key: 'fast-sd15', display: 'Fast SD 1.5 (LCM)', about: 'SD 1.5 in 6 steps.', min_vram_gb: 0, steps: 6, size: 512,
+      files: [file('v1-5-pruned-emaonly.safetensors', 'checkpoints', 4265146304, have)] },
+    { key: 'flux2-klein-4b', display: 'FLUX.2 klein 4B', about: 'Small FLUX.2.', min_vram_gb: 8, steps: 4, size: 1024,
+      files: [file('flux-2-klein-4b-fp8.safetensors', 'diffusion_models', 4070624520, have)] },
+    { key: 'z-image-turbo', display: 'Z-Image Turbo', about: 'The most lifelike.', min_vram_gb: 16, steps: 8, size: 1024,
+      files: [file('z_image_turbo_bf16.safetensors', 'diffusion_models', 12309866400, have)] },
+  ];
+  const more = 'https://docs.example.invalid/templates';
+  const withPresets = (over = {}) => status({ presets: presets(false), choice: 'builtin', more_workflows_url: more, ...over });
+  const optValues = (e) => e['comfy-preset'].children.map(o => o.value);
+
+  // Your own ComfyUI: the list, the link, and which file goes where.
+  {
+    const p = makePage();
+    p.routes['GET /comfy/status'] = [200, withPresets()];
+    await p.ctx.loadComfyPanel();
+    const e = p.els;
+    eq(optValues(e), ['builtin', 'fast-sdxl', 'fast-sd15', 'flux2-klein-4b', 'z-image-turbo'], 'the built-in workflow and the four presets, in one list');
+    ok(e['comfy-preset'].value === 'builtin' && e['comfy-ckpt-row'].style.display === '', 'the built-in one is chosen, with its model row');
+    ok(e['comfy-more'].href === more && e['comfy-more'].style.display === '', 'MORE WORKFLOWS opens the page the server names');
+    ok(!p.ctx.comfyFormChanged(), 'nothing to save yet');
+    e['comfy-preset'].value = 'fast-sdxl';
+    e['comfy-preset'].listeners.change.forEach(f => f());
+    ok(e['comfy-ckpt-row'].style.display === 'none', 'a preset hides the model row: it brings its own');
+    ok(e['comfy-workflow-summary'].style.display === 'none', 'and the box stops describing the workflow in use until SAVE');
+    const hint = e['comfy-preset-hint'].textContent;
+    ok(/SDXL in 4 steps/.test(hint) && /8 GB of graphics memory/.test(hint) && /models folders/.test(hint) && /Licence: Apache 2\.0/.test(hint), 'its hint says what it is, what card it wants, and its licence', hint);
+    const files = e['comfy-preset-files'];
+    ok(files.style.display === '' && files.children.length === 2 && /^models\/loras\/sdxl_lightning/.test(files.children[1].textContent)
+       && files.children[1].children.some(c => c.href === 'https://example.invalid/sdxl_lightning_4step_lora.safetensors'), 'each file, its folder and where to get it', files.children.map(c => c.textContent));
+    ok(p.ctx.comfyFormChanged(), 'a new choice is something to SAVE');
+    p.routes['POST /comfy/settings'] = [200, withPresets()];
+    p.routes['POST /comfy/preset'] = (opts) => [200, { ...withPresets({ choice: JSON.parse(opts.body).choice }), downloading: false }];
+    p.routes['POST /comfy/test'] = [200, testOK];
+    const res = await p.ctx.saveComfySettings();
+    const order = p.calls.filter(c => c.method === 'POST').map(c => c.url.replace('http://127.0.0.1:8080', ''));
+    ok(res.ok && order[0] === '/comfy/settings' && order[1] === '/comfy/preset', 'SAVE saves the settings, then the choice', order);
+    eq(JSON.parse(p.calls.find(c => c.url.endsWith('/comfy/preset')).body), { choice: 'fast-sdxl' }, 'with the preset’s key');
+    ok(e['comfy-preset'].value === 'fast-sdxl' && !p.ctx.comfyFormChanged(), 'and it stays chosen, with nothing left to save');
+    ok(e['comfy-workflow-summary'].style.display === '', 'once saved, the box describes it again');
+    ok(!p.calls.some(c => c.method === 'DELETE'), 'your own ComfyUI is never downloaded into');
+  }
+
+  // GobboNet's ComfyUI: sizes, the card, the download and its end.
+  {
+    const p = makePage();
+    const base = { mode: 'gobbonet', enabled: true, installed: true };
+    p.routes['GET /comfy/status'] = [200, withPresets(base)];
+    p.routes['GET /comfy/setup'] = [200, { plan: { supported: true, gpu: { vram_gb: 12 }, installed: { comfyui_version: '0.48.2' } }, progress: { state: 'idle' }, editable: true }];
+    await p.ctx.loadComfyPanel();
+    await tick();
+    const e = p.els;
+    const label = (k) => e['comfy-preset'].children.find(o => o.value === k).textContent;
+    ok(/376 MB to download/.test(label('fast-sdxl')) && /11\.5 GB to download/.test(label('z-image-turbo')), 'each says how much is still to download', [label('fast-sdxl'), label('z-image-turbo')]);
+    e['comfy-preset'].value = 'z-image-turbo';
+    e['comfy-preset'].listeners.change.forEach(f => f());
+    ok(/16 GB of graphics memory and your card has 12 GB/.test(e['comfy-preset-hint'].textContent), 'a card too small for it is said plainly');
+    e['comfy-preset'].value = 'flux2-klein-4b';
+    e['comfy-preset'].listeners.change.forEach(f => f());
+    const hint = e['comfy-preset-hint'].textContent;
+    ok(/card’s 12 GB is enough/.test(hint) && /SAVE downloads 1 file \(3\.8 GB\)/.test(hint), 'one that fits says so, and what SAVE will download', hint);
+    ok(e['comfy-preset-files'].style.display === 'none', 'no file list: GobboNet puts them in place');
+    let dl = { state: 'running', preset: 'flux2-klein-4b', display: 'FLUX.2 klein 4B', file: 'flux-2-klein-4b-fp8.safetensors', done: 1073741824, total: 4070624520, percent: 26 };
+    p.routes['POST /comfy/settings'] = [200, withPresets(base)];
+    p.routes['POST /comfy/preset'] = [200, { ...withPresets({ ...base, choice: 'flux2-klein-4b', preset_download: dl }), downloading: true }];
+    p.routes['GET /comfy/status'] = () => [200, withPresets({ ...base, choice: 'flux2-klein-4b', preset_download: dl })];
+    const res = await p.ctx.saveComfySettings();
+    ok(res.ok && res.downloading && /Downloading FLUX\.2 klein 4B’s files/.test(e['comfy-status'].textContent), 'SAVE starts the download and says so', e['comfy-status'].textContent);
+    ok(e['comfy-preset-progress'].style.display === '' && /flux-2-klein-4b-fp8/.test(e['comfy-preset-progress-label'].textContent)
+       && /1\.0 GB of 3\.8 GB/.test(e['comfy-preset-progress-msg'].textContent), 'the bar shows which file and how far', e['comfy-preset-progress-msg'].textContent);
+    ok(!p.ctx.comfyFormChanged(), 'a download under way is not asked for again');
+    p.routes['DELETE /comfy/preset'] = [200, withPresets(base)];
+    e['comfy-preset-stop'].click();
+    await tick();
+    ok(p.calls.some(c => c.method === 'DELETE' && c.url.endsWith('/comfy/preset')), 'STOP DOWNLOADING asks the server to stop');
+    const done = presets(false);
+    done[2].files[0].have = true;
+    dl = { ...dl, state: 'done', percent: 100 };
+    p.routes['GET /comfy/status'] = () => [200, withPresets({ ...base, presets: done, choice: 'flux2-klein-4b', preset_download: dl })];
+    ok(await until(() => /ready for pictures/.test(e['comfy-status'].textContent)), 'when it ends, the box says it is ready', e['comfy-status'].textContent);
+    ok(e['comfy-preset-progress'].style.display === 'none' && /\(downloaded\)/.test(label('flux2-klein-4b')), 'the bar goes, and the preset is marked downloaded');
+  }
+
+  // A chosen preset missing files is downloaded again on SAVE; a failure says why.
+  {
+    const p = makePage();
+    const base = { mode: 'gobbonet', enabled: true, installed: true, choice: 'fast-sd15' };
+    p.routes['GET /comfy/status'] = [200, withPresets(base)];
+    p.routes['GET /comfy/setup'] = [200, { plan: { supported: true, installed: {} }, progress: { state: 'idle' }, editable: true }];
+    await p.ctx.loadComfyPanel();
+    await tick();
+    ok(p.ctx.comfyFormChanged(), 'a chosen preset still missing files has something for SAVE to do');
+    p.routes['POST /comfy/settings'] = [200, withPresets(base)];
+    p.routes['POST /comfy/preset'] = [200, { ...withPresets(base), downloading: false, note: 'There is not enough free space: it needs 4.5 GB.' }];
+    const res = await p.ctx.saveComfySettings();
+    ok(res.ok && /not enough free space/.test(e(p)['comfy-status'].textContent) && e(p)['comfy-status'].dataset.tone === 'err', 'no space: it says so in red');
+    function e(q) { return q.els; }
+  }
+
+  // From a phone the list can be read, not changed; a page with no address shows no link.
+  {
+    const p = makePage();
+    p.routes['GET /comfy/status'] = [200, withPresets({ editable: false, more_workflows_url: 'javascript:alert(1)' })];
+    await p.ctx.loadComfyPanel();
+    ok(p.els['comfy-preset'].disabled && p.els['comfy-preset-stop'].disabled, 'from a phone the list and STOP are read-only');
+    ok(p.els['comfy-more'].style.display === 'none' && !p.els['comfy-more'].href, 'only an https address becomes the link');
+  }
+
+  // An older page with no list still saves.
+  {
+    const p = makePage('no-presets');
+    p.routes['GET /comfy/status'] = [200, withPresets()];
+    await p.ctx.loadComfyPanel();
+    ok(!p.ctx.comfyFormChanged(), 'without the list, nothing to save is invented');
+  }
+})();
+
+console.log('\n=== F. what a picture\'s prompt is written from (1.8.5) ===');
+await (async () => {
+  {
+    const p = makePage();
+    p.routes['GET /comfy/status'] = [200, status()];
+    await p.ctx.loadComfyPanel();
+    const e = p.els;
+    ok(e['set-comfy-prompt-from'].value === 'card', 'a server that says nothing means the character, the persona and the message');
+    ok(!p.ctx.comfyFormChanged(), 'which is not an unsaved change');
+    e['set-comfy-prompt-from'].value = 'message';
+    e['set-comfy-prompt-from'].listeners.change[0]();
+    ok(p.ctx.comfyFormChanged(), 'choosing only the message is an unsaved change');
+    p.routes['POST /comfy/settings'] = (opts) => [200, status({ ...JSON.parse(opts.body) })];
+    const rc = await p.ctx.comfySaveWithConfig();
+    const save = p.calls.find(c => c.url.endsWith('/comfy/settings') && c.method === 'POST');
+    ok(rc.ok && save && JSON.parse(save.body).prompt_from === 'message', "CONFIG's SAVE sends it", save && save.body);
+    ok(!p.ctx.comfyFormChanged() && e['set-comfy-prompt-from'].value === 'message', 'and afterwards the box shows it, with nothing left unsaved');
+  }
+  {
+    const p = makePage();
+    p.routes['GET /comfy/status'] = [200, status({ prompt_from: 'message', editable: false })];
+    await p.ctx.loadComfyPanel();
+    ok(p.els['set-comfy-prompt-from'].value === 'message' && p.els['set-comfy-prompt-from'].disabled, 'another device sees what is saved, and cannot change it');
+  }
+  {
+    const p = makePage('no-presets');
+    p.routes['GET /comfy/status'] = [200, status()];
+    await p.ctx.loadComfyPanel();
+    ok(p.ctx._comfyBody().prompt_from === 'card' && !p.ctx.comfyFormChanged(), 'an older page without the switch still saves the default');
   }
 })();
 

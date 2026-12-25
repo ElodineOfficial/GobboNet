@@ -176,8 +176,12 @@ func (s *Server) handleConfigFile(w http.ResponseWriter, r *http.Request) {
 		log.Printf("[config] the MCP server settings apply now")
 	}
 	if s.applyComfyEdit(res) {
-		applied = append(applied, "comfyui_enabled", "comfyui_url", "comfyui_checkpoint", "comfyui_pause_chat")
+		applied = append(applied, "comfyui_enabled", "comfyui_url", "comfyui_checkpoint", "comfyui_pause_chat", "comfyui_prompt_from")
 		log.Printf("[config] the ComfyUI settings apply now")
+	}
+	if s.applyTTSEdit(res) {
+		applied = append(applied, "tts_enabled", "tts_voice", "tts_speed", "tts_read")
+		log.Printf("[config] the voice settings apply now")
 	}
 	if len(applied) > 0 {
 		out["applied_now"] = applied

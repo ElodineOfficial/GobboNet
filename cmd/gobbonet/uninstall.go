@@ -11,7 +11,11 @@ import (
 	"strings"
 
 	"github.com/ElodineOfficial/GobboNet/internal/autostart"
+	"github.com/ElodineOfficial/GobboNet/internal/catalog"
+	"github.com/ElodineOfficial/GobboNet/internal/comfy"
 	"github.com/ElodineOfficial/GobboNet/internal/config"
+	"github.com/ElodineOfficial/GobboNet/internal/mods"
+	"github.com/ElodineOfficial/GobboNet/internal/tts"
 	"golang.org/x/term"
 )
 
@@ -29,7 +33,9 @@ import (
 //     uninstaller learned this the hard way: it left state behind, and a
 //     reinstall found it and synced it straight back.
 //   - Models prompt. They are tens of gigabytes, slow to fetch, and the user's
-//     property.
+//     property. The picture models in GobboNet's own ComfyUI are models too
+//     (1.8.5); the rest of that ComfyUI, with the pictures it drew from the
+//     chats, goes with the conversations.
 //   - Browser storage gets mentioned, because no uninstaller can reach it.
 func cmdUninstall(argv []string) error {
 	fs := flag.NewFlagSet("gobbonet uninstall", flag.ContinueOnError)
@@ -37,6 +43,11 @@ func cmdUninstall(argv []string) error {
 	keepModels := fs.Bool("keep-models", false, "keep downloaded models")
 	removeModels := fs.Bool("remove-models", false, "remove downloaded models without asking")
 	yes := fs.Bool("yes", false, "do not prompt; implies keeping models unless -remove-models")
+	// The Windows uninstaller asks about models itself, and has its own models
+	// folder to delete; these two are how it includes ComfyUI's, which only
+	// this command can find (1.8.5).
+	removePictures := fs.Bool("remove-picture-models", false, "remove the models in GobboNet's ComfyUI without asking")
+	listPictures := fs.Bool("list-picture-models", false, "only print the folder of the models in GobboNet's ComfyUI, if there are any")
 	if err := fs.Parse(argv); err != nil {
 		return err
 	}
@@ -82,6 +93,14 @@ func cmdUninstall(argv []string) error {
 		}
 	}
 
+	pictureDir, pictureSize := comfy.PictureModels(dataDir)
+	if *listPictures {
+		if pictureDir != "" {
+			fmt.Println(pictureDir)
+		}
+		return nil
+	}
+
 	fmt.Println()
 	fmt.Println("  Removing GobboNet's user data.")
 	fmt.Println()
@@ -115,6 +134,11 @@ func cmdUninstall(argv []string) error {
 		// Recently deleted chats and the daily copies of each history (1.8.3,
 		// internal/state/recovery.go): conversations like the rest.
 		filepath.Join(dataDir, "recovery"),
+		// 1.8.5: the note `gobbonet stop` finds a running GobboNet by, left
+		// when it was killed, and the last model and mod lists fetched.
+		controlPath(dataDir),
+		filepath.Join(dataDir, catalog.CacheName),
+		filepath.Join(dataDir, mods.ListCacheName),
 	}
 	if profiles, err := filepath.Glob(filepath.Join(dataDir, "state-*.json*")); err == nil {
 		paths = append(paths, profiles...)
@@ -131,6 +155,18 @@ func cmdUninstall(argv []string) error {
 		}
 	}
 	fmt.Printf("  [OK] Conversations and job spool removed (%d paths).\n", removed)
+
+	// Mods, and Kokoro with its voices (1.8.5): both GobboNet's own folders.
+	if n, err := mods.Uninstall(filepath.Join(dataDir, "mods")); err != nil {
+		fmt.Printf("  [WARN] Could not remove all of your mods: %v\n", err)
+	} else if n > 0 {
+		fmt.Printf("  [OK] Mods removed (%d).\n", n)
+	}
+	if found, err := tts.Uninstall(dataDir); err != nil {
+		fmt.Printf("  [WARN] Could not remove all of Kokoro: %v\n", err)
+	} else if found {
+		fmt.Println("  [OK] Kokoro removed.")
+	}
 
 	// The login entry lives outside the config directory, so removing that
 	// directory would leave it behind — pointing at a binary that is about to
@@ -170,7 +206,14 @@ func cmdUninstall(argv []string) error {
 		modelsPresent = len(modelFilesIn(modelDir)) > 0
 	}
 
-	deleteModels := false
+	// The one question covers ComfyUI's models when both sets are GobboNet's
+	// own folders. A folder the user chose has a question of its own, about
+	// something narrower, so ComfyUI's are asked about after it.
+	pictures := ""
+	if pictureDir != "" {
+		pictures = fmt.Sprintf("%s (%s)", pictureDir, humanSize(pictureSize))
+	}
+	deleteModels, deletePictures, picturesAsked := false, false, false
 	switch {
 	case !modelsPresent:
 	case *removeModels:
@@ -182,6 +225,11 @@ func cmdUninstall(argv []string) error {
 		// user never agreed to lose is the one mistake here that cannot be
 		// undone by running the command again.
 		deleteModels = false
+	case own && pictureDir != "":
+		deleteModels = askYesNo(fmt.Sprintf(
+			"  Delete the downloaded models too? They are in\n    %s\n  and ComfyUI's picture models in\n    %s\n"+
+				"  These run to tens of gigabytes and are slow to fetch again. [y/N]: ", modelDir, pictures))
+		deletePictures, picturesAsked = deleteModels, true
 	case own:
 		deleteModels = askYesNo(fmt.Sprintf(
 			"  Delete the downloaded models in %s too?\n"+
@@ -193,6 +241,20 @@ func cmdUninstall(argv []string) error {
 	}
 
 	switch {
+	case pictureDir == "" || picturesAsked:
+	case *removeModels || *removePictures:
+		deletePictures = true
+	case *keepModels || *yes:
+		deletePictures = false
+	default:
+		deletePictures = askYesNo(fmt.Sprintf(
+			"  Delete ComfyUI's picture models in %s too?\n"+
+				"  They are slow to fetch again. [y/N]: ", pictures))
+	}
+
+	switch {
+	case !modelsPresent && pictureDir != "":
+		// Said below, with ComfyUI.
 	case !modelsPresent:
 		fmt.Println("  [OK] No downloaded models found.")
 	case deleteModels && own:
@@ -217,6 +279,23 @@ func cmdUninstall(argv []string) error {
 		}
 	default:
 		fmt.Printf("  [--] Models kept at %s\n", modelDir)
+	}
+
+	// GobboNet's own ComfyUI (1.8.4), which 1.8.4 left behind whole.
+	found, err := comfy.Uninstall(dataDir, deletePictures)
+	switch {
+	case err != nil:
+		fmt.Printf("  [WARN] Could not remove all of ComfyUI: %v\n", err)
+	case found:
+		fmt.Println("  [OK] ComfyUI and the pictures it kept removed.")
+	}
+	if pictureDir != "" {
+		if _, serr := os.Stat(pictureDir); serr != nil {
+			fmt.Println("  [OK] ComfyUI's picture models removed.")
+			pictureDir = ""
+		} else if !deletePictures {
+			fmt.Printf("  [--] ComfyUI's picture models kept at %s\n", pictureDir)
+		}
 	}
 
 	// GobboNet's own embedding model, which the Linux setup downloads into
@@ -264,6 +343,9 @@ func cmdUninstall(argv []string) error {
 	fmt.Println("  GobboNet's data is gone, and so are your conversations.")
 	if modelsPresent && !deleteModels {
 		fmt.Printf("  Your models were left where they were: %s\n", modelDir)
+	}
+	if pictureDir != "" {
+		fmt.Printf("  ComfyUI's picture models were left where they were: %s\n", pictureDir)
 	}
 	fmt.Println()
 	fmt.Println("  One copy remains that no uninstaller can reach: the browser's own")
@@ -447,6 +529,17 @@ func appImageOf(exe, appImage, appDir string) string {
 		return ""
 	}
 	return appImage
+}
+
+// humanSize is a folder's size for a question: "6.5 GB", "148 MB".
+func humanSize(n int64) string {
+	switch {
+	case n >= 1e9:
+		return fmt.Sprintf("%.1f GB", float64(n)/1e9)
+	case n >= 1e6:
+		return fmt.Sprintf("%.0f MB", float64(n)/1e6)
+	}
+	return "under 1 MB"
 }
 
 func askYesNo(prompt string) bool {

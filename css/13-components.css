@@ -1116,6 +1116,10 @@ input[type="range"]::-moz-range-thumb {
 /* ComfyUI's workflow summary (1.8.4, js/31-comfyui.js): one fact a line. */
 .comfy-workflow { font-size: 12px; line-height: 1.5; color: rgba(255,255,255,0.75); white-space: pre-line; }
 .comfy-workflow[data-tone="err"] { color: var(--red-neon); }
+/* 1.8.5 presets: the files to put in your own ComfyUI's models folders. */
+.comfy-preset-files { margin: 6px 0 0; padding-left: 18px; font-size: 12px; line-height: 1.6; color: rgba(255,255,255,0.75); word-break: break-word; }
+.comfy-preset-files a { color: var(--cyan-bright); }
+a.btn#comfy-more { text-decoration: none; display: inline-flex; align-items: center; }
 
 /* Privacy Status: whether the embedding server runs (1.8.0, #15). Green like
    the box when it does; the dimmer text colour, not red, when it does not --
@@ -1338,3 +1342,19 @@ input[type="range"]::-moz-range-thumb {
   .recover-item { flex-wrap: wrap; }
   .recover-item .ri-text { flex-basis: 100%; }
 }
+
+/* ABOUT > CREDITS (Eli, Dec 22). The heading is CONFIG's (.cfg-section in
+   18-config-sections.css); this is the list under it. */
+.about-credits { margin: 8px 0 0; }
+.about-credits > summary { font-size: 12px; letter-spacing: 2px; }
+/* Text colours come from the theme's --white, faded, so a light theme
+   (Light Mode) gets dark text instead of white on parchment. */
+.about-credits .cfg-section-blurb { color: var(--white); color: color-mix(in srgb, var(--white) 50%, transparent); }
+.about-credits:not([open]) > summary { border-bottom: 0; }
+.about-credits-body { display: flex; flex-direction: column; gap: 14px; padding: 12px 2px 2px; font-size: 12px; line-height: 1.55; color: var(--white); color: color-mix(in srgb, var(--white) 62%, transparent); }
+.about-credits-head { color: var(--cyan-mid); font-size: 11px; font-weight: 700; letter-spacing: 1px; margin-bottom: 6px; }
+.about-credits-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 5px; }
+.about-credits-list b { color: var(--cyan-bright); font-weight: 700; }
+.about-credits-names { display: flex; flex-wrap: wrap; gap: 4px 14px; color: var(--white); color: color-mix(in srgb, var(--white) 70%, transparent); }
+.about-credits-names > span { white-space: nowrap; }   /* a name never breaks across lines */
+.about-credits-foot { color: var(--white); color: color-mix(in srgb, var(--white) 45%, transparent); font-style: italic; }

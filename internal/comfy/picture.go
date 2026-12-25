@@ -462,7 +462,12 @@ func (s *Service) preparePicture(ctx context.Context, base string, req PictureRe
 	}
 	if wf != nil {
 		sum := wf.summarize()
-		sum.Source, sum.Name = SourceUploaded, s.Workflow().Name
+		in := s.Workflow()
+		sum.Source, sum.Name, sum.Preset = in.Source, in.Name, in.Preset
+		if in.Source == SourcePreset && in.Problem != "" {
+			// Its files are not all here yet.
+			return nil, sum, errors.New(in.Problem)
+		}
 		if sum.Problem != "" {
 			return nil, sum, errors.New(sum.Problem)
 		}

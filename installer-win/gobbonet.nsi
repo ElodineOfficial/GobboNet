@@ -31,7 +31,7 @@ Unicode true
 !endif
 
 !define APPNAME     "GobboNet"
-!define APPVER      "1.8.4"
+!define APPVER      "1.8.5"
 ; What the main shortcuts and the finish page start: `gobbonet.exe launch`
 ; (1.7.6 hotfix, patch 3). It serves straight away with the settings already
 ; saved, and runs launch.bat's first-run setup only when there are none yet
@@ -48,7 +48,7 @@ Unicode true
 !define REGKEY      "Software\Microsoft\Windows\CurrentVersion\Uninstall\${APPNAME}"
 
 Name              "${APPNAME}"
-OutFile           "GobboNetSetup-1_8_4.exe"
+OutFile           "GobboNetSetup-1_8_5.exe"
 InstallDir        "$LOCALAPPDATA\${APPNAME}"
 InstallDirRegKey  HKCU "Software\${APPNAME}" "InstallDir"
 RequestExecutionLevel user
@@ -56,7 +56,7 @@ SetCompressor /SOLID lzma
 ShowInstDetails   show
 ShowUninstDetails show
 
-VIProductVersion "1.8.4.0"
+VIProductVersion "1.8.5.0"
 VIAddVersionKey  "ProductName"     "${APPNAME}"
 VIAddVersionKey  "FileDescription" "${APPNAME} Installer"
 VIAddVersionKey  "FileVersion"     "${APPVER}.0"
@@ -87,6 +87,10 @@ Var hPw2
 Var hPwSkip
 Var PwPlain
 Var PwSkipped
+; The uninstaller's: "1" when GobboNet's ComfyUI has models, and when the user
+; said to delete the downloaded models.
+Var PicModels
+Var DeleteModels
 
 !define MUI_ICON   "art\gobbonet.ico"
 !define MUI_UNICON "art\gobbonet.ico"
@@ -777,7 +781,7 @@ Section "Uninstall"
   ; A running gobbonet.exe keeps its file and this folder open, so it is
   ; stopped first. The Go server keeps conversations and settings in the
   ; user profile rather than here, so "gobbonet uninstall" removes them --
-  ; it resolves those paths itself. Models stay: that is asked about below.
+  ; it resolves those paths itself.
   DetailPrint "Stopping GobboNet..."
   ${If} ${FileExists} "$INSTDIR\stop-gobbonet.bat"
     un_stop_retry:
@@ -792,9 +796,43 @@ report that the folder is still open in another program." \
       Abort "Uninstall stopped: GobboNet is still running."
     ${EndIf}
   ${EndIf}
+
+  ; --- models: the expensive thing, so ask ---------------------------------
+  ; Asked before "gobbonet uninstall" runs (1.8.5; it was near the end). The
+  ; models of GobboNet's own ComfyUI are in the data folder, which only
+  ; gobbonet.exe can find, so it is what deletes them and has to know the
+  ; answer. --list-picture-models prints their folder, or nothing.
+  StrCpy $PicModels ""
+  StrCpy $DeleteModels ""
   ${If} ${FileExists} "$INSTDIR\gobbonet.exe"
-    DetailPrint "Removing GobboNet's conversations and settings..."
-    nsExec::ExecToLog '"$INSTDIR\gobbonet.exe" uninstall --yes --keep-models'
+    nsExec::ExecToStack '"$INSTDIR\gobbonet.exe" uninstall --list-picture-models'
+    Pop $0
+    Pop $1
+    ${If} $0 == "0"
+    ${AndIf} $1 != ""
+      StrCpy $PicModels "1"
+    ${EndIf}
+  ${EndIf}
+  ${If} ${FileExists} "$INSTDIR\models\*.*"
+  ${OrIf} $PicModels == "1"
+    StrCpy $1 ""
+    ${If} $PicModels == "1"
+      StrCpy $1 " This includes the picture models ComfyUI uses."
+    ${EndIf}
+    MessageBox MB_YESNO|MB_ICONQUESTION \
+      "Delete the downloaded models too?$1$\r$\n$\r$\nThese run to tens of gigabytes and are slow to fetch again. Choose No to keep them for a future install." \
+      IDNO keepModels
+    StrCpy $DeleteModels "1"
+    keepModels:
+  ${EndIf}
+
+  ${If} ${FileExists} "$INSTDIR\gobbonet.exe"
+    DetailPrint "Removing GobboNet's conversations and settings, and ComfyUI and Kokoro if they were set up. This can take a minute..."
+    ${If} $DeleteModels == "1"
+      nsExec::ExecToLog '"$INSTDIR\gobbonet.exe" uninstall --yes --keep-models --remove-picture-models'
+    ${Else}
+      nsExec::ExecToLog '"$INSTDIR\gobbonet.exe" uninstall --yes --keep-models'
+    ${EndIf}
     Pop $0
   ${EndIf}
   Delete "$INSTDIR\gobbonet.exe"
@@ -895,16 +933,9 @@ report that the folder is still open in another program." \
   ; llama.cpp is a few hundred MB and re-downloadable; take it silently.
   RMDir /r "$INSTDIR\llama-cpp"
 
-  ; Models are the expensive thing. Ask.
-  ${If} ${FileExists} "$INSTDIR\models\*.*"
-    MessageBox MB_YESNO|MB_ICONQUESTION \
-      "Delete the downloaded models too?$\r$\n$\r$\nThese run to tens of gigabytes and are slow to fetch again. Choose No to keep them for a future install." \
-      IDYES deleteModels IDNO keepModels
-    deleteModels:
-      RMDir /r "$INSTDIR\models"
-      Goto modelsDone
-    keepModels:
-    modelsDone:
+  ; The models in this folder, if that was the answer above.
+  ${If} $DeleteModels == "1"
+    RMDir /r "$INSTDIR\models"
   ${EndIf}
 
   Delete "$INSTDIR\uninstall.exe"
@@ -916,9 +947,17 @@ report that the folder is still open in another program." \
   DeleteRegKey HKCU "${REGKEY}"
   DeleteRegKey HKCU "Software\${APPNAME}"
 
+  StrCpy $1 ""
   ${If} ${FileExists} "$INSTDIR\models\*.*"
+    StrCpy $1 "$\r$\n$INSTDIR\models"
+  ${EndIf}
+  ${If} $PicModels == "1"
+  ${AndIf} $DeleteModels != "1"
+    StrCpy $1 "$1$\r$\nComfyUI's are in the comfyui folder of GobboNet's data folder, normally $PROFILE\.local\share\gobbonet"
+  ${EndIf}
+  ${If} $1 != ""
     MessageBox MB_OK|MB_ICONINFORMATION \
-      "GobboNet is gone, and so are your conversations - the chat state file and job spool were removed with it.$\r$\n$\r$\nYour models were left where they were:$\r$\n$INSTDIR\models$\r$\n$\r$\nOne copy remains that no uninstaller can reach: the browser's own storage for this site. Clear it from the browser that opened the chat, under site data for the address you used."
+      "GobboNet is gone, and so are your conversations - the chat state file and job spool were removed with it.$\r$\n$\r$\nYour models were left where they were:$1$\r$\n$\r$\nOne copy remains that no uninstaller can reach: the browser's own storage for this site. Clear it from the browser that opened the chat, under site data for the address you used."
   ${EndIf}
 
   ; Note: firewall rules and URL ACLs created by setup-lan.bat are left in

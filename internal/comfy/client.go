@@ -181,7 +181,22 @@ func (c *client) objectInfo(ctx context.Context, base, class string) (map[string
 // CheckpointLoaderSimple's ckpt_name: [["a", "b"], {...}] up to 2024,
 // ["COMBO", {"options": ["a", "b"]}] since.
 func (c *client) checkpoints(ctx context.Context, base string) ([]string, error) {
-	info, err := c.objectInfo(ctx, base, "CheckpointLoaderSimple")
+	list, err := c.choices(ctx, base, "CheckpointLoaderSimple", "ckpt_name")
+	if err != nil && !errors.Is(err, errNoChoices) {
+		return nil, err
+	}
+	if err != nil {
+		return nil, errors.New("ComfyUI did not say which checkpoints it has")
+	}
+	return list, nil
+}
+
+var errNoChoices = errors.New("no such node")
+
+// choices lists what one input of a node type may be: the files a loader
+// can load.
+func (c *client) choices(ctx context.Context, base, class, input string) ([]string, error) {
+	info, err := c.objectInfo(ctx, base, class)
 	if err != nil {
 		return nil, err
 	}
@@ -190,10 +205,10 @@ func (c *client) checkpoints(ctx context.Context, base string) ([]string, error)
 			Required map[string][]json.RawMessage `json:"required"`
 		} `json:"input"`
 	}
-	if raw, ok := info["CheckpointLoaderSimple"]; !ok || json.Unmarshal(raw, &node) != nil {
-		return nil, errors.New("ComfyUI did not say which checkpoints it has")
+	if raw, ok := info[class]; !ok || json.Unmarshal(raw, &node) != nil {
+		return nil, errNoChoices
 	}
-	spec := node.Input.Required["ckpt_name"]
+	spec := node.Input.Required[input]
 	if len(spec) == 0 {
 		return []string{}, nil
 	}
@@ -258,7 +273,10 @@ type TestResult struct {
 	// Checkpoints are those ComfyUI can load, for the built-in workflow's
 	// choice of model.
 	Checkpoints []string `json:"checkpoints"`
-	Workflow    Summary  `json:"workflow"`
+	// MissingFiles are a preset's model files ComfyUI cannot load, as
+	// folder/name.
+	MissingFiles []string `json:"missing_files,omitempty"`
+	Workflow     Summary  `json:"workflow"`
 	// MissingNodes are node types the workflow uses that ComfyUI lacks:
 	// custom nodes not installed there.
 	MissingNodes []string `json:"missing_nodes,omitempty"`
@@ -327,6 +345,14 @@ func (s *Service) Test(ctx context.Context, base, checkpoint string) TestResult 
 		case len(missing) > 0:
 			res.Problem = "ComfyUI lacks nodes this workflow uses: " + strings.Join(missing, ", ") +
 				". Install them in ComfyUI (ComfyUI-Manager's Install Missing Custom Nodes finds them), restart it, and press TEST again."
+		case wf.Source == SourcePreset:
+			if missing := s.presetFilesMissing(ctx, base, wf.Preset); len(missing) > 0 {
+				res.MissingFiles = missing
+				res.Problem = "ComfyUI does not have every file the " + wf.Name + " preset needs: " + strings.Join(missing, ", ") + ". " +
+					presetFilesHint(s.Settings().Mode)
+			} else {
+				res.Ready = true
+			}
 		case wf.checkpointFromLoader && wf.Checkpoint != "" && !contains(ckpts, wf.Checkpoint):
 			res.Problem = "The workflow loads the checkpoint " + wf.Checkpoint + ", which ComfyUI does not have. " +
 				"Choose one ComfyUI has in the workflow, export it again and upload it."
@@ -344,4 +370,50 @@ func contains(list []string, s string) bool {
 		}
 	}
 	return false
+}
+
+// The loader, and its input, that lists each models folder.
+var folderLoaders = map[string][2]string{
+	"checkpoints":      {"CheckpointLoaderSimple", "ckpt_name"},
+	"loras":            {"LoraLoaderModelOnly", "lora_name"},
+	"diffusion_models": {"UNETLoader", "unet_name"},
+	"text_encoders":    {"CLIPLoader", "clip_name"},
+	"vae":              {"VAELoader", "vae_name"},
+}
+
+// presetFilesMissing asks ComfyUI's loaders whether it can load each of the
+// preset's files, and returns those it cannot.
+func (s *Service) presetFilesMissing(ctx context.Context, base, key string) []string {
+	p, ok := PresetByKey(key)
+	if !ok {
+		return nil
+	}
+	lists := map[string][]string{}
+	var missing []string
+	for _, f := range p.Files {
+		ld, ok := folderLoaders[f.Folder]
+		if !ok {
+			continue
+		}
+		list, seen := lists[f.Folder]
+		if !seen {
+			var err error
+			list, err = s.client.choices(ctx, base, ld[0], ld[1])
+			if err != nil {
+				list = nil
+			}
+			lists[f.Folder] = list
+		}
+		if !contains(list, f.Name) {
+			missing = append(missing, f.Folder+"/"+f.Name)
+		}
+	}
+	return missing
+}
+
+func presetFilesHint(mode string) string {
+	if mode == ModeGobboNet {
+		return "Choose the preset again in CONFIG > Advanced > ComfyUI and press SAVE to download them."
+	}
+	return "Put them in those folders under your ComfyUI's models folder (CONFIG lists where each comes from), then press TEST again."
 }

@@ -13,7 +13,9 @@
    1. Unless it is given a prompt, it asks this PC's model to describe the
       moment as a picture (pictureBuildPromptMessages), the way the 💡
       ideas are asked for (js/30-inspire.js): a short prompt of its own,
-      never through buildContextMessages().
+      never through buildContextMessages(). CONFIG > Advanced > ComfyUI
+      says what it is written from (1.8.5): the character, the persona and
+      the message, or only the message.
    2. It asks GobboNet for the picture (POST /comfy/picture). GobboNet,
       not this page, talks to ComfyUI: started first if it is GobboNet's
       own, waited for, and the picture fetched (internal/comfy/picture.go).
@@ -30,7 +32,7 @@
    forgets it, and GobboNet forgets the picture half an hour later.
 
    Three ways ask for one (step 3), all calling comfyMakePicture():
-   - the 🎨 button beside SEND (#picture-btn), shown while ComfyUI is
+   - 🎨 Make a picture in the input bar's menu (#picture-btn), shown while ComfyUI is
      switched on in CONFIG > Advanced;
    - a message that starts with ImageGen (sendMessage asks
      pictureTrigger first): "ImageGen" alone draws the moment, and
@@ -55,6 +57,7 @@ const PICTURE_PROMPT_TIMEOUT_MS = 120000;
 const PICTURE_PROMPT_CHARS = 1000;      // the prompt the model writes, at most
 const PICTURE_RECENT_MSGS = 6;
 const PICTURE_MSG_CHARS = 900;
+const PICTURE_ONE_MSG_CHARS = 2400;     // the one message a 🎨 Picture action draws
 
 // The pictures being made, by message: job id -> { msg, threadId, state,
 // detail, ahead, started, stop }. On screen only.
@@ -71,52 +74,100 @@ function _pictureClip(text, max, fromEnd) {
 /**
  * The request that asks the model for a picture's prompt. Pure apart from
  * reading `state` through the resolvers, so tests can call it.
+ *
+ * `only` (1.8.5) is one message to draw, from the 🎨 Picture action under
+ * it, the user's own messages as much as the character's. The picture is
+ * then of that message and the character card alone: the rest of the story
+ * stays out, so it shows what that message says.
  * Returns { messages, charName, userName }.
  */
-function pictureBuildPromptMessages(thread, focus) {
-  const persona = (typeof getActivePersona === 'function') ? getActivePersona() : null;
-  const userName = (persona && persona.name) || 'Anonymous';
-  const card = (typeof replyCardForThread === 'function') ? replyCardForThread(thread)
-             : ((typeof getActiveCard === 'function') ? getActiveCard() : null);
-  const charName = (typeof _inspireCharName === 'function') ? _inspireCharName(thread) : ((card && card.name) || 'Assistant');
-  const tr = (s) => (typeof translateTemplates === 'function') ? translateTemplates(String(s || ''), charName, userName) : String(s || '');
+function pictureBuildPromptMessages(thread, focus, only, from) {
+  // CONFIG > Advanced > ComfyUI says what the prompt is written from
+  // (comfyui_prompt_from, 1.8.5): 'card' (the character, the persona and
+  // the message, as before) or 'message' (only the message).
+  if (from !== 'card' && from !== 'message') from = pictureWritesFrom();
+  const msgOnly = from === 'message';
   const cast = (typeof makeCastResolver === 'function') ? makeCastResolver(thread) : null;
+  let persona = (typeof getActivePersona === 'function') ? getActivePersona() : null;
+  let card = (typeof replyCardForThread === 'function') ? replyCardForThread(thread)
+           : ((typeof getActiveCard === 'function') ? getActiveCard() : null);
+  let charName = (typeof _inspireCharName === 'function') ? _inspireCharName(thread) : ((card && card.name) || 'Assistant');
+  // The card and persona of that one message: in a group chat the one who
+  // wrote it (an AI message's own character, a user message's own persona).
+  if (only && cast) {
+    if (only.role === 'assistant' && cast.cardFor(only)) { card = cast.cardFor(only); charName = card.name || charName; }
+    if (only.role === 'user' && cast.personaFor(only)) persona = cast.personaFor(only);
+  }
+  const userName = (persona && persona.name) || 'Anonymous';
+  const tr = (s) => (typeof translateTemplates === 'function') ? translateTemplates(String(s || ''), charName, userName) : String(s || '');
+  const nameOf = (m) => m.role === 'user'
+    ? ((cast && cast.personaFor(m) && cast.personaFor(m).name) || userName)
+    : ((cast && cast.cardFor(m) && cast.cardFor(m).name) || charName);
 
   const live = (thread && Array.isArray(thread.messages) ? thread.messages : [])
     .filter(m => m && !m.archived && (m.role === 'user' || m.role === 'assistant') && String(m.content || '').trim());
+  const want = _pictureClip(String(focus || '').trim(), 400);
+  // Only the message: the one picked, else the words after ImageGen, else
+  // the newest message. Nothing from the cards.
+  const draw = msgOnly ? (only || (want ? null : live[live.length - 1] || null)) : only;
+
   const lines = [];
-  for (let i = live.length - 1; i >= 0 && lines.length < PICTURE_RECENT_MSGS; i--) {
+  for (let i = live.length - 1; !msgOnly && i >= 0 && lines.length < PICTURE_RECENT_MSGS; i--) {
     const m = live[i];
-    const who = m.role === 'user'
-      ? ((cast && cast.personaFor(m) && cast.personaFor(m).name) || userName)
-      : ((cast && cast.cardFor(m) && cast.cardFor(m).name) || charName);
-    lines.unshift(who + ': ' + _pictureClip(m.content, PICTURE_MSG_CHARS, true));
+    lines.unshift(nameOf(m) + ': ' + _pictureClip(m.content, PICTURE_MSG_CHARS, true));
   }
 
-  const sys = [
-    'You write the prompt for an image generator (Stable Diffusion) that draws one picture of the story at this moment.',
+  const sys = msgOnly ? [
+    'You write the prompt for an image generator (Stable Diffusion) that draws one picture of what a single message describes.',
+    'Describe only what can be seen: the people and things the message mentions, what is happening, the place, the light, and the mood.',
+    'The image generator does not know anyone by name, so describe people by what the message says about them instead of naming them.',
+    'Draw what the message says, and add no people or details it does not mention.',
+    'Write in English, as one line of short descriptive phrases separated by commas, at most 60 words.',
+    'Write only the prompt: no title, no explanation, no quotes, and no words to appear in the picture.'
+  ].join('\n') : [
+    only
+      ? 'You write the prompt for an image generator (Stable Diffusion) that draws one picture of what a single message describes.'
+      : 'You write the prompt for an image generator (Stable Diffusion) that draws one picture of the story at this moment.',
     'Describe only what can be seen: who is in the picture and what they look like, what they are doing, the place, the light, and the mood.',
     'The image generator does not know anyone by name, so describe each person\'s looks (body, hair, clothes) instead of naming them.',
-    'Follow the last message: draw what is happening now, unless the user asks for something else to be shown.',
+    only
+      ? 'Draw what that message says is happening, with the people looking as their descriptions say.'
+      : 'Follow the last message: draw what is happening now, unless the user asks for something else to be shown.',
     'Write in English, as one line of short descriptive phrases separated by commas, at most 60 words.',
     'Write only the prompt: no title, no explanation, no quotes, and no words to appear in the picture.'
   ].join('\n');
 
   const parts = [];
-  const about = card && card.personality ? _pictureClip(tr(card.personality), 1200) : '';
-  if (about) parts.push('About ' + charName + ':\n' + about);
-  const pdesc = persona && persona.description ? _pictureClip(tr(persona.description), 600) : '';
-  if (pdesc) parts.push('About ' + userName + ':\n' + pdesc);
-  parts.push(lines.length
-    ? 'The story so far (newest last):\n' + lines.join('\n\n')
-    : 'The story has not started yet. Draw ' + charName + '.');
-  const want = _pictureClip(String(focus || '').trim(), 400);
+  if (!msgOnly) {
+    // With one message to draw there is room for more of the card, which is
+    // what the picture is drawn from besides the message.
+    const about = card && card.personality ? _pictureClip(tr(card.personality), only ? 2000 : 1200) : '';
+    if (about) parts.push('About ' + charName + ':\n' + about);
+    const pdesc = persona && persona.description ? _pictureClip(tr(persona.description), 600) : '';
+    if (pdesc) parts.push('About ' + userName + ':\n' + pdesc);
+  }
+  if (draw) {
+    parts.push('The message to draw, written by ' + (only ? (draw.role === 'user' ? userName : charName) : nameOf(draw)) + ':\n'
+      + _pictureClip(tr(draw.content), PICTURE_ONE_MSG_CHARS, false));
+  } else if (msgOnly) {
+    if (!want) parts.push('Nothing has been written yet. Draw a calm, simple scene.');
+  } else {
+    parts.push(lines.length
+      ? 'The story so far (newest last):\n' + lines.join('\n\n')
+      : 'The story has not started yet. Draw ' + charName + '.');
+  }
   if (want) parts.push(userName + ' asks for a picture of: ' + want);
   parts.push('Now write the picture\'s prompt.');
   return {
     messages: [{ role: 'system', content: sys }, { role: 'user', content: parts.join('\n\n') }],
-    charName, userName
+    charName, userName, from
   };
+}
+
+/** What CONFIG says a picture's prompt is written from: 'card' or
+ *  'message'. 'card' until /comfy/status has said otherwise. */
+function pictureWritesFrom() {
+  return (typeof _pictureComfy !== 'undefined' && _pictureComfy && _pictureComfy.prompt_from === 'message') ? 'message' : 'card';
 }
 
 /** The model's answer as one prompt line. Pure; tests call it. */
@@ -138,8 +189,8 @@ function pictureCleanPrompt(text) {
 }
 
 /** Ask this PC's model for the picture's prompt. */
-async function pictureAskModelForPrompt(thread, signal, focus) {
-  const built = pictureBuildPromptMessages(thread, focus);
+async function pictureAskModelForPrompt(thread, signal, focus, only) {
+  const built = pictureBuildPromptMessages(thread, focus, only);
   const body = {
     model: getRequestModelName(),
     messages: built.messages,
@@ -254,6 +305,8 @@ function picturePendingText(p) {
  *   negative what it should not show (the workflow's own otherwise)
  *   thread   the chat (the one on screen otherwise)
  *   message  the message it goes under (the newest otherwise)
+ *   basis    'message': draw that message and its character card, not
+ *            the story so far (1.8.5, the 🎨 Picture action)
  * Resolves to the picture's attachment, or null when it was not made (the
  * reason is shown).
  */
@@ -268,6 +321,11 @@ async function comfyMakePicture(opts) {
   }
   const msg = opts.message || pictureTargetMessage(thread);
   if (!msg) { _pictureToast('This chat has no messages yet. Say something first, then ask for a picture.', 'info'); return null; }
+  const only = opts.basis === 'message' ? msg : null;
+  if (only && !String(only.content || '').trim() && !String(opts.prompt || '').trim()) {
+    _pictureToast('That message has no words to draw from.', 'info');
+    return null;
+  }
 
   const key = 'local-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
   const ctl = new AbortController();
@@ -282,7 +340,7 @@ async function comfyMakePicture(opts) {
     let prompt = String(opts.prompt || '').trim();
     if (!prompt) {
       const timer = setTimeout(() => ctl.abort(), PICTURE_PROMPT_TIMEOUT_MS);
-      try { prompt = await pictureAskModelForPrompt(thread, ctl.signal, opts.focus); }
+      try { prompt = await pictureAskModelForPrompt(thread, ctl.signal, opts.focus, only); }
       finally { clearTimeout(timer); }
       if (!prompt) throw new Error('The model did not describe a picture. Try again.');
     }
@@ -336,6 +394,7 @@ async function comfyMakePicture(opts) {
       seconds: Math.round(job.seconds || (Date.now() - p.started) / 1000)
     };
     if (opts.negative) att.negative = String(opts.negative).trim();
+    if (only) att.basis = 'message';
     const live = (state.threads || []).find(t => t && t.id === thread.id);
     if (live && live.messages.includes(msg)) {
       if (!Array.isArray(msg.attachments)) msg.attachments = [];
@@ -501,6 +560,26 @@ function pictureFromMessage(text, input) {
   return true;
 }
 
+/** Can a picture be asked for now? ComfyUI switched on, on GobboNet's own
+ *  page. renderMessages shows the 🎨 Picture action only then. */
+function pictureCanMake() {
+  return !!(PICTURE_URL && _pictureComfy && _pictureComfy.enabled);
+}
+
+/** The 🎨 Picture action under message `i` of the chat on screen (1.8.5):
+ *  a picture of that message and its character card, kept under it. The
+ *  user's own messages have it as much as the character's. */
+function pictureOfMessage(i) {
+  if (_pictureComfy && !_pictureComfy.enabled) {
+    _pictureToast('Pictures need ComfyUI: switch it on in CONFIG > Advanced > ComfyUI.', 'info');
+    return null;
+  }
+  const thread = (typeof getActiveThread === 'function') ? getActiveThread() : null;
+  const m = thread && Array.isArray(thread.messages) ? thread.messages[i] : null;
+  if (!m || m.archived || (m.role !== 'user' && m.role !== 'assistant')) return null;
+  return comfyMakePicture({ thread, message: m, basis: 'message' });
+}
+
 /** The 🎨 button. */
 function pictureButtonClick() {
   if (_pictureComfy && !_pictureComfy.enabled) {
@@ -520,6 +599,7 @@ function _pictureBusy() {
     btn.classList.toggle('busy', busy);
     btn.setAttribute('aria-busy', busy ? 'true' : 'false');
   }
+  if (typeof inputMenuSync === 'function') inputMenuSync();
 }
 
 /** Show the 🎨 button while ComfyUI is switched on. `status` is what
@@ -528,8 +608,11 @@ function pictureShowButton(status) {
   if (status && typeof status === 'object') _pictureComfy = status;
   const btn = (typeof document !== 'undefined') ? document.getElementById('picture-btn') : null;
   if (!btn) return;
-  const on = !!(PICTURE_URL && _pictureComfy && _pictureComfy.enabled);
+  const on = pictureCanMake();
+  const was = btn.style.display !== 'none';
   btn.style.display = on ? '' : 'none';
+  // The 🎨 Picture action under each message comes and goes with it.
+  if (on !== was && typeof renderMessages === 'function' && typeof getActiveThread === 'function' && getActiveThread()) renderMessages();
 }
 
 /** Read ComfyUI's state for the button. Quiet: no answer leaves it hidden. */
@@ -545,7 +628,7 @@ async function pictureLoadButton() {
    the chat on screen and resolves to true when it was kept. */
 const _pictureApi = {
   native: true,
-  version: 'gobbonet-1.8.4',
+  version: 'gobbonet-1.8.5',
   config: { trigger: PICTURE_TRIGGER },
   run: (opts) => comfyMakePicture(opts && typeof opts === 'object' ? opts : undefined).then(a => !!a),
   makePicture: comfyMakePicture

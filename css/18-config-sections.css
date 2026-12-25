@@ -71,13 +71,20 @@
 .card-section-inuse:empty { display: none; }
 
 /* Every section is a <details>: the standard ones start open, Advanced
-   closed. The heading is the button that folds it. */
+   closed. The heading is the button that folds it. MODS's sections fold the
+   same way (Eli, Dec 22), each keeping its own heading's look. */
 .cfg-section > summary,
-.card-section > summary { cursor: pointer; list-style: none; }
+.card-section > summary,
+.ext-section > summary,
+.ext-status-panel > summary { cursor: pointer; list-style: none; }
 .cfg-section > summary::-webkit-details-marker,
-.card-section > summary::-webkit-details-marker { display: none; }
+.card-section > summary::-webkit-details-marker,
+.ext-section > summary::-webkit-details-marker,
+.ext-status-panel > summary::-webkit-details-marker { display: none; }
 .cfg-section > summary::before,
-.card-section > summary::before {
+.card-section > summary::before,
+.ext-section > summary::before,
+.ext-status-panel > summary::before {
   content: "\25B8";        /* ▸ closed, ▾ open */
   display: inline-block;
   width: 1em;
@@ -85,11 +92,20 @@
   color: var(--cyan-mid);
 }
 .cfg-section[open] > summary::before,
-.card-section[open] > summary::before { content: "\25BE"; }
+.card-section[open] > summary::before,
+.ext-section[open] > summary::before,
+.ext-status-panel[open] > summary::before { content: "\25BE"; }
 .cfg-section > summary:hover::before,
-.card-section > summary:hover::before { color: var(--cyan-bright); }
+.card-section > summary:hover::before,
+.ext-section > summary:hover::before,
+.ext-status-panel > summary:hover::before { color: var(--cyan-bright); }
 .cfg-section > summary:focus-visible,
 .card-section > summary:focus-visible { outline: 1px solid var(--cyan-bright); outline-offset: 3px; }
+.ext-section > summary:focus-visible,
+.ext-status-panel > summary:focus-visible { outline: 1px solid var(--cyan-bright); outline-offset: -3px; }
+/* A folded MODS section is just its heading: no line under it. */
+.ext-section:not([open]) > summary,
+.ext-status-panel:not([open]) > summary { border-bottom: 0; }
 
 /* Search hides with a class, never with style.display, so it cannot fight the
    panels that show or hide themselves (Config File, Add a Model, ...). */

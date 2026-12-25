@@ -46,8 +46,10 @@ needed. It stops GobboNet's own processes and nothing else. Or end the holder
 in Task Manager: `gobbonet doctor` shows whether the port is in use.
 
 On Linux, setup's port step says `Port 9066 is already in use, by a GobboNet
-that is still running or by another program.` `pkill -x gobbonet` stops a
-GobboNet left running; `gobbonet doctor` shows whether the port is in use. Up
+that is still running or by another program.` `gobbonet stop` (1.8.5) stops a
+GobboNet left running, with the chat model and anything else it started; on an
+older GobboNet use `pkill -x gobbonet`. `gobbonet doctor` shows whether the port
+is in use. Up
 to 1.8.0 setup also said this, as `[Errno 98] Address already in use`, for
 about a minute after GobboNet was closed, when the port was free; that was
 setup's check, not the port, and waiting a minute cleared it.
@@ -778,8 +780,8 @@ they offer the same models either way.
 
 ## The engine is still the old version after updating
 
-GobboNet 1.8.4 pins llama.cpp **b12977** (1.8.2 and 1.8.3 pinned b12774). An
-engine that is already installed is kept: launch.bat downloads one only when
+GobboNet 1.8.5 pins llama.cpp **b12977**, as 1.8.4 did (1.8.2 and 1.8.3
+pinned b12774). An engine that is already installed is kept: launch.bat downloads one only when
 the `llama-cpp` folder has none, and an update from the ZIP does not replace
 it. The engine's log, `llama-server.log` in the data folder (`gobbonet doctor`
 says where), names the build near its first lines: `build 12977` is the new

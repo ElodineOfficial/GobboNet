@@ -294,3 +294,52 @@ func TestConfigFileEditAppliesComfyUINow(t *testing.T) {
 		t.Errorf("after the save: %+v", set)
 	}
 }
+
+func TestComfyPresetChoice(t *testing.T) {
+	f := newFakeComfyUI(t)
+	s, _ := comfyServer(t, f)
+	w := comfyReq(s, "GET", "/comfy/status", "", nil)
+	var st struct {
+		Presets []struct {
+			Key   string `json:"key"`
+			Files []struct {
+				Name string `json:"name"`
+				URL  string `json:"url"`
+			} `json:"files"`
+		} `json:"presets"`
+		Choice string `json:"choice"`
+		More   string `json:"more_workflows_url"`
+	}
+	if json.Unmarshal(w.Body.Bytes(), &st) != nil || len(st.Presets) != 4 || st.Choice != "builtin" || !strings.HasPrefix(st.More, "https://docs.comfy.org/") {
+		t.Fatalf("status: %s", w.Body)
+	}
+	if len(st.Presets[0].Files) == 0 || !strings.HasPrefix(st.Presets[0].Files[0].URL, "https://huggingface.co/") {
+		t.Errorf("the files and where they come from: %+v", st.Presets[0])
+	}
+	// Only this PC chooses.
+	if w := comfyReq(s, "POST", "/comfy/preset", `{"choice":"fast-sdxl"}`, comfyFromPhone); w.Code != 403 {
+		t.Errorf("from a phone: %d", w.Code)
+	}
+	if w := comfyReq(s, "POST", "/comfy/preset", `{"choice":"fast-sdxl"}`, func(c *cfReq) { c.origin = "https://evil.example" }); w.Code != 403 {
+		t.Errorf("from another site: %d", w.Code)
+	}
+	if w := comfyReq(s, "POST", "/comfy/preset", `{"choice":"nope"}`, nil); w.Code != 400 {
+		t.Errorf("an unknown preset: %d", w.Code)
+	}
+	w = comfyReq(s, "POST", "/comfy/preset", `{"choice":"fast-sdxl"}`, nil)
+	if w.Code != 200 || !strings.Contains(w.Body.String(), `"choice":"fast-sdxl"`) || !strings.Contains(w.Body.String(), `"source":"preset"`) ||
+		strings.Contains(w.Body.String(), `"downloading":true`) {
+		t.Fatalf("choose: %d %s", w.Code, w.Body)
+	}
+	// The user's own ComfyUI: TEST names the files it lacks.
+	w = comfyReq(s, "POST", "/comfy/test", "", nil)
+	if !strings.Contains(w.Body.String(), `"missing_files":["checkpoints/sd_xl_base_1.0.safetensors","loras/sdxl_lightning_4step_lora.safetensors"]`) || strings.Contains(w.Body.String(), `"ready":true`) {
+		t.Errorf("TEST: %s", w.Body)
+	}
+	if w := comfyReq(s, "POST", "/comfy/preset", `{"choice":"builtin"}`, nil); w.Code != 200 || !strings.Contains(w.Body.String(), `"source":"built-in"`) {
+		t.Errorf("back to built-in: %d %s", w.Code, w.Body)
+	}
+	if w := comfyReq(s, "DELETE", "/comfy/preset", "", nil); w.Code != 200 {
+		t.Errorf("stop with nothing running: %d", w.Code)
+	}
+}

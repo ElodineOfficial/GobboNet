@@ -315,6 +315,58 @@ html:not([data-pointer-focus]) .message:focus-within .message-actions { opacity:
 .msg-action-btn.btn-delete { border-color: var(--red-neon); color: var(--red-neon); }
 .msg-action-btn.btn-delete:hover { background: var(--red-neon); color: var(--white); box-shadow: var(--glow-red); }
 
+/* ── Each message's ▾ menu (1.8.5, js/36-msg-menu.js) ──
+   ⑂ Branch, 🎨 Picture and 🔊 Listen, so the row keeps to Edit, Copy, Del
+   and Reroll. It drops down from ▾, or opens upward (.up) when the chat
+   has no room below. The row stays shown while its menu is open, and the
+   message is lifted above the ones after it so they don't cover the menu. */
+.message.menu-open { z-index: 6; }
+.message.menu-open .message-actions { opacity: 1; }
+.msg-more { position: relative; display: inline-flex; }
+.msg-action-btn.msg-more-btn { padding: 4px 9px; letter-spacing: 0; }
+.msg-more.open .msg-more-btn { background: var(--cyan-bright); color: var(--black); box-shadow: var(--glow-cyan); }
+.msg-action-btn.msg-more-btn.speaking { border-color: var(--cyan-bright); color: var(--cyan-bright); box-shadow: var(--glow-cyan); }
+.msg-more-list {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 20;
+  min-width: 170px;
+  max-width: calc(100vw - 20px);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 5px;
+  background: var(--black);
+  border: 1px solid var(--cyan-dim);
+  border-radius: var(--radius);
+  box-shadow: var(--glow-cyan), 0 6px 24px rgba(0, 0, 0, 0.6);
+}
+.msg-more-list.up { top: auto; bottom: calc(100% + 6px); }
+.msg-more-list[hidden] { display: none; }
+.msg-more-item {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-height: 36px;
+  padding: 6px 12px;
+  font-size: 13px;
+  text-align: left;
+  white-space: nowrap;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: var(--radius);
+  color: var(--cyan-bright);
+  font-family: var(--font);
+  cursor: pointer;
+}
+.msg-more-item:hover,
+.msg-more-item:focus-visible { background: rgba(0, 243, 255, 0.08); border-color: var(--cyan-dim); outline: none; }
+.msg-more-item.btn-branch { color: var(--magenta); }
+.msg-more-item.btn-branch:hover,
+.msg-more-item.btn-branch:focus-visible { background: rgba(217, 0, 255, 0.1); border-color: rgba(217, 0, 255, 0.5); }
+.msg-more-item.btn-voice.playing { background: var(--cyan-bright); color: var(--black); }
+
 /* ── Reroll-variant navigator (inline, next to message actions) ──
    Shown on any message with >1 stored variant — user messages (edit
    history) AND assistant messages (reroll history). Both render via
@@ -522,6 +574,95 @@ html:not([data-pointer-focus]) .message:focus-within .message-actions { opacity:
 .welcome h2::before { content: ">< "; color: var(--cyan-bright); }
 .welcome h2::after { content: " _"; color: var(--magenta); animation: blink-cursor 1s infinite step-end; }
 .welcome p { color: var(--cyan-mid); font-size: 15px; max-width: 500px; line-height: 1.8; background: rgba(0,0,0,0.4); padding: 10px 20px; border-radius: var(--radius); border: 1px dashed var(--border); }
+
+/* The input bar's menu (1.8.5, js/33-input-menu.js): ▲ right of the message
+   box opens the 💡, 🎨 and 🔍 items upward. The items are the same buttons,
+   so their own rules above still give them their look; these lay them out
+   as rows of a menu. A mod's button beside SEND stays where the mod put it,
+   out of sight, and its item here presses it. */
+.input-menu { position: relative; flex-shrink: 0; }
+.input-menu-btn {
+  background: rgba(0, 243, 255, 0.05);
+  border: 1px solid var(--border);
+  color: var(--cyan-dim);
+  font-size: 14px;
+  padding: 8px 14px;
+  border-radius: var(--radius);
+  cursor: pointer;
+  transition: all var(--transition);
+  min-height: 48px;
+  min-width: 48px;
+  font-family: var(--font);
+  position: relative;
+}
+.input-menu-btn:hover,
+.input-menu.open .input-menu-btn { border-color: var(--cyan-bright); color: var(--cyan-bright); box-shadow: var(--glow-cyan); }
+.input-menu.ideas-open .input-menu-btn { border-color: var(--cyan-bright); }
+.input-menu.search-on .input-menu-btn { border-color: var(--cyan-bright); color: var(--cyan-bright); }
+.input-menu-on {
+  display: none;
+  position: absolute;
+  top: -8px;
+  right: -8px;
+  font-size: 11px;
+  line-height: 1;
+  padding: 3px;
+  border-radius: 50%;
+  background: var(--cyan-bright);
+  box-shadow: var(--glow-cyan);
+}
+.input-menu.search-on .input-menu-on { display: block; }
+.input-menu.busy .input-menu-btn { box-shadow: var(--glow-cyan); animation: picture-btn-pulse 1.6s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) { .input-menu.busy .input-menu-btn { animation: none; } }
+
+.input-menu-list {
+  position: absolute;
+  bottom: calc(100% + 8px);
+  right: 0;
+  z-index: 20;
+  min-width: 250px;
+  max-width: calc(100vw - 20px);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px;
+  background: var(--black);
+  border: 1px solid var(--cyan-dim);
+  border-radius: var(--radius);
+  box-shadow: var(--glow-cyan), 0 -6px 24px rgba(0, 0, 0, 0.6);
+}
+.input-menu-list[hidden] { display: none; }
+.input-menu-list > button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 44px;
+  padding: 8px 12px;
+  font-size: 14px;
+  text-align: left;
+  white-space: nowrap;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: var(--radius);
+  color: var(--cyan-bright);
+  font-family: var(--font);
+  cursor: pointer;
+  box-shadow: none;
+}
+.input-menu-list > button[hidden] { display: none; }
+.input-menu-list > button:hover,
+.input-menu-list > button:focus-visible { background: rgba(0, 243, 255, 0.08); border-color: var(--cyan-dim); box-shadow: none; outline: none; }
+.input-menu-list > button:disabled { opacity: 0.5; cursor: default; }
+.input-menu-icon { font-size: 16px; width: 22px; text-align: center; flex-shrink: 0; }
+.input-menu-label { flex: 1; }
+.input-menu-state { font-size: 11px; letter-spacing: 1px; padding: 2px 6px; border: 1px solid var(--border); border-radius: var(--radius); color: var(--cyan-dim); }
+.input-menu-list > .search-toggle.active { background: transparent; color: var(--cyan-bright); }
+.input-menu-list > .search-toggle.active .input-menu-state { background: var(--cyan-bright); color: var(--black); border-color: var(--cyan-bright); }
+.input-menu-list > .inspire-btn[aria-expanded="true"] { border-color: var(--cyan-dim); }
+.input-menu-list > .picture-btn.busy { border-color: var(--cyan-dim); }
+.input-menu-list > .voice-auto-toggle.active .input-menu-state { background: var(--cyan-bright); color: var(--black); border-color: var(--cyan-bright); }
+.input-area > .input-menu-adopted { display: none !important; }
 
 /* ========================================================
    INPUT / STDIN

@@ -26,7 +26,8 @@ People who opened pull requests.
   control and corrected the privacy documentation. PR #16.
 - Sam Henry (@sam-henry-dev) - Compatibility with newer llama.cpp sampler and
   logging behavior, and embedded Jinja template handling for Cydonia and
-  Mistral Small models. PRs #28, #32, #34, and #40.
+  Mistral Small models. PRs #28, #32, #34, and #40. Asked, with iiiCpu, for
+  GobboNet to use models already on the computer, which 1.7.9 does. Issue #12.
 - ken00H - Safer model recommendations and GPU memory headroom, particularly
   for gpt-oss on 12 GB cards. PR #39.
 - wizzense - LAN bind fallback, so local chat stays available when a
@@ -37,14 +38,35 @@ People who opened pull requests.
 - orcmaul - Asked for a way to start GobboNet without opening a browser tab,
   which became the open_browser setting in 1.8.0. PR #58. Restarted the
   embedding server when it died, which became GobboNet supervising it in
-  1.8.0. PR #56.
+  1.8.0. PR #56. Stopped the launch.bat windows along with the engine, which
+  1.7.8 reworked into a stop script that ends only its own install's
+  processes. PR #59.
 - Larck Drakengold - A switch for each stylesheet and script in My extensions,
   so one can be turned off without the rest, which 1.8.0 ships. Commit 4db2469.
-- Dae (@DaeNight) - Keyboard access: chats, folders, characters and personas
+- Dae (@DaeNight) - Found that Mixture-of-Experts models ran short on 8-12 GB
+  cards, and measured all three on an 8 GB laptop card with a headroom rule,
+  which is how 1.7.8 offers them to those cards. Issue #65 and PR #66.
+  Keyboard access: chats, folders, characters and personas
   open from the keyboard, focus you can see (in forced colours too), and a
   repaint that keeps focus where it was. PR #77. A name a screen reader can
   say for every control, PR #78, and panels that behave as dialogs, with
   file buttons reachable from the keyboard, PR #79.
+
+## Themes
+
+Entries from GobboNet's theme contest that come with GobboNet, under MODS >
+THEMES (1.8.5).
+
+- Larck Drakengold - Game Boy, a four-shade green LCD look with a pixel font.
+- Dae (@DaeNight) - Gobbo Glamour, a theme maker on a GLAMOUR tab; Palette //
+  Rainbow Connection with Palette Picker; and Steal Your Heart, a red, black
+  and white theme with hand-painted pictures.
+- Roguetinkerer - Light Mode (entered as Gobbonet Theme Override), a parchment
+  theme whose whole palette is a dozen colours at the top of its file.
+- Cringelord (@Cringe) - Sidebar Overhaul: characters, groups, scheduled tasks
+  and personas in the sidebar, each with its own chats and folders.
+- Cyrus649 - Gobbo Nosferatu, a vampire-goblin crypt with coffin avatars and
+  tombstone headers.
 
 ## Security
 
@@ -59,6 +81,17 @@ People who identified problems, traced causes, shared working fixes, or
 clarified what the software actually needed to do. Several of these reports
 saved considerably more time than the patch that followed them.
 
+- @Hammerchief - Reported the file server that never started, with a careful
+  list of what was tried, which helped pin down the connection problems fixed
+  in 1.5.8 and the move off port 8080. Issue #9.
+- @EmilyTempest - Reported web search failing with an Ollama key, and the
+  "cannot find the drive" messages at launch. Issue #17.
+- @iiiCpu - Asked, with Sam Henry, for GobboNet to use models already on the
+  computer, which 1.7.9 does. Issue #12.
+- @Clydefrosch22 - Reported a model load that timed out on a 6 GB laptop, and
+  tested every fix offered until one worked. Issue #37.
+- @VeroomTershel - Found that imported chats in folders never showed up, which
+  1.7.8 fixed. Issue #61.
 - @AdamBv1 - Identified the llama.cpp logging and DRY sampler compatibility
   changes. Issue #33.
 - @gobbo-guy-1234 - Found and shared the working Cydonia Jinja/template
@@ -89,16 +122,20 @@ saved considerably more time than the patch that followed them.
   that never mentioned braces. Issue #69. Pointed setup at an existing model
   collection and got an empty models folder inside it, which led to separate
   data and models folders (1.8.0). Issue #68. Helped triage #67.
-- @Solteris-Dev - Asked for issue and PR templates, with an opt-in section for
-  saying how an AI assistant helped. Issue #62.
+- @Solteris-Dev - Tested a first install of 1.7.6 on Windows and Linux and
+  wrote up everything that went wrong, which became most of 1.7.8: the docs
+  pass, the first-run fixes, and a stop script that ends only its own
+  processes. Issue #63. Asked for issue and PR templates, with an opt-in
+  section for saying how an AI assistant helped. Issue #62.
 - @Metallonality - Reported a model load that showed only llama.cpp's
   sign-off line, which led to GobboNet saying why a load failed, and CHECK
   FILE (1.8.0). Issue #67.
 - @NeoArte - Reported a hybrid laptop whose NVIDIA card went unused, which led
   to the GPU menu, the GPU section in gobbonet doctor and PRIME offload
   (1.8.0). Issue #72.
-- Zindaar - Asked for MCP servers as tools a character can use, which became
-  MCP servers in 1.8.0. Issue #42.
+- Zindaar - Asked for characters that read the Markdown memory files they
+  write, which became memory files in 1.7.8. Issue #41. Asked for MCP servers
+  as tools a character can use, which became MCP servers in 1.8.0. Issue #42.
 - @erik1083 - Asked for ideas for the next message, drawn from the persona and
   the chat and editable before sending, which became the 💡 button. Issue #80.
 - @Anke-Dragonsong - Found that a chat saved with spaced JSON got a version

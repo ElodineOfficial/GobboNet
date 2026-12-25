@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"encoding/json"
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -15,6 +16,7 @@ import (
 	"github.com/ElodineOfficial/GobboNet/internal/atomicfile"
 	"github.com/ElodineOfficial/GobboNet/internal/comfy"
 	"github.com/ElodineOfficial/GobboNet/internal/search"
+	"github.com/ElodineOfficial/GobboNet/internal/tts"
 )
 
 // DefaultTOML is written verbatim when no config file exists. The comments are
@@ -133,6 +135,34 @@ comfyui_idle_minutes = 10
 # GobboNet runs itself, and only useful when ComfyUI runs on this PC.
 comfyui_pause_chat = false
 
+# What a picture's prompt is written from. "card": the character's card, your
+# persona and the message (or the story so far), so the people look as their
+# descriptions say. "message": only the message, for a picture of just what
+# it describes.
+comfyui_prompt_from = "card"
+
+# --- Voice (Kokoro) ---------------------------------------------------------
+# Replies read aloud by Kokoro, a small voice model that runs on this PC's
+# CPU; nothing is sent anywhere. Off until you switch it on in CONFIG >
+# Advanced > Voice, where SET UP KOKORO downloads it (about 210 MB) into
+# <data_dir>/kokoro. Each phone or browser chooses for itself whether replies
+# are read out as they arrive; the 🔊 button on a reply reads it any time.
+tts_enabled = false
+
+# The voice for characters that have none of their own (a character's card
+# can name one in its Advanced section). "af_heart" is Kokoro's best; CONFIG
+# lists the rest, and the first two letters are the language and gender:
+# af/am American, bf/bm British, ef/em Spanish, ff French, hf/hm Hindi,
+# if/im Italian, pf/pm Brazilian Portuguese.
+tts_voice = "af_heart"
+
+# How fast Kokoro talks, from 0.5 (half speed) to 2.0 (twice as fast).
+tts_speed = 1.0
+
+# What is read: "all" of a reply, or only the "quotes", the words a
+# character says out loud, for replies that mix speech with narration.
+tts_read = "all"
+
 # --- Embedding server (semantic search) ----------------------------------
 # The small model that lets RAG match notes by meaning. embed_mode says who
 # runs it:
@@ -199,14 +229,13 @@ require_checksum = false
 
 # --- Endorsed mods --------------------------------------------------------
 # The list behind BROWSE ENDORSED MODS in the MODS panel: mods Elodine has
-# looked at and endorses one by one, listed at goblincorps.com/gobbonet_extras.
-# Fetched by this binary only when you open that list, as a plain GET with
-# nothing identifying; a mod's files are fetched only when you click INSTALL,
-# and every file is checked against the SHA-256 the list pins for it. A file
-# that does not match is refused and nothing is installed. Point this at
-# another list, or empty it to switch the list off. Mods you add by hand in
-# the mods folder work either way.
-mod_list_url = "https://goblincorps.com/gobbonet_mod_list.json"
+# looked at and endorses one by one, the same catalog the page at
+# goblincorps.com/gobbonet_extras shows. Fetched by this binary only when you
+# open that list, as a plain GET with nothing identifying; the catalog carries
+# each mod's text, so INSTALL fetches nothing more. Point this at another
+# list, or empty it to switch the list off. Mods you add by hand in the mods
+# folder work either way.
+mod_list_url = "https://goblincorps.com/catalog.json"
 
 # --- Updates --------------------------------------------------------------
 # The release list ABOUT > CHECK FOR UPDATES asks: GobboNet's releases on
@@ -724,6 +753,20 @@ func validateValue(key, value string) error {
 		_, err = comfy.NormalizeMode(value)
 	case "comfyui_torch":
 		_, err = comfy.NormalizeTorch(value)
+	case "comfyui_prompt_from":
+		_, err = comfy.NormalizePromptFrom(value)
+	case "tts_voice":
+		if _, ok := tts.VoiceOf(value); !ok {
+			err = fmt.Errorf("tts_voice must be one of Kokoro's voices, like %q, got %q", tts.DefaultVoice, value)
+		}
+	case "tts_read":
+		if value != tts.ReadAll && value != tts.ReadQuotes {
+			err = fmt.Errorf(`tts_read must be "all" or "quotes", got %q`, value)
+		}
+	case "tts_speed":
+		if f, perr := strconv.ParseFloat(value, 64); perr != nil || f < tts.MinSpeed || f > tts.MaxSpeed {
+			err = fmt.Errorf("tts_speed must be a number from %v to %v, got %q", tts.MinSpeed, tts.MaxSpeed, value)
+		}
 	}
 	if err != nil {
 		return err
@@ -737,6 +780,10 @@ func validateValue(key, value string) error {
 	case reflect.Bool:
 		if _, err := strconv.ParseBool(value); err != nil {
 			return fmt.Errorf("%s must be true or false, got %q", key, value)
+		}
+	case reflect.Float64:
+		if f, err := strconv.ParseFloat(value, 64); err != nil || math.IsNaN(f) || math.IsInf(f, 0) {
+			return fmt.Errorf("%s must be a number, got %q", key, value)
 		}
 	case reflect.Slice:
 		if _, err := listItems(value); err != nil {
@@ -777,6 +824,14 @@ func formatValue(key, value string) string {
 	switch field.Kind() {
 	case reflect.Int, reflect.Bool:
 		return value
+	case reflect.Float64:
+		// A TOML float needs its point: 1 would be read as a whole number.
+		f, _ := strconv.ParseFloat(value, 64)
+		out := strconv.FormatFloat(f, 'f', -1, 64)
+		if !strings.ContainsAny(out, ".eE") {
+			out += ".0"
+		}
+		return out
 	case reflect.Slice:
 		parts, _ := listItems(value) // validateValue has already checked it
 		quoted := make([]string, len(parts))

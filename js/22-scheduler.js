@@ -835,7 +835,15 @@ function openAbout() {
   // An update being installed, or waiting for RESTART NOW (1.8.0). Asks this
   // server only; GitHub is asked when CHECK FOR UPDATES is pressed.
   if (typeof refreshUpdateState === 'function') refreshUpdateState();
+  // CREDITS at the bottom folds like a CONFIG section (Eli, Dec 22): closed
+  // until opened, then left the way the person leaves it.
+  const credits = document.getElementById('about-credits');
+  if (credits && typeof sectionRemember === 'function' && typeof sectionRestore === 'function') {
+    sectionRemember(credits, ABOUT_CREDITS_KEY);
+    sectionRestore(credits, ABOUT_CREDITS_KEY, false);
+  }
 }
+const ABOUT_CREDITS_KEY = 'gobbonet.about.open.credits';
 function closeAbout() {
   document.getElementById('about-modal').classList.remove('open');
 }

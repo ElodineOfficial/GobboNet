@@ -58,14 +58,18 @@ import (
 )
 
 const (
-	// DefaultListURL is where the endorsed list is published.
-	DefaultListURL = "https://goblincorps.com/gobbonet_mod_list.json"
+	// DefaultListURL is the extras page's own catalog (1.8.5), the file
+	// goblincorps.com/gobbonet_extras shows its collection from.
+	DefaultListURL = "https://goblincorps.com/catalog.json"
+	// OldListURL is 1.7.9's default, a file that was never put up. A config
+	// that still names it is read as DefaultListURL.
+	OldListURL = "https://goblincorps.com/gobbonet_mod_list.json"
 	// ListSchema is the list format this build reads.
 	ListSchema = 1
 
-	listCacheName  = "mod-list-cache.json"
+	ListCacheName  = "mod-list-cache.json"
 	listTimeout    = 5 * time.Second
-	maxListBytes   = 1 << 20
+	maxListBytes   = 8 << 20 // catalog.json carries every mod's text
 	fileTimeout    = 30 * time.Second
 	maxModFiles    = 20
 	maxModFileSize = 5 << 20
@@ -78,6 +82,9 @@ type ListFile struct {
 	URL    string `json:"url"`
 	SHA256 string `json:"sha256"`
 	Size   int64  `json:"size,omitempty"`
+	// Content is the file itself, for a catalog that carries its mods'
+	// text inline (catalog.json). Nothing is downloaded for it.
+	Content string `json:"-"`
 }
 
 // ListEntry is one endorsed mod.
@@ -95,6 +102,9 @@ type ListEntry struct {
 	// Problem is set by ParseList when this build cannot install the entry
 	// (it needs a newer GobboNet). Listed anyway, so the user is told.
 	Problem string `json:"problem,omitempty"`
+	// Origin is what Install records in the manifest: "endorsed" when empty,
+	// "bundled" for a theme that comes with GobboNet (internal/themes, 1.8.5).
+	Origin string `json:"-"`
 }
 
 // List is the published list, after checking.
@@ -199,7 +209,7 @@ func checkEntry(e *ListEntry) string {
 		}
 		paths[clean] = true
 		f.Path = clean
-		if !strings.HasPrefix(f.URL, "https://") {
+		if f.Content == "" && !strings.HasPrefix(f.URL, "https://") {
 			return fmt.Sprintf("%s: its url must be https", clean)
 		}
 		f.SHA256 = strings.ToLower(strings.TrimSpace(f.SHA256))
@@ -249,14 +259,14 @@ func FetchList(o FetchOptions) (*List, []string, error) {
 	var notes []string
 	body, err := getBounded(o.Client, o.URL, listTimeout, maxListBytes)
 	if err == nil {
-		l, more, perr := ParseList(body, o.ClientVersion)
+		l, more, perr := parseAny(body, o.ClientVersion)
 		notes = append(notes, more...)
 		if perr == nil {
 			l.Source, l.URL = "remote", o.URL
 			if o.CacheDir != "" {
 				b, _ := json.Marshal(listCache{FetchedAt: now(), URL: o.URL, Body: string(body)})
 				_ = os.MkdirAll(o.CacheDir, 0o755)
-				_ = atomicfile.Write(filepath.Join(o.CacheDir, listCacheName), b, 0o644)
+				_ = atomicfile.Write(filepath.Join(o.CacheDir, ListCacheName), b, 0o644)
 			}
 			return l, notes, nil
 		}
@@ -265,10 +275,10 @@ func FetchList(o FetchOptions) (*List, []string, error) {
 		notes = append(notes, "could not reach the endorsed list: "+err.Error())
 	}
 	if o.CacheDir != "" {
-		if b, rerr := os.ReadFile(filepath.Join(o.CacheDir, listCacheName)); rerr == nil {
+		if b, rerr := os.ReadFile(filepath.Join(o.CacheDir, ListCacheName)); rerr == nil {
 			var c listCache
 			if json.Unmarshal(b, &c) == nil && c.URL == o.URL {
-				if l, more, perr := ParseList([]byte(c.Body), o.ClientVersion); perr == nil {
+				if l, more, perr := parseAny([]byte(c.Body), o.ClientVersion); perr == nil {
 					l.Source, l.URL = "cache", o.URL
 					notes = append(notes, more...)
 					notes = append(notes, "showing the list as it was on "+c.FetchedAt.Format("2 Jan 2006"))
@@ -278,6 +288,15 @@ func FetchList(o FetchOptions) (*List, []string, error) {
 		}
 	}
 	return nil, notes, errors.New("the endorsed list is not available")
+}
+
+// parseAny reads either format: the extras page's catalog.json (1.8.5) or
+// the 1.7.9 list, told apart by their keys.
+func parseAny(body []byte, clientVersion string) (*List, []string, error) {
+	if isSiteCatalog(body) {
+		return ParseSiteCatalog(body)
+	}
+	return ParseList(body, clientVersion)
 }
 
 func getBounded(client *http.Client, url string, timeout time.Duration, limit int64) ([]byte, error) {
@@ -327,6 +346,12 @@ type InstallResult struct {
 // or "" if it is not installed, or ok=false if a folder of that name exists
 // but did not come from the list.
 func (s *Store) InstalledFrom(id string) (version string, ok bool) {
+	return s.InstalledAs(id, "endorsed")
+}
+
+// InstalledAs is InstalledFrom for a mod installed with the given origin:
+// "endorsed", or "bundled" for a theme that comes with GobboNet.
+func (s *Store) InstalledAs(id, origin string) (version string, ok bool) {
 	raw, err := os.ReadFile(filepath.Join(s.dir, id, manifestName))
 	if err != nil {
 		if _, serr := os.Stat(filepath.Join(s.dir, id)); serr == nil {
@@ -335,7 +360,7 @@ func (s *Store) InstalledFrom(id string) (version string, ok bool) {
 		return "", true
 	}
 	var m Manifest
-	if json.Unmarshal(raw, &m) != nil || m.Origin != "endorsed" {
+	if json.Unmarshal(raw, &m) != nil || m.Origin != origin {
 		return "", false
 	}
 	if m.Version == "" {
@@ -366,11 +391,17 @@ func (s *Store) Install(e ListEntry, listURL string, client *http.Client) (Insta
 	defer os.RemoveAll(tmp) // a no-op once it has been renamed into place
 
 	var total int64
+	origin := e.Origin
+	if origin == "" {
+		origin = "endorsed"
+	}
 	man := Manifest{ID: e.ID, Name: e.Name, Version: e.Version, Description: e.Description,
-		Author: e.Author, Homepage: e.Homepage, Origin: "endorsed", Source: listURL}
+		Author: e.Author, Homepage: e.Homepage, Origin: origin, Source: listURL}
 	for _, f := range e.Files {
-		body, err := getBounded(client, f.URL, fileTimeout, maxModFileSize)
-		if err != nil {
+		var body []byte
+		if f.Content != "" {
+			body = []byte(f.Content) // carried by the catalog itself
+		} else if body, err = getBounded(client, f.URL, fileTimeout, maxModFileSize); err != nil {
 			return res, fmt.Errorf("could not download %s for %s: %w", f.Path, e.Name, err)
 		}
 		total += int64(len(body))
@@ -399,7 +430,7 @@ func (s *Store) Install(e ListEntry, listURL string, client *http.Client) (Insta
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	dst := filepath.Join(s.dir, e.ID)
-	if prev, ok := s.InstalledFrom(e.ID); !ok {
+	if prev, ok := s.InstalledAs(e.ID, origin); !ok {
 		return res, fmt.Errorf("%w: %s. Remove or rename that folder first", ErrNotFromList, e.ID)
 	} else if prev != "" {
 		res.Updated, res.From = true, prev

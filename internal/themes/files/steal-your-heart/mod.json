@@ -1,0 +1,13 @@
+{
+  "id": "steal-your-heart",
+  "name": "Steal Your Heart",
+  "version": "1.0.1-gn1.8.5",
+  "order": 3,
+  "author": "Dae (DaeNight)",
+  "description": "A bold red-black-and-white theme with hand-painted pictures, five colours to pick from the GOBBONET letters, and a high-contrast mode behind the mask. Three files; nothing is fetched.",
+  "files": [
+    "Steal-Your-Heart-v1.0.1.css",
+    "Steal-Your-Heart-v1.0.1.js",
+    "Steal-Your-Heart-v1.0.1-pictures.js"
+  ]
+}

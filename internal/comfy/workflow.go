@@ -34,6 +34,8 @@ type Slot struct {
 type Summary struct {
 	Source string `json:"source"`
 	Name   string `json:"name,omitempty"`
+	// Preset is the preset's key when Source is SourcePreset.
+	Preset string `json:"preset,omitempty"`
 	Nodes  int    `json:"nodes"`
 	// Prompt is where the picture's description goes; Output is the node
 	// whose pictures come back. A workflow needs both.

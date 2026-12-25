@@ -1,0 +1,11 @@
+{
+  "id": "gobbo-glamour",
+  "name": "Gobbo Glamour",
+  "version": "1.2.2-gn1.8.5",
+  "order": 2,
+  "author": "Dae (DaeNight)",
+  "description": "Make your own theme by clicking what you want to change: a GLAMOUR tab on the right edge opens an editor with starters, colours, fonts and export. Switch other themes off while you edit.",
+  "files": [
+    "Gobbo-Glamour-v1.2.2.js"
+  ]
+}

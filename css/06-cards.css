@@ -72,6 +72,9 @@
   opacity: 0;
   transition: opacity var(--transition);
 }
+/* The folder ▾ (js/15-cards.js castFolderButtonHtml): last in the row, as
+   narrow as a message's ▾. */
+.card-item .folder-menu-btn { padding-left: 8px; padding-right: 8px; letter-spacing: 0; }
 .card-item:hover .card-actions { opacity: 1; }
 
 /* Keyboard: the actions row is opacity:0 until hover, so tabbing into a card
@@ -318,6 +321,8 @@
   font-weight: 700;
   letter-spacing: 1.5px;
   padding: 3px 8px;
+  white-space: nowrap; /* "+ FOLDER" stays on one line on a phone */
+  flex-shrink: 0;
   cursor: pointer;
   transition: all var(--transition);
 }

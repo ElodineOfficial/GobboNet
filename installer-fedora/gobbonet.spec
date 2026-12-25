@@ -328,6 +328,20 @@ fi
 %{_datadir}/icons/hicolor/256x256/apps/gobbonet.png
 
 %changelog
+* Tue Dec 22 2026 GobboNet - 1.8.5-1
+- 1.8.5. Same package layout and engine (llama.cpp b12977).
+- Replies can be read aloud: CONFIG > Advanced > Voice sets up Kokoro, which
+  runs on the processor, in GobboNet's data folder.
+- CAST > BROWSE CARDS shows a character card site in a window inside
+  GobboNet; cards dropped under it are imported.
+- Any message, yours too, can get a ComfyUI picture.
+- The buttons beside the message box fold into one menu.
+- Approved mods from goblincorps.com show in MODS and install again.
+- Seven themes come with GobboNet, under MODS.
+- gobbonet stop and gobbonet restart. Ctrl+C in a terminal, and closing it, no
+  longer leave the chat model running on the graphics card.
+- gobbonet uninstall also removes ComfyUI, its pictures, Kokoro and mods.
+
 * Sun Dec 13 2026 GobboNet - 1.8.4-1
 - 1.8.4. Same package layout; the engine is now llama.cpp b12977, which
   runs Qwen 4.

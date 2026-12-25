@@ -1,0 +1,452 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GobboNet setup</title>
+<style>
+  /* wizard.html for a Mac (internal/setup/assets_darwin.go): the same steps and
+     the same calls. A Mac has one memory for the graphics and everything else,
+     so the models are listed by that, and the last page goes on to the chat. */
+  :root {
+    --bg:      #0D0E12;
+    --text:    #CEE2BA;
+    --bright:  #F2FAE8;
+    --accent:  #97E031;
+    --quiet:   #4D5A4A;
+    --muted:   #8FA383;
+    --panel:   #1A1D25;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font: 15px/1.55 system-ui, "Segoe UI", Roboto, sans-serif;
+    display: flex; justify-content: center; padding: 40px 20px 80px;
+  }
+  main { width: 100%; max-width: 620px; }
+  h1 { font-size: 26px; margin: 0 0 4px; color: var(--bright); font-weight: 600; }
+  h2 { font-size: 19px; margin: 0 0 10px; color: var(--bright); font-weight: 600; }
+  p  { margin: 0 0 14px; }
+  .sub { color: var(--muted); margin-bottom: 28px; }
+  .step { display: none; }
+  .step.active { display: block; }
+  .card {
+    background: var(--panel); border: 1px solid #262b35;
+    border-radius: 8px; padding: 22px; margin-bottom: 18px;
+  }
+  label { display: block; margin: 14px 0 5px; color: var(--bright); font-size: 14px; }
+  input[type=text], input[type=password], input[type=url] {
+    width: 100%; padding: 10px 12px; background: var(--panel);
+    border: 1px solid #38404d; border-radius: 5px;
+    color: var(--bright); font: inherit;
+  }
+  input:focus { outline: none; border-color: var(--accent); }
+  button {
+    background: var(--accent); color: #0D0E12; border: 0;
+    padding: 11px 22px; border-radius: 5px; font: inherit; font-weight: 600;
+    cursor: pointer;
+  }
+  button:disabled { opacity: .45; cursor: default; }
+  button.ghost { background: transparent; color: var(--text); border: 1px solid #38404d; }
+  .row { display: flex; gap: 10px; align-items: center; margin-top: 20px; }
+  .choice {
+    display: block; border: 1px solid #38404d; border-radius: 6px;
+    padding: 14px 16px; margin-bottom: 10px; cursor: pointer;
+  }
+  .choice:hover { border-color: var(--muted); }
+  .choice.sel { border-color: var(--accent); background: #151922; }
+  .choice .t { color: var(--bright); font-weight: 600; }
+  .choice .d { color: var(--muted); font-size: 13.5px; margin-top: 3px; }
+  .choice .t b { margin-left: 9px; padding: 2px 8px; border-radius: 99px; font-size: 12px; font-weight: 600; color: var(--bg, #0D0E12); background: var(--accent); }
+  .choice .d.big { color: #E8B34A; }
+  details.older summary { cursor: pointer; color: var(--muted); font-size: 13.5px; padding: 4px 0 12px; }
+  details.older summary:hover { color: var(--text); }
+  details.older .note { margin: 0 0 10px; }
+  .err {
+    background: #2a1618; border: 1px solid #6b2b30; color: #ffc9c9;
+    padding: 11px 14px; border-radius: 5px; margin: 14px 0; display: none;
+  }
+  .bar { height: 9px; background: #20242e; border-radius: 5px; overflow: hidden; margin: 14px 0 8px; }
+  .bar > i { display: block; height: 100%; width: 0; background: var(--accent); transition: width .3s; }
+  .log { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 13px; color: var(--accent); }
+  .brand { color: var(--quiet); font-size: 12.5px; text-align: center; margin-top: 34px; }
+  .note { color: var(--muted); font-size: 13.5px; }
+  ol.steps { list-style: none; padding: 0; margin: 0 0 26px; display: flex; gap: 7px; }
+  ol.steps li { flex: 1; height: 3px; background: #262b35; border-radius: 2px; }
+  ol.steps li.on { background: var(--accent); }
+  code { color: var(--bright); background: #151922; padding: 1px 5px; border-radius: 3px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>GobboNet</h1>
+  <p class="sub">Local chat for local models. No account, no API key, no telemetry,
+     no corpo middleman. What you type stays on the Mac you type it on.</p>
+
+  <ol class="steps" id="bar">
+    <li class="on"></li><li></li><li></li><li></li>
+  </ol>
+
+  <div class="err" id="err"></div>
+
+  <!-- 1. password ------------------------------------------------------- -->
+  <section class="step active" id="s1">
+    <form class="card" novalidate>
+      <h2>Set your access password</h2>
+      <p>If you later open GobboNet to your home network, this password is what
+         stops anyone else on that network reading your chats. It is stored only
+         as an Argon2id hash — never as plain text — and never leaves this Mac.</p>
+      <label for="pw1">Password</label>
+      <input type="password" id="pw1" autocomplete="new-password" autofocus>
+      <label for="pw2">Confirm</label>
+      <input type="password" id="pw2" autocomplete="new-password">
+      <p class="note" style="margin-top:14px"><span id="pw-min">8</span> characters minimum. You will type
+         this once in your browser, and once on your phone the first time it connects.</p>
+      <div class="row"><button id="b1">Continue</button></div>
+    </form>
+  </section>
+
+  <!-- 2. backend -------------------------------------------------------- -->
+  <section class="step" id="s2">
+    <form class="card" novalidate>
+      <h2>Where should models run?</h2>
+      <div class="choice sel" id="c-local" data-mode="local">
+        <div class="t">On this Mac</div>
+        <div class="d">Uses the llama.cpp engine inside GobboNet.app. Nothing leaves the box.</div>
+      </div>
+      <div class="choice" id="c-remote" data-mode="remote">
+        <div class="t">On a server I already have</div>
+        <div class="d">Point GobboNet at an OpenAI-compatible endpoint you run.</div>
+      </div>
+      <div id="remote-fields" style="display:none">
+        <label for="rurl">Server address</label>
+        <input type="url" id="rurl" placeholder="http://192.168.1.10:8080">
+        <label for="rkey">API key (optional)</label>
+        <input type="text" id="rkey" autocomplete="off">
+      </div>
+      <div class="row"><button id="b2">Continue</button></div>
+    </form>
+  </section>
+
+  <!-- 3. model ---------------------------------------------------------- -->
+  <section class="step" id="s3">
+    <div class="card">
+      <h2>Pick a model</h2>
+      <p class="note" id="freenote">Looking at what this Mac can run…</p>
+      <div id="models"></div>
+      <div class="row">
+        <button id="b3">Download</button>
+        <button class="ghost" id="b3skip">I already have one</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- 4. download ------------------------------------------------------- -->
+  <section class="step" id="s4">
+    <div class="card">
+      <h2 id="dltitle">Downloading</h2>
+      <p>This is the only large download here, and it goes from HuggingFace
+         straight to your disk. Budget some time for it.</p>
+      <div class="bar"><i id="dlbar"></i></div>
+      <div class="log" id="dllog">starting…</div>
+      <div class="row"><button id="b4" disabled>Continue</button></div>
+    </div>
+  </section>
+
+  <!-- 5. lan ------------------------------------------------------------ -->
+  <section class="step" id="s5">
+    <div class="card">
+      <h2>Phone access over the LAN</h2>
+      <p>Off by default. GobboNet listens only on this Mac unless you say
+         otherwise — turning this on lets other devices on your home network
+         reach the chat, using the password you just set.</p>
+      <div class="choice sel" id="c-lanoff" data-lan="off">
+        <div class="t">This Mac only</div>
+        <div class="d">Binds 127.0.0.1. Private.</div>
+      </div>
+      <div class="choice" id="c-lanon" data-lan="on">
+        <div class="t">Allow devices on my network</div>
+        <div class="d">Binds 0.0.0.0. Anyone on the LAN who knows the password can connect.</div>
+      </div>
+      <h2 style="margin-top:26px">Start at login</h2>
+      <p>Off by default. GobboNet is a server, and one that starts itself every
+         time you sign in should be something you asked for.</p>
+      <div class="choice sel" id="c-asoff" data-as="off">
+        <div class="t">Only when I open it</div>
+        <div class="d">Nothing runs until you open GobboNet.</div>
+      </div>
+      <div class="choice" id="c-ason" data-as="on">
+        <div class="t">Start it when I log in</div>
+        <div class="d">Starts quietly, with its icon in the Dock. No browser window opens by itself.</div>
+      </div>
+      <div class="row"><button id="b5">Finish</button></div>
+    </div>
+  </section>
+
+  <!-- 6. done ----------------------------------------------------------- -->
+  <section class="step" id="s6">
+    <div class="card">
+      <h2>Ready.</h2>
+      <p id="donetext">Setup is complete. GobboNet is starting.</p>
+      <p class="note">Closing the browser tab does not stop GobboNet. Quit it from the
+         Dock to stop it and free the memory, and click its Dock icon to open the
+         chat again.</p>
+    </div>
+  </section>
+
+  <div class="brand">GobboNet — Elodine / GoblinCorps</div>
+</main>
+
+<script>
+(function () {
+  var state = {}, mode = "local", lan = "off", auto = "off", pick = null, poll = null;
+  var pwMin = 8;   // until /api/state says otherwise; the server has the last word
+
+  function $(id) { return document.getElementById(id); }
+  // Enter in a field submits its step (issue #63). Each step with inputs is a
+  // <form>, and a form turns Enter into a click on its Continue button, so the
+  // handlers below run unchanged. The submission itself must not navigate.
+  document.querySelectorAll("form.card").forEach(function (f) {
+    f.addEventListener("submit", function (e) { e.preventDefault(); });
+  });
+  function show(n) {
+    ["s1","s2","s3","s4","s5","s6"].forEach(function (s, i) {
+      $(s).classList.toggle("active", i === n - 1);
+    });
+    var marks = $("bar").children;
+    for (var i = 0; i < marks.length; i++) marks[i].classList.toggle("on", i < n);
+    $("err").style.display = "none";
+    window.scrollTo(0, 0);
+  }
+  function fail(m) { var e = $("err"); e.textContent = m; e.style.display = "block"; }
+
+  function post(path, body) {
+    return fetch(path, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body)
+    }).then(function (r) {
+      return r.json().catch(function () { return {}; }).then(function (j) {
+        if (!r.ok) throw new Error(j.error || ("Request failed (" + r.status + ")"));
+        return j;
+      });
+    });
+  }
+
+  /* What fits. macOS lets the graphics use part of the memory -- about two
+     thirds, three quarters on a bigger Mac -- and the engine says how much on
+     this one. The first reading of both figures is what the list goes by, so
+     the list waits for it; without one, nothing is marked. */
+  var mem = 0, room = 0;             // this Mac's memory, and the graphics' share
+  var SIZES = [8, 16, 18, 24, 32, 36, 48, 64, 96, 128, 192, 256, 512];
+  function share(gb) { return gb * (gb > 36 ? 3 / 4 : 2 / 3); }
+  function needs(m) { return m.size_gb + 1.2; }   // the chat's own memory on top
+  function suits(m) {                // the smallest Mac it is at home on
+    for (var i = 0; i < SIZES.length; i++) if (share(SIZES[i]) >= needs(m)) return SIZES[i];
+    return SIZES[SIZES.length - 1];
+  }
+  function fits(m) { return !mem || needs(m) <= (room || share(mem)); }
+  /* hw-recommend.ps1's ladder, on the graphics' share. A Mac whose engine has
+     no graphics to use (Intel) gets the pick for a PC without a graphics card. */
+  function recommended(g, models) {
+    var v = room, slot = !mem ? 0 : !g.known ? state.cpu_only :
+      v >= 20 ? 5 : v >= 16 ? 8 : v >= 12 ? 19 : v >= 8 ? 1 : 2;
+    return models.some(function (m) { return m.index === slot && fits(m); }) ? slot : 0;
+  }
+
+  var measured = fetch("/api/gpu").then(function (r) { return r.json(); }).catch(function () { return {}; });
+  fetch("/api/state").then(function (r) { return r.json(); }).then(function (s) {
+    state = s;
+    // min_password_length from config.toml, as the server enforces it (1.7.9).
+    if (s.min_password > 0) { pwMin = s.min_password; $("pw-min").textContent = String(pwMin); }
+    if (!s.has_engine) {
+      $("c-local").querySelector(".d").textContent =
+        "This GobboNet has no engine in it.";
+      $("c-local").classList.remove("sel");
+      $("c-remote").classList.add("sel");
+      mode = "remote";
+      $("remote-fields").style.display = "block";
+    }
+    if (s.password_set) show(2);
+    return measured.then(function (g) { list(s, g); });
+  }).catch(function (e) { fail(e.message); });
+
+  function list(s, g) {
+    mem = g.ram_gb || 0;
+    if (g.known && g.vram_gb > 0) room = g.vram_gb;
+    var best = recommended(g, s.models);
+    if (best) s.default = best;
+    var box = $("models");
+    // The recommended one first, then the rest that fit. What does not fit, and
+    // the older models, wait in closed groups under them: still there to pick.
+    var big = null, older = null;
+    function group(note) {
+      var d = document.createElement("details"), p = document.createElement("p");
+      d.className = "older";
+      d.appendChild(document.createElement("summary"));
+      p.className = "note"; p.textContent = note;
+      d.appendChild(p);
+      return d;
+    }
+    s.models.forEach(function (m) {
+      var d = document.createElement("div");
+      d.className = "choice" + (m.index === s.default ? " sel" : "");
+      d.dataset.index = m.index;
+      d.innerHTML = '<div class="t"></div><div class="d"></div>';
+      d.querySelector(".t").textContent = m.display;
+      d.querySelector(".d").textContent =
+        m.size_gb.toFixed(1) + " GB download · " + (fits(m)
+          ? "suits a Mac with " + suits(m) + " GB of memory or more"
+          : "wants " + suits(m) + " GB of memory or more");
+      if (!fits(m)) d.querySelector(".d").classList.add("big");
+      if (m.index === best) {
+        var b = document.createElement("b");
+        b.textContent = "Recommended for this Mac";
+        d.querySelector(".t").appendChild(b);
+      }
+      d.onclick = function () {
+        box.querySelectorAll(".choice").forEach(function (x) { x.classList.remove("sel"); });
+        d.classList.add("sel");
+        pick = m.index;
+      };
+      var into = box;
+      if (m.legacy) into = older = older || group("Kept for setups that already use them. They download and run as before.");
+      else if (!fits(m)) into = big = big || group("These want more memory than this Mac has. They may not load, or be very slow.");
+      if (m.index === best) box.prepend(d); else into.appendChild(d);
+      if (m.index === s.default && into.tagName === "DETAILS") into.open = true;
+      if (m.index === s.default) pick = m.index;
+    });
+    [[big, "Too big for this Mac"], [older, "Older models"]].forEach(function (x) {
+      if (!x[0]) return;
+      x[0].querySelector("summary").textContent = x[1] + " (" + x[0].querySelectorAll(".choice").length + ")";
+      box.appendChild(x[0]);
+    });
+    $("freenote").textContent = (mem ? "This Mac has " + mem + " GB of memory. " : "") +
+      (mem && !g.known ? "Its engine runs on the processor, so smaller models answer much faster. " : "") +
+      "About " + s.free_gb.toFixed(1) + " GB free on this disk.";
+  }
+
+  $("b1").onclick = function () {
+    var p1 = $("pw1").value, p2 = $("pw2").value;
+    if (p1 !== p2) return fail("The two passwords do not match.");
+    if (p1.length < pwMin) return fail("Use at least " + pwMin + " characters.");
+    post("/api/password", { password: p1, confirm: p2 })
+      .then(function () { show(2); }).catch(function (e) { fail(e.message); });
+  };
+
+  [["c-local", "local"], ["c-remote", "remote"]].forEach(function (pair) {
+    $(pair[0]).onclick = function () {
+      mode = pair[1];
+      $("c-local").classList.toggle("sel", mode === "local");
+      $("c-remote").classList.toggle("sel", mode === "remote");
+      $("remote-fields").style.display = mode === "remote" ? "block" : "none";
+    };
+  });
+
+  $("b2").onclick = function () {
+    post("/api/backend", { mode: mode, url: $("rurl").value, key: $("rkey").value })
+      .then(function () { show(mode === "remote" ? 5 : 3); })
+      .catch(function (e) { fail(e.message); });
+  };
+
+  $("b3skip").onclick = function () { show(5); };
+
+  /* launch.bat's "heads up" before a model too big for the graphics. A Mac that
+     runs out of memory slows down as a whole, not only the chat. */
+  function confirmFit(m) {
+    if (!m || fits(m)) return Promise.resolve(true);
+    return Promise.resolve(window.confirm(
+      m.display + " wants a Mac with about " + suits(m) + " GB of memory, and this one has " + mem + " GB.\n\n" +
+      "It may not load, or run so slowly that the whole Mac does too.\n\nDownload it anyway?"));
+  }
+  function pickedModel() {
+    var list = (state && state.models) || [];
+    for (var i = 0; i < list.length; i++) if (list[i].index === pick) return list[i];
+    return null;
+  }
+
+  $("b3").onclick = function () {
+    if (pick === null) return fail("Choose a model first.");
+    $("b3").disabled = true;
+    confirmFit(pickedModel()).then(function (go) {
+      if (!go) { $("b3").disabled = false; return; }
+      return post("/api/download", { index: pick }).then(function () {
+        $("b3").disabled = false;
+        show(4);
+        poll = setInterval(tick, 700);
+        tick();
+      });
+    }).catch(function (e) { $("b3").disabled = false; fail(e.message); });
+  };
+
+  function tick() {
+    fetch("/api/download").then(function (r) { return r.json(); }).then(function (d) {
+      if (d.state === "running") {
+        $("dlbar").style.width = (d.percent || 0) + "%";
+        $("dllog").textContent = (d.done / 1073741824).toFixed(2) + " GB of " +
+          (d.total / 1073741824).toFixed(2) + " GB — " + (d.percent || 0).toFixed(1) + "%";
+      } else if (d.state === "done") {
+        clearInterval(poll);
+        $("dlbar").style.width = "100%";
+        $("dltitle").textContent = "Downloaded";
+        $("dllog").textContent = d.message;
+        $("b4").disabled = false;
+      } else if (d.state === "error") {
+        clearInterval(poll);
+        $("dltitle").textContent = "Download failed";
+        $("dllog").textContent = "";
+        fail(d.message);
+        $("b4").disabled = false;
+      }
+    });
+  }
+
+  $("b4").onclick = function () { show(5); };
+
+  [["c-lanoff", "off"], ["c-lanon", "on"]].forEach(function (pair) {
+    $(pair[0]).onclick = function () {
+      lan = pair[1];
+      $("c-lanoff").classList.toggle("sel", lan === "off");
+      $("c-lanon").classList.toggle("sel", lan === "on");
+    };
+  });
+
+  [["c-asoff", "off"], ["c-ason", "on"]].forEach(function (pair) {
+    $(pair[0]).onclick = function () {
+      auto = pair[1];
+      $("c-asoff").classList.toggle("sel", auto === "off");
+      $("c-ason").classList.toggle("sel", auto === "on");
+    };
+  });
+
+  // This page's own server ends with setup. The chat's is up a moment later.
+  function goTo(chat) {
+    var started = Date.now();
+    (function look() {
+      fetch(chat + "login", { mode: "no-cors", cache: "no-store" }).then(function () {
+        location.replace(chat);
+      }, function () {
+        if (Date.now() - started > 90000) {
+          $("donetext").textContent = "GobboNet is taking a while to start. Click its icon in the Dock to open the chat.";
+        }
+        setTimeout(look, 500);
+      });
+    })();
+  }
+
+  $("b5").onclick = function () {
+    $("b5").disabled = true;
+    // The server treats a repeat of this call as the same success, so a
+    // double-click or a retry lands on the finish screen rather than an error.
+    post("/api/finish", { lan: lan === "on", autostart: auto === "on" }).then(function (j) {
+      var chat = "http://127.0.0.1:" + j.port + "/";
+      $("donetext").textContent = "Setup is complete. GobboNet is starting, and this page turns into the chat in a moment." +
+        (j.autostart ? " It will also start when you log in." : "");
+      goTo(chat);
+      show(6);
+    }).catch(function (e) { $("b5").disabled = false; fail(e.message); });
+  };
+})();
+</script>
+</body>
+</html>

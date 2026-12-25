@@ -292,3 +292,77 @@ async function refreshUpdateState() {
     if (p.state !== 'installed' && p.state !== 'failed') _startUpdatePoll();
   } catch (e) { /* an older server, or none: nothing to show */ }
 }
+
+/* ── RESTART in CONFIG > Basics (1.8.5) ─────────────────────────────
+   The same restart as `gobbonet restart` and RESTART NOW: GobboNet stops
+   the chat model and everything else it runs, then starts again in place.
+   Only the PC GobboNet runs on may press it. The page reloads once a new
+   start answers: a later `started` in /health-fileserver (a restart keeps
+   the process id on Linux), or 401 when the password is on, since sessions
+   do not survive a restart. */
+function _restartStatus(msg, tone) {
+  const el = document.getElementById('restart-status');
+  if (!el) return;
+  el.textContent = msg || '';
+  if (tone) el.dataset.tone = tone; else delete el.dataset.tone;
+}
+
+let _restartBusy = false;
+
+async function loadRestartPanel() {
+  const btn = document.getElementById('restart-btn');
+  if (!btn || _restartBusy) return;
+  const off = (why) => { btn.disabled = true; _restartStatus(why); };
+  if (typeof IS_SERVED !== 'undefined' && !IS_SERVED) {
+    off('Opened from a file rather than the GobboNet server, so there is nothing to restart.');
+    return;
+  }
+  try {
+    const resp = await fetch(window.location.origin + '/restart', { cache: 'no-store' });
+    if (resp.status === 404) { off('The GobboNet program running is older than this page: close it and start it again instead.'); return; }
+    if (!resp.ok) { off('The server could not say whether it can restart (error ' + resp.status + ').'); return; }
+    const d = await resp.json().catch(() => ({}));
+    if (!d.on_this_pc) { off('GobboNet can only be restarted from the PC it runs on.'); return; }
+    if (!d.can_restart) { off('This GobboNet cannot restart itself: close it and start it again.'); return; }
+    btn.disabled = false;
+    _restartStatus('');
+  } catch (e) {
+    off('Could not reach the server.');
+  }
+}
+
+async function restartGobboNet() {
+  const btn = document.getElementById('restart-btn');
+  if (_restartBusy) return;
+  if (!confirm('Restart GobboNet now?\n\nThe chat model stops and loads again, a reply being written is stopped, and changes in CONFIG that are not saved are lost. This page reloads when GobboNet is back.')) return;
+  _restartBusy = true;
+  if (btn) btn.disabled = true;
+  _restartStatus('Restarting GobboNet… this page reloads when it is back.');
+  let before = 0;
+  try {
+    const resp = await fetch(window.location.origin + '/restart', { method: 'POST' });
+    const out = await resp.json().catch(() => ({}));
+    if (!resp.ok) throw new Error(out.error || ('HTTP ' + resp.status));
+    before = Number(out.started) || 0;
+  } catch (e) {
+    _restartBusy = false;
+    if (btn) btn.disabled = false;
+    _restartStatus('GobboNet did not restart: ' + ((e && e.message) || e), 'err');
+    return;
+  }
+  const t0 = Date.now();
+  while (Date.now() - t0 < UPDATE_RESTART_WAIT_MS) {
+    await new Promise(r => setTimeout(r, 1000));
+    try {
+      const resp = await fetch(window.location.origin + '/health-fileserver', { cache: 'no-store' });
+      if (resp.status === 401) { location.reload(); return; }
+      if (resp.ok) {
+        const h = await resp.json().catch(() => ({}));
+        if (Number(h.started) > before) { location.reload(); return; }
+      }
+    } catch (e) { /* not back yet */ }
+  }
+  _restartBusy = false;
+  if (btn) btn.disabled = false;
+  _restartStatus('GobboNet has not come back yet. If its window closed, start GobboNet again, then reload this page.', 'err');
+}

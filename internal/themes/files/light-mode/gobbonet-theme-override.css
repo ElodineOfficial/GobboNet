@@ -1,0 +1,247 @@
+/* ==========================================================================
+   GOBBONET UNIVERSAL VARIABLE INTERFACE
+   Customize the colors in this top cluster to overhaul your complete theme.
+   ========================================================================== */
+* {
+    /* Main Structural Containers */
+    --bg-primary:      #f4efe2; /* Main chat workspace stream background, app background, and configuration modals */
+    --bg-surface:      #ebdcb9; /* Application top headers, navigation headers, and bottom status ribbons */
+    --bg-container:    #faf6eb; /* Inside individual message canvas blocks, text boxes, and input fields */
+    --border-global:   #d9ca9c; /* Global layout divider lines separating panels, boundaries, and blocks */
+
+    /* Typography & Text Inks */
+    --text-primary:    #2b261f; /* Primary crisp dark text layer for message content body and main settings */
+    --text-muted:      #6e6556; /* Secondary metadata fields, timestamps, and typing input placeholders */
+    --text-on-accent:  #ffffff; /* Contrast text layout used exclusively inside active buttons and headers */
+
+    /* Identity Elements & Role Accents */
+    --accent-outbound: #2d4a3e; /* User / Outbound message side highlighting, user tags, and directory folder links */
+    --accent-inbound:  #1a2a40; /* AI / Inbound message side highlighting, assistant tags, titles, and system indicators */
+    --bg-action-btn:   #5c4a37; /* Functional primary utility button blocks (e.g., SEND, FOLLOW, CFG / MODS) */
+
+    /* Warning Elements Accent Variable Cluster (Alters the Extension Alert Box Appearance) */
+    --bg-warning:      #fff3cd; /* Bounding background canvas layout inside the warning container box */
+    --border-warning:  #ffeeba; /* Outer framing divider line color bordering the warning alert panel */
+    --text-warning:    #856404; /* High-contrast crisp warning message text color for clear visibility */
+
+    /* General Layout Effects */
+    --glow-system:     0 0 6px rgba(92, 74, 55, 0.4); /* General structural typography accent light glow for buttons */
+}
+
+/* ==========================================================================
+   THE CORE RENDERING LOGIC
+   Maps variables systematically to specific structural framework layouts.
+   ========================================================================== */
+
+/* 1. PRIMARY APP GRID PANELS (Alters Workspace Canvas and Left Side Panel Containers) */
+html, body, iframe, .app-container, .main-layout, 
+div[class*="stream"], div[class*="chat"], div[class*="view"], div[class*="canvas"], div[class*="thread"],
+div[class*="modal"], div[class*="popup"], div[class*="config"], .modal, .modal-backdrop {
+    background: var(--bg-primary) !important;
+    background-color: var(--bg-primary) !important;
+    color: var(--text-primary) !important;
+    border-color: var(--border-global) !important;
+}
+div[class*="sidebar"], div[class*="navigation"], #sidebar {
+    background: var(--bg-primary) !important;
+    background-color: var(--bg-primary) !important;
+}
+
+/* 2. REPLIES AND HARDCODED STATUS PANELS (Forces Mismatch & Information Bars) */
+.cast-mismatch-live, .cast-mismatch, .cast-mismatch-text, .context-info, #cast-mismatch, #context-info,
+[class*="cast-mismatch"], div[style*="background-color: rgb(11, 19, 24)"], div[style*="background: rgb(11, 19, 24)"] {
+    background: var(--bg-surface) !important;
+    background-color: var(--bg-surface) !important;
+    color: var(--text-primary) !important;
+    border-top: 1px solid var(--border-global) !important;
+    border-bottom: 1px solid var(--border-global) !important;
+}
+.cast-mismatch *, .context-info *, .cast-mismatch-live * {
+    color: var(--text-primary) !important;
+    text-shadow: none !important;
+}
+.cast-mismatch-btn {
+    background: var(--bg-action-btn) !important;
+    background-color: var(--bg-action-btn) !important;
+    color: var(--text-on-accent) !important;
+    border: 1px solid var(--border-global) !important;
+}
+
+/* 3. STRUCTURAL INTERFACE HEADERS (Alters Main Header Layout and Menu Panel Titles) */
+header, div[class*="header"], .top-bar, .organisation-header, [class*="msg-header"],
+.modal h2, .ext-section-header, label, .form-group label {
+    background: var(--bg-surface) !important;
+    background-color: var(--bg-surface) !important;
+    color: var(--text-primary) !important;
+    border-bottom: 1px solid var(--border-global) !important;
+    text-shadow: none !important;
+}
+
+/* 4. MAIN DISCUSSION CARDS & CHAT ENTRIES (Alters Text Message Boxes) */
+div[class*="message"], div[class*="chat-message"], .message-bubble, [class*="card"] {
+    background: var(--bg-container) !important;
+    background-color: var(--bg-container) !important;
+    color: var(--text-primary) !important;
+    border: 1px solid var(--border-global) !important;
+}
+/* Side Border Marker Identifiers */
+.message-user { border-left: 6px solid var(--accent-outbound) !important; }
+.message-assistant { border-left: 6px solid var(--accent-inbound) !important; }
+
+/* 5. USER, AI, AND CONFIG MENU METADATA LABEL STRINGS (Clears out Cyan and Magenta text highlights) */
+/* Outbound Elements & Sidebar Directories (Forced to Outbound Accent Variable) */
+div[class*="me"] *, div[class*="sent"] *, div[class*="usr"] *, .is-me *, .message-user * {
+    color: var(--accent-outbound) !important;
+    text-shadow: none !important;
+}
+/* Inbound Elements, System HUD, Modal Headers, Active Toggles, Macro Triggers (Forced to Inbound Accent Variable) */
+div[class*="sys"] *, div[class*="ai"] *, [class*="dm"] *, [class*="model"] *, [class*="dropdown"] *,
+span[style*="magenta"], span[style*="cyan"], [class*="connected"], [class*="lore"],
+span[style*="color: rgb(255, 0, 255)"], span[style*="color: rgb(0, 255, 255)"], .message-assistant * {
+    color: var(--accent-inbound) !important;
+    text-shadow: none !important;
+}
+/* Strips shadow elements and controls specific utility markers deep inside the menu canvas */
+.modal *, .ext-modal *, #ext-modal *, .ext-section *, [class*="ext-"] * {
+    text-shadow: none !important;
+}
+/* Captures hardcoded semantic spans (like macro keys, toggle tags, and split header text strings) */
+.modal h2, .modal h2 *, .ext-section-header *, 
+.macro-trigger, .macro-preview, [class*="macro-"], .ext-toggle-label, #ext-toggle-label {
+    color: var(--accent-inbound) !important;
+    text-shadow: none !important;
+}
+
+/* 5b. HIGH-VISIBILITY WARNING BOX OVERRIDES */
+.ext-warning-box, [class*="warning-box"], div[class*="warning"] {
+    background: var(--bg-warning) !important;
+    background-color: var(--bg-warning) !important;
+    border: 1px solid var(--border-warning) !important;
+    color: var(--text-warning) !important;
+}
+.ext-warning-box *, [class*="warning-box"] *, div[class*="warning"] *, .ext-warning-box strong, .ext-warning-icon {
+    color: var(--text-warning) !important;
+    background-color: transparent !important;
+    background: transparent !important;
+}
+
+/* 5c. SUB-MENU DESCRIPTIONS & PRESET FIELDS FIX (Darkens washed-out labels, summary nodes, keys, and values) */
+.form-hint, 
+[class*="form-hint"], 
+.preset-key, 
+.preset-val, 
+[class*="preset-"], 
+summary, 
+details summary {
+    color: var(--text-primary) !important;
+    text-shadow: none !important;
+}
+/* Scopes metadata secondary sub-hints and values cleanly to the design ink token */
+.preset-val, .form-hint {
+    color: var(--text-muted) !important;
+}
+
+/* 6. SIDEBAR COMPONENT STRIPPING (Clears Folder Highlight Boxes and Syncs Directory Text) */
+#sidebar *, .folder-section *, .folder-hdr *, [class*="sidebar"] *, .thread-name {
+    color: var(--accent-outbound) !important;
+}
+.folder-hdr, .folder-section, [class*="folder-hdr"], .thread-body, .thread-name-row, .msg-header {
+    border-left: none !important;
+    border-left-width: 0px !important;
+    background: transparent !important;
+    background-color: transparent !important;
+}
+.folder-hdr::before, .folder-hdr::after, .folder-section::before, .folder-section::after,
+.thread-body::before, .thread-body::after, .thread-name-row::before, .thread-name-row::after, .msg-header::before, .msg-header::after,
+[class*="indicator"], [class*="active-bar"], .cast-mismatch-dot {
+    display: none !important;
+    width: 0px !important;
+    height: 0px !important;
+    opacity: 0 !important;
+}
+
+/* 7. INPUT TEXT FIELDS & MOD COMPONENT INTERFACES (Locks Down Active Input and Text Field Colors) */
+textarea, input, select, option, pre, code, .ext-code-area, .ext-entry-raw, div[class*="input"], .chat-input-textarea,
+textarea:focus, input:focus, textarea:active, input:active, .ext-code-area:focus, .ext-entry-raw:focus, .ext-entry-url:focus {
+    background: var(--bg-container) !important;
+    background-color: var(--bg-container) !important;
+    color: var(--text-primary) !important;
+    border: 1px solid var(--border-global) !important;
+    text-shadow: none !important;
+    outline: none !important;
+}
+::placeholder, [class*="placeholder"] { color: var(--text-muted) !important; }
+
+/* 8. ACTIVE SUBMIT BUTTONS & INTERACTIVE LAYOUT MODULES (Alters Send, Follow, and Side Mod Buttons) */
+button, .btn-primary, div[class*="button"], [class*="btn"], .send-button, [class*="follow"], a[class*="button"], .modal-actions button {
+    background: var(--bg-action-btn) !important;
+    background-color: var(--bg-action-btn) !important;
+    color: var(--text-on-accent) !important;
+    border: 1px solid var(--border-global) !important;
+    text-shadow: var(--glow-system) !important;
+}
+button *, [class*="btn"] *, div[class*="button"] *, [class*="follow"] * {
+    color: var(--text-on-accent) !important;
+    text-shadow: none !important;
+}
+
+/* Sidebar Specific Control Panel Button Label Fixes */
+div[class*="sidebar"] button, div[class*="sidebar"] button *, #sidebar button, #sidebar button *,
+#sidebar div[class*="grid"] button, #sidebar div[class*="grid"] button *, #sidebar div div div button, #sidebar div div div button * {
+    color: var(--text-on-accent) !important;
+text-shadow: 0 0 4px rgba(0, 0, 0, 0.4) !important;
+}
+/* 9. NATIVE LAYOUT SCROLLBAR CHANNELS */
+::-webkit-scrollbar { width: 10px !important; height: 10px !important; }
+::-webkit-scrollbar-track { background: var(--bg-primary) !important; }
+::-webkit-scrollbar-thumb { background: var(--bg-surface) !important; border: 2px solid var(--bg-primary) !important;border-radius: 5px !important;}
+/* ==========================================================================
+   GobboNet 1.8.5 additions (bundled copy, added by GobboNet)
+   Everything above is the author's, unchanged. These rules only fit the
+   theme to what 1.8.5 added; delete this block to get the original back.
+   ========================================================================== */
+/* A. GobboNet's own colour names, pointed at this theme's colours. Newer
+   parts of GobboNet (the ▲ and ▾ menus, CONFIG's search bar, RESTART, the
+   voice and ComfyUI sections) colour themselves with these names, so they
+   now follow the cluster at the top of this file too. */
+* {
+    --black:        var(--bg-container);
+    --surface:      var(--bg-primary);
+    --elevated:     var(--bg-surface);
+    --border:       var(--border-global);
+    --cyan-bright:  var(--accent-inbound);
+    --cyan-mid:     var(--text-muted);
+    --cyan-dim:     var(--text-muted);
+    --magenta:      var(--accent-inbound);
+    --magenta-dim:  var(--border-global);
+    --white:        var(--text-primary);
+    --green-neon:   #2f7a3f;
+    --glow-cyan:    var(--glow-system);
+}
+
+/* B. Button labels. Section 8 makes buttons brown with white text, but the
+   broad colour rules in section 5 (any div whose class holds "ai", such as
+   "main" or "container") won over it and turned labels dark on brown. */
+body :is(button, [class*="btn"], div[class*="button"], a[class*="button"]):not(.gn185-none),
+body :is(button, [class*="btn"], div[class*="button"], a[class*="button"]):not(.gn185-none) * {
+    color: var(--text-on-accent) !important;
+}
+body .input-menu-list > button:not(.gn185-none) .input-menu-state { border-color: var(--text-on-accent) !important; }
+
+/* C. The ▲ menu and the ▾ message menu: a light panel around the buttons */
+body .input-menu-list, body .msg-more-list {
+    background: var(--bg-surface) !important;
+    border: 1px solid var(--border-global) !important;
+    box-shadow: 0 4px 14px rgba(43, 38, 31, 0.25) !important;
+}
+
+/* D. CONFIG's search bar sat on a dark strip */
+body .cfg-search-row { background: var(--bg-primary) !important; }
+body .cfg-search { border-bottom: 1px solid var(--border-global) !important; }
+
+/* E. Plain text in the newer CONFIG sections (voice setup, the ComfyUI
+   workflow summary) and their status lines: the main ink, not faded */
+body :is(#tts-group, #comfy-group, #restart-group) :is(div, span, p, small):not([class*="btn"]):not(button *):not(.gn185-none) {
+    color: var(--text-primary) !important;
+}
+body :is(#tts-group, #comfy-group, #restart-group) .form-hint { color: var(--text-muted) !important; }

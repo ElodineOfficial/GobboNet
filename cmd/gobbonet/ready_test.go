@@ -48,9 +48,10 @@ func TestReadyPanelAddressesReflectActualListener(t *testing.T) {
 // panelFor renders the ready panel as a given platform and console would.
 func panelFor(t *testing.T, goos string, onTerminal bool, bind *server.Bind) string {
 	t.Helper()
-	oldGOOS, oldTerm := panelGOOS, panelOnTerminal
+	oldGOOS, oldTerm, oldProg := panelGOOS, panelOnTerminal, controlProgram
 	panelGOOS, panelOnTerminal = goos, func() bool { return onTerminal }
-	defer func() { panelGOOS, panelOnTerminal = oldGOOS, oldTerm }()
+	controlProgram = func() string { return "gobbonet" }
+	defer func() { panelGOOS, panelOnTerminal, controlProgram = oldGOOS, oldTerm, oldProg }()
 	var b bytes.Buffer
 	cfg := config.Default()
 	cfg.Path = "/home/me/.config/gobbonet/config.toml"
@@ -92,7 +93,8 @@ func TestReadyPanelIsPerPlatform(t *testing.T) {
 	}
 	bg := panelFor(t, "linux", false, lan)
 	if strings.Contains(bg, "Keep this window open") || strings.Contains(bg, "Ctrl+C") ||
-		!strings.Contains(bg, "no terminal attached") || !strings.Contains(bg, "pkill -x gobbonet") {
+		!strings.Contains(bg, "no terminal attached") || !strings.Contains(bg, "To stop it:    gobbonet stop --config /home/me/.config/gobbonet/config.toml") ||
+		!strings.Contains(bg, "To restart it: gobbonet restart") {
 		t.Errorf("Linux with no terminal should say how to stop it instead:\n%s", bg)
 	}
 }

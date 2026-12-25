@@ -1,0 +1,15 @@
+{
+  "id": "sidebar-overhaul",
+  "name": "Sidebar Overhaul",
+  "version": "0.13.0",
+  "order": 6,
+  "author": "Cringelord (Cringe)",
+  "description": "The left sidebar becomes CHARACTERS, GROUPS, SCHEDULED and PERSONAS sections, each holding its own chats, with folders, pins, sorts and drag-and-drop. The home screen becomes a launch pad.",
+  "files": [
+    "sidebar-overhaul.css",
+    "sidebar-overhaul.js",
+    "README.md",
+    "CHANGELOG.md"
+  ],
+  "min_client": "1.8.0"
+}

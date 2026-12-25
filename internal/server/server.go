@@ -32,6 +32,8 @@
 //	                           internal/search; nothing is forwarded. search.go
 //	/comfy/*                   ComfyUI pictures (1.8.4): its settings, workflow and
 //	                           TEST, made here by internal/comfy. comfy.go
+//	/tts/*                     Kokoro's voice (1.8.5): settings and setup, this PC
+//	                           only; speaking, any signed-in device. tts.go
 //	/embed, /embed/*           reverse proxy -> embedding server
 //	everything else            static files
 package server
@@ -65,6 +67,7 @@ import (
 	"github.com/ElodineOfficial/GobboNet/internal/state"
 	"github.com/ElodineOfficial/GobboNet/internal/static"
 	"github.com/ElodineOfficial/GobboNet/internal/supervisor"
+	"github.com/ElodineOfficial/GobboNet/internal/tts"
 	"github.com/ElodineOfficial/GobboNet/internal/version"
 )
 
@@ -72,6 +75,9 @@ import (
 type Server struct {
 	cfg  config.Config
 	mode config.Mode
+
+	// ctl is `gobbonet stop` and `gobbonet restart` (control.go).
+	ctl control
 
 	// Custom hostnames can be updated from CONFIG without mutating cfg.
 	hostsMu      sync.RWMutex
@@ -111,7 +117,9 @@ type Server struct {
 	// comfy talks to ComfyUI (1.8.4). See comfy.go. comfyRun is the
 	// ComfyUI GobboNet set up itself, made when first needed
 	// (comfysetup.go).
-	comfy      *comfy.Service
+	comfy *comfy.Service
+	// tts is Kokoro, GobboNet's own voice (1.8.5). See tts.go.
+	tts        *tts.Service
 	comfyRunMu sync.Mutex
 	comfyRun   *supervisor.ComfyRunner
 	// handoff counts the pictures that paused the chat model
@@ -251,6 +259,7 @@ func New(cfg config.Config, mode config.Mode, sup *supervisor.Supervisor) (*Serv
 	if s.search, err = newSearchService(cfg); err != nil {
 		return nil, fmt.Errorf("web search: %w", err)
 	}
+	s.tts = tts.New(ttsSettingsOf(cfg), cfg.DataDir)
 	if s.comfy, err = comfy.New(comfySettingsOf(cfg), cfg.DataDir); err != nil {
 		return nil, fmt.Errorf("comfyui: %w", err)
 	}
@@ -294,6 +303,7 @@ func (s *Server) Shutdown() {
 	s.mcp.Shutdown()
 	s.comfy.CancelSetup()
 	s.comfy.StopPictures()
+	s.tts.Stop()
 	s.dropComfyRunner()
 	if s.embed != nil {
 		s.embed.Shutdown()
@@ -378,6 +388,9 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case path == "/logout":
 		s.handleLogout(w, r)
 		return
+	case path == "/control/stop" || path == "/control/restart":
+		s.handleControl(w, r, path)
+		return
 	case path == "/favicon.ico" && !s.authenticated(r):
 		// Served without auth purely so the login tab isn't ugly.
 		static.Serve(w, r, s.web, "/favicon.ico")
@@ -444,6 +457,10 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.handleModList(w, r)
 	case path == "/mod-list/install":
 		s.handleModInstall(w, r)
+	case path == "/theme-list.json":
+		s.handleThemeList(w, r)
+	case path == "/theme-list/install":
+		s.handleThemeInstall(w, r)
 
 	case path == "/ui-defaults.json":
 		// The [ui] table from the config file, handed to the chat page as-is.
@@ -506,6 +523,9 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case strings.HasPrefix(path, "/update/"):
 		s.handleUpdate(w, r, path)
 
+	case path == "/restart":
+		s.handleRestart(w, r)
+
 	case path == "/launch-settings":
 		s.handleLaunchSettings(w, r)
 	case path == "/model-folders":
@@ -542,6 +562,9 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	case path == "/comfy" || strings.HasPrefix(path, "/comfy/"):
 		s.handleComfy(w, r, path)
+
+	case strings.HasPrefix(path, "/tts/"):
+		s.handleTTS(w, r, path)
 
 	case path == "/embed" || strings.HasPrefix(path, "/embed/"):
 		// RAG embeddings. If nothing is listening the proxy returns 502 and the
@@ -769,9 +792,12 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 		// page keeps the old fallback too (a reply with no `version` is the
 		// PowerShell server from before it learned to introduce itself), but
 		// this is the field that answers the question outright.
-		"server":      "gobbonet",
-		"version":     version.String(),
-		"pid":         os.Getpid(),
+		"server":  "gobbonet",
+		"version": version.String(),
+		"pid":     os.Getpid(),
+		// When this program started, so CONFIG's RESTART (1.8.5) can tell
+		// the restarted server apart: a restart keeps the pid on Linux.
+		"started":     processStarted.UnixMilli(),
 		"hotswap":     s.sup != nil,
 		"mode":        string(s.mode),
 		"upstream":    s.cfg.LLMURL,

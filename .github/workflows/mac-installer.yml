@@ -1,0 +1,76 @@
+# GobboNet for Mac: build the disk image on Linux, then try it on GitHub's own
+# Macs. It runs by itself when a branch called mac-test is pushed, and by hand
+# from Actions > Mac installer > Run workflow. The disk image and the pictures
+# each Mac took are at the bottom of the run's page. It publishes nothing.
+name: Mac installer
+on:
+  workflow_dispatch:
+  push:
+    branches: [mac-test]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.27'
+      - name: Tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq libtiff-tools xorriso imagemagick llvm cmake zlib1g-dev libbz2-dev p7zip-full
+          pip install --break-system-packages ds_store mac_alias icnsutil gguf numpy
+          mkdir -p ~/bin && cd ~/bin
+          curl -fsSL -o rc.tgz 'https://github.com/indygreg/apple-platform-rs/releases/download/apple-codesign%2F0.29.0/apple-codesign-0.29.0-x86_64-unknown-linux-musl.tar.gz'
+          echo 'dbe85cedd8ee4217b64e9a0e4c2aef92ab8bcaaa41f20bde99781ff02e600002  rc.tgz' | sha256sum -c
+          tar xzf rc.tgz && mv apple-codesign-*/rcodesign .
+          git clone -q https://github.com/fanquake/libdmg-hfsplus src && git -C src checkout -q 1cc791e4173da9cb0b0cc16c5a1aaa25d5eb5efa
+          cmake -S src -B src/b >/dev/null && make -C src/b >/dev/null && cp src/b/dmg/dmg .
+          echo "$HOME/bin" >> "$GITHUB_PATH"
+      - name: Build
+        run: bash installer-mac/build-mac.sh
+      - name: A tiny model to test with
+        run: python3 installer-fedora/make-test-model.py tiny.gguf 4096
+      - uses: actions/upload-artifact@v4
+        with:
+          name: GobboNet-mac
+          path: |
+            installer-mac/dist/*.dmg
+            installer-mac/test-on-a-mac.sh
+            tiny.gguf
+  try:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        # Apple silicon, two versions of macOS, and Intel.
+        os: [macos-14, macos-15, macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: src
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.27'
+          cache-dependency-path: src/go.sum
+      - name: The parts of GobboNet that are different on a Mac
+        working-directory: src
+        run: go test ./internal/autostart ./internal/update ./internal/setup ./internal/engine
+      - uses: actions/download-artifact@v4
+        if: always()
+        with:
+          name: GobboNet-mac
+      - name: Try it
+        if: always()
+        run: bash installer-mac/test-on-a-mac.sh installer-mac/dist/*.dmg tiny.gguf pictures
+      - name: The log
+        if: always()
+        run: tail -80 ~/.local/share/gobbonet/launch.log 2>/dev/null || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pictures-${{ matrix.os }}
+          path: pictures

@@ -87,11 +87,11 @@ func printReadyPanel(w io.Writer, cfg config.Config, bind *server.Bind, addrs []
 		fmt.Fprintln(w, "  Keep this window open while using GobboNet.")
 		fmt.Fprintln(w, "  You can minimize it; press Ctrl+C to stop.")
 	} else {
-		// SIGTERM stops the server the same way Ctrl+C does, managed
-		// llama-server included. The Linux launcher waiting on it then exits,
-		// and its EXIT trap stops the embedding engine too.
+		// `gobbonet stop` (1.8.5) stops it the way Ctrl+C does: the chat
+		// model, ComfyUI, Kokoro and the embedding server first.
 		fmt.Fprintln(w, "  Running in the background, with no terminal attached.")
-		fmt.Fprintln(w, "  To stop it: pkill -x gobbonet")
+		fmt.Fprintln(w, "  To stop it:    "+controlHint(cfg, "stop"))
+		fmt.Fprintln(w, "  To restart it: "+controlHint(cfg, "restart"))
 	}
 	fmt.Fprintln(w, " ====================================================")
 	fmt.Fprintln(w)

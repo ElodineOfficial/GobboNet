@@ -183,5 +183,32 @@ console.log('\n=== E. styles ===');
   ok(/--cyan-mid:/.test(read('css/01-tokens.css')), 'and that colour exists');
 }
 
+console.log('\n=== F. phone widths: the header keeps its right end on screen (1.8.5) ===');
+{
+  const RESP = read('css/10-responsive.css');
+  const block = (q) => { const i = RESP.indexOf('@media (max-width: ' + q + ')'); return i < 0 ? '' : RESP.slice(i, RESP.indexOf('\n}\n', i)); };
+  const m700 = block('700px'), m400 = block('400px');
+  const rule = (css, sel) => { const i = css.indexOf(sel + ' {'); return i < 0 ? '' : css.slice(i, css.indexOf('}', i)); };
+  ok(/flex-shrink:\s*1/.test(rule(m700, '.chat-header .header-model-wrap')) && /min-width:\s*0/.test(rule(m700, '.chat-header .header-model-wrap')),
+     'on a phone the model picker gives up room first');
+  ok(/display:\s*none/.test(rule(m700, '.chat-header .header-model-label')), 'the MODEL word is hidden on a phone (the picker still names the model)');
+  const sel = rule(m700, '.chat-header #header-model-select');
+  ok(/max-width:\s*120px/.test(sel) && /min-width:\s*64px/.test(sel), 'the picker is at most 120px wide on a phone', sel);
+  ok(/max-width:\s*96px/.test(rule(m400, '.chat-header #header-model-select')), 'and 96px on a small phone');
+  const lab = rule(m700, '.chat-header .status-label');
+  ok(/flex-shrink:\s*0/.test(lab) && /white-space:\s*normal/.test(lab) && /line-clamp:\s*2/.test(lab),
+     'the status words never shrink away and may take two lines', lab);
+  ok(/flex-shrink:\s*0/.test(rule(m700, '.status-dot')) && /flex-shrink:\s*0/.test(rule(m700, '.privacy-badge')),
+     'the dot and the lock keep their size');
+  ok(/min-width:\s*56px/.test(rule(m700, '.chat-header .thread-title')), "a few letters of the chat's name stay");
+  // These rules must beat the plain ones in css/13-components.css, which loads after 10-responsive.css.
+  const HTML = read('chat.html');
+  ok(HTML.indexOf('css/10-responsive.css') < HTML.indexOf('css/13-components.css') &&
+     /^\.header-model-wrap\s*\{[^}]*flex-shrink:\s*0/m.test(read('css/13-components.css')),
+     'the phone rules are more specific than the later plain rules they override');
+  ok(/#msg-input::placeholder\s*\{[^}]*white-space:\s*nowrap[^}]*text-overflow:\s*ellipsis/.test(m700),
+     'the hint in the empty message box stays on one line on a phone');
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

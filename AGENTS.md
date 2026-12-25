@@ -4,7 +4,7 @@ GobboNet is a private, offline chat app for local GGUF models. One Go binary,
 `gobbonet`, serves the chat page, proxies to llama.cpp and supervises it. The
 Windows and Linux launchers and installers around it handle first-run setup.
 
-This file describes the tree as of 1.8.4. Where it and the code disagree, the
+This file describes the tree as of 1.8.5. Where it and the code disagree, the
 code is right, and this file should be fixed in the same change. It names files
 and functions rather than line numbers, because line numbers go stale.
 
@@ -30,7 +30,9 @@ and functions rather than line numbers, because line numbers go stale.
 - **The Informant describes the UI as shipped.** The Gobbonet Informant in
   `default-characters.json` quotes button and section names; renaming one means
   updating it, and `tests/test-informant.mjs` fails on any name it quotes that
-  the page no longer has. It stays under 1,500 tokens (by `estimateTokens`) and
+  the page no longer has. It stays under 2,500 tokens (by `estimateTokens`;
+  1,500 until 1.8.5, when the floor became the 8,192 context the installer
+  gives a 6 GB card) and
   answers "I don't know, check TROUBLESHOOTING.md" rather than guessing. A user
   who added an older copy is offered UPDATE on the home screen
   (`defaultCharState`, `updateDefaultChar` in `js/14-scroll.js`).
@@ -73,7 +75,7 @@ and functions rather than line numbers, because line numbers go stale.
 | `stop-gobbonet.bat`, `Repair Windows shortcuts.bat` | Stop everything; re-point Start menu and desktop shortcuts at `gobbonet.exe launch`. |
 | `hardware-probe.ps1`, `hw-recommend.ps1`, `identify-model.ps1` | Windows hardware detection, model recommendation, and GGUF identification for the launcher. |
 | `installer-win/` | **The Windows installer that ships** (NSIS). |
-| `catalog/` | `models.ini`, the model catalogue every platform reads, and `gen-catalog.py`, which generates it from `launch.bat`. A model moved to OLDER MODELS (1.8.2) sets `MODEL_LEGACY=1` in its download block and is listed between `:menu_older` and `:menu_older_done` in the menu; the generator checks the two agree, writes `legacy=1`, and refuses a recommendation that is an older model. `pin-hashes.py` pins each model's SHA-256 into `launch.bat` from HuggingFace's LFS pointers and then regenerates `models.ini` and `gobbonet_model_list.json`, the live list to upload to goblincorps.com (`--check --require-all` before a release; `--save-pointers FILE` on a machine that can reach HuggingFace, then that file as `GOBBONET_PIN_FIXTURE` where the catalogue is edited); `gen-remote-catalog.py` writes the live list on its own, stamped `release` from `VERSION` (1.8.4). A GobboNet newer than the live list's `release` uses its bundled `models.ini` instead, so re-run it when `VERSION` moves and upload the result with the release (docs/BUILDING.md). (Was `installer/` until 1.7.9.) |
+| `catalog/` | `models.ini`, the model catalogue every platform reads, and `gen-catalog.py`, which generates it from `launch.bat`. A model moved to OLDER MODELS (1.8.2) sets `MODEL_LEGACY=1` in its download block and is listed between `:menu_older` and `:menu_older_done` in the menu; the generator checks the two agree, writes `legacy=1`, and refuses a recommendation that is an older model. `pin-hashes.py` pins each model's SHA-256 into `launch.bat` from HuggingFace's LFS pointers and then regenerates `models.ini` and `gobbonet_model_list.json`, the live list to upload to goblincorps.com (`--check --require-all` before a release; `--save-pointers FILE` on a machine that can reach HuggingFace, then that file as `GOBBONET_PIN_FIXTURE` where the catalogue is edited); `gen-remote-catalog.py` writes the live list on its own, stamped `release` from `VERSION` (1.8.5). A GobboNet newer than the live list's `release` uses its bundled `models.ini` instead, so re-run it when `VERSION` moves and upload the result with the release (docs/BUILDING.md). (Was `installer/` until 1.7.9.) |
 | `installer-linux/` | The `.deb`, the Linux launcher `gobbonet-launch`, and its first-run wizard (`gobbonet-setup.py` + `wizard.html`). |
 | `installer-fedora/` | The `.rpm`. Install with `sudo dnf install`. |
 | `linux-amd64/` | The ZIP's Linux runtime: launcher, wizard copy and, once built, the binary and engine. |
@@ -405,6 +407,11 @@ and functions rather than line numbers, because line numbers go stale.
   downloads) is in `gobbonet uninstall`'s list, and the Windows uninstaller
   deletes `gobbonet.exe.old*` and `gobbonet.new.exe` (`swap`, `NewPathFor`).
   A new file there needs both, or uninstalling leaves a folder behind.
+  That goes for everything in the data folder: 1.8.4 and 1.8.5 added
+  `comfyui` and `kokoro` without it, and uninstalling left gigabytes and the
+  pictures drawn from chats. Each has its own `Uninstall` now
+  (`internal/comfy`, `internal/tts`, `internal/mods`), which deletes only the
+  names GobboNet makes: a chosen `data_dir` can hold the user's own ComfyUI.
   Nothing is signed since 1.8.2: a release is its files on GitHub, so the
   GitHub account is what guards updates (docs/UPDATES.md).
 - **Auto Reroll** (1.8.0): a card's off-limits words (`autoRerollWords`,

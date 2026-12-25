@@ -1,0 +1,11 @@
+{
+  "id": "game-boy",
+  "name": "Game Boy",
+  "version": "1.0.0-gn1.8.5",
+  "order": 4,
+  "author": "Larck Drakengold",
+  "description": "A four-shade green LCD look with a pixel font (Silkscreen, SIL Open Font License, inside the file). Made with Copilot, checked by Larck Drakengold.",
+  "files": [
+    "gameboy-theme.css"
+  ]
+}

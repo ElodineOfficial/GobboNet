@@ -1,22 +1,51 @@
 # Publishing the endorsed mods list
 
-*1.7.9, F6. For whoever runs goblincorps.com. The app side is
-`internal/mods/endorsed.go`; this page is about the file the site serves.*
+*1.7.9, F6; reworked in 1.8.5. For whoever runs goblincorps.com. The app side
+is `internal/mods/endorsed.go` and `internal/mods/sitecatalog.go`; this page is
+about the file the site serves.*
 
 GobboNet's MODS panel has a section, **ENDORSED MODS**, that lists mods Elodine
-has looked at and endorses one by one, and installs one with a click. It reads
-one JSON file:
+has looked at and endorses one by one, and installs one with a click.
+
+## Since 1.8.5: the extras page's own catalog
+
+By default the panel reads the same file the
+[extras page](https://goblincorps.com/gobbonet_extras) is built from:
 
 ```
-https://goblincorps.com/gobbonet_mod_list.json      (config.toml: mod_list_url)
+https://goblincorps.com/catalog.json      (config.toml: mod_list_url)
 ```
 
-The human-readable collection stays at
-[goblincorps.com/gobbonet_extras](https://goblincorps.com/gobbonet_extras); the
-panel links to it. The JSON file is what the app reads, and every file it lists
-is pinned by SHA-256.
+Nothing extra has to be published. What GobboNet does with each item:
 
-## Publishing, step by step
+| Field | Used as |
+|---|---|
+| `type` | only `"mod"` items are listed; prompts and characters are skipped for now |
+| `example` | `true` items are skipped |
+| `id` | the mod's folder name (letters, digits, `-`, `_`) |
+| `title`, `summary` | name and description |
+| `creatorName`, `creatorTag` | author, shown as `Name (@tag)` |
+| `updated` | the version: a newer date shows as an UPDATE |
+| `audience` | anything but `"all"` is marked 18+ and hidden until the user says they are 18 or older |
+| `tags` | `css`, `style sheet` or `stylesheet` makes the mod a style sheet; `script`, `javascript` or `js` a script. Without one, GobboNet looks at the text |
+| `content` | the mod's text, written as `style.css` or `mod.js` exactly as the catalog has it |
+
+A script that calls `gobbo.on(...)`, `gobbo.tool(...)` and the like is
+character code: it is listed with a note to paste it into a card's Custom Code,
+and is not installed as a mod. To change a mod, change it in the catalog and
+move `updated` forward; users see UPDATE the next time they browse.
+
+A catalog item can be at most 5 MB of text and the whole file at most 8 MB.
+
+## The older list format (1.7.9)
+
+GobboNet still reads a list made by `catalog/gen-mod-list.py`, for anyone who
+points `mod_list_url` at their own list. That format names each file by URL
+and pins it by SHA-256; config.toml files that still name
+`gobbonet_mod_list.json` (a file the site never published) are moved to
+`catalog.json` when GobboNet starts.
+
+### Publishing an older-format list, step by step
 
 1. Keep one folder per mod, named by its id, each with a `mod.json`:
 

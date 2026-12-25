@@ -1,0 +1,228 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>GobboNet Setup</title>
+<link rel="stylesheet" href="look.css">
+</head>
+<body>
+<main>
+
+<section class="page" id="welcome">
+  <div class="side"><img src="goblin.svg" alt=""><b>GOBBONET</b><span>local models<br>local machine</span><i>NO CORPO MONEY<br>NO MASTERS</i></div>
+  <div class="big">
+    <h1>GobboNet <span data-v></span></h1>
+    <p>Local chat for local models. No account, no API key, no telemetry, no corpo middleman. What you type stays on the machine you type it on.</p>
+    <p>AGPLv3 licensed and built to be taken apart. The source is on GitHub -- hand the whole thing to a large cloud model and ask for changes in plain English. Note the split: you need a frontier model to MODIFY GobboNet, but only a local one to RUN it.</p>
+    <p id="w-new">The llama.cpp engine is in here already, the right one for this Mac. On first run GobboNet offers a list of models and downloads the one you pick.</p>
+    <p id="w-old" hidden></p>
+  </div>
+</section>
+
+<section class="page" id="folder">
+  <header><div class="mark"><img src="goblin.svg" alt=""><b>GOBBONET</b><i></i></div><div><h1>Choose Install Location</h1><p>Choose who can use GobboNet on this Mac.</p></div></header>
+  <div class="body">
+    <p>Setup will install GobboNet in the following folder. Click Next to continue.</p>
+    <fieldset><legend>Destination Folder</legend>
+      <label class="line"><input type="radio" name="who" value="all"><span>Everyone on this Mac<small>In Applications, like any other app</small></span></label>
+      <label class="line"><input type="radio" name="who" value="me"><span>Just me<small>In the Applications folder in your home folder. No administrator needed</small></span></label>
+      <div class="path"><output id="f-path"></output><button id="f-browse">Browse…</button></div>
+    </fieldset>
+    <p class="quiet">Space required: <span id="f-needs"></span><br>Space available: <span id="f-free"></span></p>
+    <p class="wrong" role="alert"></p>
+  </div>
+</section>
+
+<section class="page" id="password">
+  <header><div class="mark"><img src="goblin.svg" alt=""><b>GOBBONET</b><i></i></div><div><h1>Access Password</h1><p>Keeps other people on your network out of your chat.</p></div></header>
+  <div class="body">
+    <p>If you later open GobboNet to your home network, this password is what stops anyone else on that network reading your chats. It is stored only as a salted hash, never as plain text, and never leaves this machine.</p>
+    <div class="row" style="margin-top:18px"><label for="p1">Password:</label><input type="password" id="p1" autocomplete="new-password"></div>
+    <div class="row"><label for="p2">Confirm:</label><input type="password" id="p2" autocomplete="new-password"></div>
+    <label class="line" style="margin-top:10px"><input type="checkbox" id="p-skip"><span id="p-skip-text">Skip - ask me on first run instead</span></label>
+    <p class="quiet" style="margin-top:8px">Eight characters minimum. You will type this once on your phone the first time it connects.</p>
+    <p class="wrong" role="alert"></p>
+  </div>
+</section>
+
+<section class="page" id="port">
+  <header><div class="mark"><img src="goblin.svg" alt=""><b>GOBBONET</b><i></i></div><div><h1>Network Port</h1><p>Leave this alone unless you know you need to change it.</p></div></header>
+  <div class="body">
+    <p>GobboNet serves its chat page on this port. The default is 9066, chosen because almost nothing else uses it.</p>
+    <div class="row" style="margin:18px 0"><label for="n">Port:</label><input type="text" id="n" inputmode="numeric" maxlength="5" style="flex:none;width:110px"></div>
+    <p class="warn">Only change this if you already know that something else on this Mac is using 9066.</p>
+    <p class="warn">If you are not sure: leave it. You can change it later without reinstalling.</p>
+    <p class="quiet">Valid range <span id="n-range"></span>.</p>
+    <p class="wrong" role="alert"></p>
+  </div>
+</section>
+
+<section class="page" id="install">
+  <header><div class="mark"><img src="goblin.svg" alt=""><b>GOBBONET</b><i></i></div><div><h1 id="i-title">Installing</h1><p id="i-sub">Please wait while GobboNet is being installed.</p></div></header>
+  <div class="body">
+    <p id="i-now">Starting...</p>
+    <div class="bar" role="progressbar" aria-label="Installing" aria-valuemin="0" aria-valuemax="100"><i></i></div>
+    <div id="log" tabindex="0" aria-label="Details"></div>
+  </div>
+</section>
+
+<section class="page" id="note">
+  <header><div class="mark"><img src="goblin.svg" alt=""><b>GOBBONET</b><i></i></div><div><h1>One Thing Before You Start</h1><p>macOS and GobboNet.</p></div></header>
+  <div class="body">
+    <p>GobboNet runs a small server on this Mac, and your browser is the window. So it behaves a little differently from most apps:</p>
+    <div class="panel">Closing the browser tab does not stop it.<br>Quit GobboNet from the Dock, like any app, to stop it and free the memory.<br>Click its Dock icon to open the chat again.</div>
+    <p>If macOS asks whether GobboNet may <span style="color:var(--bright)">accept incoming network connections</span>, that is about your phone. Allow it if you want the chat there. If you don't, choose Deny: the chat on this Mac works either way.</p>
+    <p class="quiet">Models are big files. If you use Time Machine, you may want to leave them out of your backups: they are in .local/share/gobbonet/models in your home folder.</p>
+  </div>
+</section>
+
+<section class="page" id="finish">
+  <div class="side"><img src="goblin.svg" alt=""><b>GOBBONET</b><span>local models<br>local machine</span><i>NO CORPO MONEY<br>NO MASTERS</i></div>
+  <div class="big">
+    <h1>Completing GobboNet Setup</h1>
+    <p>Installed.</p>
+    <p id="z-new">First launch opens the model list. Budget some time for whichever model you pick -- that is the only large download here, and it goes from HuggingFace straight to your disk. It also asks whether your phone may open the chat.</p>
+    <p>The chat opens in your browser at <span id="z-url" style="color:var(--bright)"></span>.</p>
+    <label class="line" style="margin-top:18px"><input type="checkbox" id="z-launch" checked><span>Launch GobboNet</span></label>
+    <label class="line" id="z-phones-line"><input type="checkbox" id="z-phones"><span>Allow phone access over the LAN<small id="z-phones-why">Devices on your network can open the chat with your password</small></span></label>
+    <p class="wrong" role="alert"></p>
+  </div>
+</section>
+
+<footer><span id="brand"></span><button id="back">&lt; Back</button><button id="next" class="go">Next &gt;</button><button id="cancel">Cancel</button></footer>
+<div id="ask" role="alertdialog" aria-labelledby="ask-q"><div><p id="ask-q">Are you sure you want to quit GobboNet Setup? Nothing has been installed yet.</p><nav><button id="ask-yes">Quit</button><button id="ask-no" class="go">Keep Going</button></nav></div></div>
+</main>
+<script src="page.js"></script>
+<script>
+'use strict';
+const PAGES = ['welcome', 'folder', 'password', 'port', 'install', 'note', 'finish'];
+let at = 0, st = {}, folder = '', installing = false, installed = false;
+
+function show(i) {
+  at = i;
+  PAGES.forEach((p, n) => $(p).classList.toggle('on', n === i));
+  const p = PAGES[i];
+  $('brand').textContent = p === 'welcome' || p === 'finish' ? '' : 'GobboNet ' + st.version + '  --  Elodine / GoblinCorps';
+  $('back').style.visibility = p === 'welcome' ? 'hidden' : '';
+  $('back').disabled = p === 'install' || p === 'note' || p === 'finish';
+  $('cancel').disabled = i >= 4;
+  $('next').textContent = p === 'port' ? 'Install' : p === 'finish' ? 'Finish' : 'Next >';
+  $('next').disabled = p === 'install' && !installed;
+  wrong('');
+  const first = { password: 'p1', port: 'n' }[p];
+  if (first && !$(first).disabled) $(first).focus(); else document.activeElement.blur();
+}
+
+function setFolder(j) {
+  folder = j.folder;
+  $('f-path').textContent = folder + (folder.endsWith('/') ? '' : '/') + 'GobboNet.app';
+  $('f-free').textContent = size(j.free);
+  for (const r of document.getElementsByName('who')) r.checked = folder === (r.value === 'me' ? st.home_folder : '/Applications');
+}
+
+async function leave() {   // what Next does on each page; false stays
+  const p = PAGES[at];
+  if (p === 'password') {
+    if ($('p-skip').checked) return true;
+    const a = $('p1').value, b = $('p2').value;
+    if ([...a].length < st.min_password) { wrong(a ? 'That is too short: ' + st.min_password + ' characters minimum.' : 'Type a password, or tick Skip.'); $('p1').focus(); return false; }
+    if (a !== b) { wrong('The two passwords do not match.'); $('p2').focus(); return false; }
+  }
+  if (p === 'port') {
+    const n = $('n').value.trim();
+    if (!/^\d+$/.test(n)) { wrong('Type a number, like 9066.'); return false; }
+    await api('port', { port: +n });
+  }
+  if (p === 'finish') {
+    await api('finish', { launch: $('z-launch').checked, phones: $('z-phones').checked && !$('z-phones').disabled });
+    $('next').disabled = true;
+    document.body.dataset.done = '1';
+    return false;
+  }
+  return true;
+}
+
+async function next() {
+  if ($('next').disabled) return;
+  try {
+    wrong('');
+    if (!await leave()) return;
+    show(at + 1);
+    if (PAGES[at] === 'install') run();
+    if (PAGES[at] === 'finish') finishPage();
+  } catch (e) { wrong(e.message); }
+}
+
+async function run() {
+  if (installing) return;
+  installing = true; installed = false;
+  $('i-title').textContent = 'Installing';
+  $('i-sub').textContent = 'Please wait while GobboNet is being installed.';
+  try {
+    await api('install', { password: $('p-skip').checked ? '' : $('p1').value, port: +$('n').value });
+    await follow();
+    installed = true;
+    $('p1').value = $('p2').value = '';
+    $('i-title').textContent = 'Installation Complete';
+    $('i-sub').textContent = 'Setup was completed successfully.';
+    $('i-now').textContent = 'Completed';
+    $('next').disabled = false; $('next').focus();
+  } catch (e) {
+    $('i-title').textContent = 'Installation Stopped';
+    $('i-sub').textContent = /is installed, but/.test(e.message) ? 'One step is left over.' : st.existing ? 'Your GobboNet was left as it was.' : 'Nothing was installed.';
+    $('i-now').textContent = e.message;
+    $('back').disabled = false; $('cancel').disabled = false;
+  }
+  installing = false;
+}
+
+function finishPage() {
+  $('z-url').textContent = 'http://127.0.0.1:' + $('n').value;
+  $('z-new').hidden = !!st.existing;
+  $('z-phones-line').hidden = !st.existing;   // the first run asks a new user about phones itself
+  const hasPassword = !$('p-skip').checked || (st.existing && st.existing.password_set);
+  $('z-phones').disabled = !hasPassword;
+  $('z-phones-line').classList.toggle('off', !hasPassword);
+  if (!hasPassword) $('z-phones-why').textContent = 'Needs a password. You can turn this on later in CONFIG';
+}
+
+$('next').onclick = next;
+$('back').onclick = () => { if (!$('back').disabled && at) show(at - 1); };
+$('cancel').onclick = () => { if (!$('cancel').disabled) { $('ask').classList.add('on'); $('ask-no').focus(); } };
+$('ask-no').onclick = () => $('ask').classList.remove('on');
+$('ask-yes').onclick = () => { document.body.dataset.done = '1'; api('cancel').catch(() => {}); };
+document.addEventListener('keydown', e => {
+  const asking = $('ask').classList.contains('on');
+  if (e.key === 'Escape') { asking ? $('ask-no').click() : $('cancel').click(); }
+  else if (e.key === 'Enter' && !asking && e.target.tagName !== 'BUTTON') { e.preventDefault(); next(); }
+});
+$('p-skip').onchange = () => { const s = $('p-skip').checked; $('p1').disabled = $('p2').disabled = s; wrong(''); if (!s) $('p1').focus(); };
+for (const r of document.getElementsByName('who')) r.onchange = async () => {
+  try { wrong(''); setFolder(await api('folder', { folder: r.value === 'me' ? st.home_folder : '/Applications' })); }
+  catch (e) { setFolder({ folder, free: st.free }); wrong(e.message); }
+};
+$('f-browse').onclick = async () => { try { wrong(''); const j = await api('browse'); if (j.folder) setFolder(j); } catch (e) { wrong(e.message); } };
+
+(async () => {
+  try {
+    st = await api('state');
+    for (const v of document.querySelectorAll('[data-v]')) v.textContent = st.version;
+    for (const v of document.querySelectorAll('.mark i')) v.textContent = 'v' + st.version.split('.').slice(0, 2).join('.');
+    $('f-needs').textContent = size(st.needs);
+    $('n-range').textContent = st.min_port + '-' + st.max_port;
+    $('n').value = (st.existing && st.existing.port) || 9066;
+    setFolder(st);
+    if (st.existing) {
+      $('w-new').hidden = true; $('w-old').hidden = false;
+      $('w-old').textContent = 'GobboNet ' + (st.existing.version || '') + ' is already on this Mac. This installs over it and keeps your models, conversations and settings.';
+      if (st.existing.password_set) { $('p-skip-text').textContent = 'Keep the password I have'; $('p-skip').click(); }
+    }
+    show(0);
+  } catch (e) { document.querySelector('#welcome .big').textContent = e.message; $('welcome').classList.add('on'); }
+  requestAnimationFrame(() => api('ready').catch(() => {}));
+  // Setup --tour turns the pages by itself and installs nothing, for pictures.
+  if (location.hash === '#tour') PAGES.forEach((p, i) => setTimeout(() => { show(i); if (p === 'finish') finishPage(); }, i * 3000));
+})();
+</script>
+</body>
+</html>

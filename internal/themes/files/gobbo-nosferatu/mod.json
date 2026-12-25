@@ -1,0 +1,11 @@
+{
+  "id": "gobbo-nosferatu",
+  "name": "Gobbo Nosferatu",
+  "version": "1.0.0-gn1.8.5",
+  "order": 7,
+  "author": "Cyrus649",
+  "description": "A vampire-goblin crypt: floating crypt sidebar, coffin avatars, tombstone headers and a floating message dock. Pure CSS, nothing fetched. Built for GobboNet 1.7.8.",
+  "files": [
+    "gobbo-nosferatu.css"
+  ]
+}

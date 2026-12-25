@@ -42,9 +42,9 @@ function renderPersonaGrid() {
       </div>
       <div class="card-actions">
         <button class="msg-action-btn btn-edit" onclick="event.stopPropagation();editPersona('${escapeJsAttr(p.id)}')">Edit</button>
-        ${castFolderButtonHtml('persona', p.id)}
         <button class="msg-action-btn" onclick="event.stopPropagation();copyPersona('${escapeJsAttr(p.id)}')" title="Duplicate this persona">Copy</button>
         ${state.personaCards.length > 1 ? `<button class="msg-action-btn btn-delete" onclick="event.stopPropagation();deletePersonaById('${escapeJsAttr(p.id)}')" title="Delete this persona">Del</button>` : ''}
+        ${castFolderButtonHtml('persona', p.id, p.name)}
       </div>
     </div>`;
   }); };

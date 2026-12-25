@@ -1,4 +1,6 @@
-package setup
+//go:build !darwin
+
+package setup // a Mac's is assets_darwin.go
 
 import _ "embed"
 

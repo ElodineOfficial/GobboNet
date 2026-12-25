@@ -22,6 +22,7 @@ package config
 import (
 	"errors"
 	"fmt"
+	"math"
 	"net"
 	"net/url"
 	"os"
@@ -38,6 +39,7 @@ import (
 	"github.com/ElodineOfficial/GobboNet/internal/engine"
 	"github.com/ElodineOfficial/GobboNet/internal/mods"
 	"github.com/ElodineOfficial/GobboNet/internal/search"
+	"github.com/ElodineOfficial/GobboNet/internal/tts"
 	"github.com/ElodineOfficial/GobboNet/internal/update"
 )
 
@@ -160,6 +162,21 @@ type Config struct {
 	// ComfyUI has the whole graphics card, and the next message brings it
 	// back once the picture is done. Off by default (1.8.4, step 4).
 	ComfyUIPauseChat bool `toml:"comfyui_pause_chat"`
+	// comfyui_prompt_from is what a picture's prompt is written from:
+	// "card" (the character, the persona and the message; the default) or
+	// "message" (only the message) (1.8.5).
+	ComfyUIPromptFrom string `toml:"comfyui_prompt_from"`
+
+	// --- Voice (1.8.5) ------------------------------------------------------
+	// Kokoro reads replies aloud (internal/tts). Off until switched on in
+	// CONFIG > Advanced > Voice, where SET UP KOKORO puts it in
+	// <data_dir>/kokoro. tts_voice is the voice for characters that have
+	// none of their own, tts_speed how fast (0.5 to 2), and tts_read what is
+	// read: "all" of a reply, or only its "quotes".
+	TTSEnabled bool    `toml:"tts_enabled"`
+	TTSVoice   string  `toml:"tts_voice"`
+	TTSSpeed   float64 `toml:"tts_speed"`
+	TTSRead    string  `toml:"tts_read"`
 
 	// LLMAPIKey is sent upstream and never exposed to the browser.
 	// LLMAPIKeyFile is read at startup and wins over the inline value, so the
@@ -255,10 +272,12 @@ type Config struct {
 	ModelCatalogRemote bool   `toml:"model_catalog_remote"`
 
 	// ModListURL is the list of endorsed mods (1.7.9, F6), browsed from
-	// the MODS panel. Fetched by this binary only when that list is opened,
-	// and each mod's files only when INSTALL is clicked; every file is
-	// checked against the SHA-256 the list pins. Empty switches it off. See
-	// internal/mods/endorsed.go.
+	// the MODS panel. Fetched by this binary only when that list is opened.
+	// Since 1.8.5 the default is the site's catalog.json, which carries each
+	// mod's text inline; a 1.7.9-style list (gen-mod-list.py) still works and
+	// its files are fetched only when INSTALL is clicked and checked against
+	// the SHA-256 it pins. Empty switches it off. See internal/mods/endorsed.go
+	// and internal/mods/sitecatalog.go.
 	ModListURL string `toml:"mod_list_url"`
 
 	// UpdateReleasesURL is the release list ABOUT > CHECK FOR UPDATES asks
@@ -410,6 +429,10 @@ func Default() Config {
 		ComfyUIMode:         comfy.ModeGobboNet,
 		ComfyUITorch:        comfy.TorchAuto,
 		ComfyUIIdleMinutes:  DefaultComfyUIIdleMinutes,
+		ComfyUIPromptFrom:   comfy.PromptFromCard,
+		TTSVoice:            tts.DefaultVoice,
+		TTSSpeed:            1.0,
+		TTSRead:             tts.ReadAll,
 		EmbedURL:            DefaultEmbedURL,
 		EmbedMode:           EmbedManaged,
 		EmbedCtx:            DefaultEmbedCtx,
@@ -606,10 +629,26 @@ func Load(path string) (Config, error) {
 	cfg.settleSearch(md.IsDefined("search_provider") || envSet("SEARCH_PROVIDER"),
 		md.IsDefined("search_url") || envSet("SEARCH_URL"))
 	cfg.settleComfyUI()
+	cfg.settleTTS()
+	cfg.settleModList()
 	if err := cfg.normalise(); err != nil {
 		return cfg, err
 	}
 	return cfg, nil
+}
+
+// settleModList moves a config off 1.7.9's endorsed-list address (1.8.5).
+//
+// Every config.toml since 1.7.9 was written with mod_list_url set to
+// gobbonet_mod_list.json, a file goblincorps.com never put up, so the MODS
+// panel's endorsed list was always empty. The extras page shows its
+// collection from catalog.json, and that is what GobboNet reads now. The old
+// address is read as the new one; any other value, or an empty one that
+// switches the list off, is the user's choice and stays.
+func (c *Config) settleModList() {
+	if strings.TrimSpace(c.ModListURL) == mods.OldListURL {
+		c.ModListURL = mods.DefaultListURL
+	}
 }
 
 // settleComfyUI checks the ComfyUI settings (1.8.4). One that cannot be used
@@ -635,6 +674,12 @@ func (c *Config) settleComfyUI() {
 	} else {
 		c.ComfyUIMode = m
 	}
+	if p, err := comfy.NormalizePromptFrom(c.ComfyUIPromptFrom); err != nil {
+		fmt.Fprintf(os.Stderr, " [!] %v. Using %q.\n", err, comfy.PromptFromCard)
+		c.ComfyUIPromptFrom = comfy.PromptFromCard
+	} else {
+		c.ComfyUIPromptFrom = p
+	}
 	if t, err := comfy.NormalizeTorch(c.ComfyUITorch); err != nil {
 		fmt.Fprintf(os.Stderr, " [!] %v. Using %q.\n", err, comfy.TorchAuto)
 		c.ComfyUITorch = comfy.TorchAuto
@@ -646,6 +691,26 @@ func (c *Config) settleComfyUI() {
 			c.ComfyUIIdleMinutes, MaxComfyUIIdleMinutes, DefaultComfyUIIdleMinutes)
 		c.ComfyUIIdleMinutes = DefaultComfyUIIdleMinutes
 	}
+}
+
+// settleTTS checks the voice settings (1.8.5). One that cannot be used is
+// warned about and replaced by its default: the voice is optional.
+func (c *Config) settleTTS() {
+	d := tts.DefaultSettings()
+	set := tts.Settings{Enabled: c.TTSEnabled, Voice: c.TTSVoice, Speed: c.TTSSpeed, Read: c.TTSRead}.Normalize()
+	if _, ok := tts.VoiceOf(set.Voice); !ok {
+		fmt.Fprintf(os.Stderr, " [!] tts_voice = %q is not one of Kokoro's voices. Using %q.\n", set.Voice, d.Voice)
+		set.Voice = d.Voice
+	}
+	if math.IsNaN(set.Speed) || set.Speed < tts.MinSpeed || set.Speed > tts.MaxSpeed {
+		fmt.Fprintf(os.Stderr, " [!] tts_speed = %v is not between %v and %v. Using %v.\n", set.Speed, tts.MinSpeed, tts.MaxSpeed, d.Speed)
+		set.Speed = d.Speed
+	}
+	if set.Read != tts.ReadAll && set.Read != tts.ReadQuotes {
+		fmt.Fprintf(os.Stderr, " [!] tts_read = %q is not \"all\" or \"quotes\". Using %q.\n", set.Read, d.Read)
+		set.Read = d.Read
+	}
+	c.TTSVoice, c.TTSSpeed, c.TTSRead = set.Voice, set.Speed, set.Read
 }
 
 // ComfyUI stand-down: 10 minutes without a picture by default; 0 never; at

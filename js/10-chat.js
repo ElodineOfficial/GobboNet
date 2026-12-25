@@ -347,6 +347,8 @@ async function sendMessage(overrideContent) {
     notifyReplyFinishedElsewhere(thread, outcome, assistantMsg);
   }
   updateContextInfo();
+  // Read the reply aloud if this device reads replies aloud (1.8.5).
+  try { if (typeof voiceReplyDone === 'function') voiceReplyDone(thread, assistantMsg, outcome); } catch (e) { console.error('[voice]', e); }
   // A reply that wrote a file opens it in the Files panel (1.8.0).
   if (typeof filesPanelAfterReply === 'function') filesPanelAfterReply(thread, assistantMsg);
 
@@ -1218,6 +1220,8 @@ async function regenerateFromThread(options = {}) {
     notifyReplyFinishedElsewhere(thread, outcome, assistantMsg);
   }
   updateContextInfo();
+  // Read the reply aloud if this device reads replies aloud (1.8.5).
+  try { if (typeof voiceReplyDone === 'function') voiceReplyDone(thread, assistantMsg, outcome); } catch (e) { console.error('[voice]', e); }
   if (typeof filesPanelAfterReply === 'function') filesPanelAfterReply(thread, assistantMsg);
   // A group chat's round carries on from here, or ends (see sendMessage).
   if (_group && typeof groupAfterReply === 'function') {

@@ -41,7 +41,7 @@ const IDS_182 = ['web-search-group', 'tip-web-search', 'set-search-provider', 's
 const ADDED_182 = ['Web Search', 'Wikipedia language', 'SearXNG address'];
 // ComfyUI in Advanced (1.8.4), and nothing else.
 const IDS_184 = ['comfy-group', 'tip-comfy', 'set-comfy-enabled', 'set-comfy-url', 'comfy-workflow-summary', 'comfy-wf-upload',
-  'comfy-wf-reset', 'comfy-wf-file', 'comfy-ckpt-row', 'set-comfy-checkpoint', 'comfy-ckpt-hint', 'comfy-save', 'comfy-test',
+  'comfy-wf-reset', 'comfy-wf-file', 'comfy-ckpt-row', 'set-comfy-checkpoint', 'comfy-ckpt-hint', 'comfy-test',
   'comfy-status', 'comfy-test-output',
   // GobboNet setting ComfyUI up itself.
   'set-comfy-mode-gobbonet', 'set-comfy-mode-own', 'comfy-managed', 'comfy-setup-info', 'comfy-starter-row', 'comfy-starter',
@@ -50,6 +50,19 @@ const IDS_184 = ['comfy-group', 'tip-comfy', 'set-comfy-enabled', 'set-comfy-url
   'comfy-setup-status', 'comfy-own',
   // Pausing the chat model while a picture is made (step 4).
   'comfy-pause-row', 'set-comfy-pause-chat', 'comfy-pause-hint'];
+// The voice box (1.8.5, Kokoro).
+const IDS_185 = ['tts-group', 'tip-tts', 'set-tts-enabled', 'tts-setup-info', 'tts-progress', 'tts-progress-label', 'tts-progress-bar',
+  'tts-progress-msg', 'tts-setup-btn', 'tts-cancel-btn', 'tts-repair-btn', 'tts-remove-btn', 'tts-setup-status', 'tts-settings',
+  'set-tts-voice', 'tts-try', 'tts-speed-val', 'set-tts-speed', 'set-tts-read', 'tts-status',
+  'tts-device-row', 'tts-device-hint', 'tts-device-reset',
+  // ComfyUI presets (1.8.5)
+  'comfy-preset', 'comfy-preset-hint', 'comfy-preset-files', 'comfy-preset-progress', 'comfy-preset-progress-label',
+  'comfy-preset-progress-bar', 'comfy-preset-progress-msg', 'comfy-preset-stop', 'comfy-more',
+  // What a picture's prompt is written from (1.8.5).
+  'comfy-prompt-row', 'set-comfy-prompt-from', 'comfy-prompt-hint',
+  // RESTART in Basics (1.8.5).
+  'restart-group', 'restart-btn', 'restart-status', 'tip-restart'];
+const ADDED_185 = ['Voice  replies read aloud with Kokoro', 'Turn on Kokoro’s voice', 'Voice', 'Speed 1.00', 'What is read', "Write a picture's prompt from", 'Restart GobboNet'];
 const ADDED_184 = ['ComfyUI  pictures in your chats', 'Use ComfyUI for pictures', 'ComfyUI address', 'Workflow', 'Model for the built-in workflow',
   'GobboNet sets it up and runs it (recommended)', 'I already run ComfyUI myself', 'Starter model',
   'Pause the chat model while a picture is made'];
@@ -84,7 +97,8 @@ console.log('\n=== A. nothing lost, nothing doubled ===');
   ok(IDS_180.every(id => ids.filter(x => x === id).length === 1), `the ${IDS_180.length} ids added in 1.8.0 are there, once each`, IDS_180.filter(id => !ids.includes(id)));
   ok(IDS_182.every(id => ids.filter(x => x === id).length === 1), `the ${IDS_182.length} ids added in 1.8.2 (Web Search) are there, once each`, IDS_182.filter(id => !ids.includes(id)));
   ok(IDS_184.every(id => ids.filter(x => x === id).length === 1), `the ${IDS_184.length} ids added in 1.8.4 (ComfyUI) are there, once each`, IDS_184.filter(id => !ids.includes(id)));
-  const extra = ids.filter(id => !IDS_178.includes(id) && !IDS_180.includes(id) && !IDS_182.includes(id) && !IDS_184.includes(id));
+  ok(IDS_185.every(id => ids.filter(x => x === id).length === 1), `the ${IDS_185.length} ids added in 1.8.5 (Voice, ComfyUI presets) are there, once each`, IDS_185.filter(id => !ids.includes(id)));
+  const extra = ids.filter(id => !IDS_178.includes(id) && !IDS_180.includes(id) && !IDS_182.includes(id) && !IDS_184.includes(id) && !IDS_185.includes(id));
   ok(extra.every(id => id.startsWith('cfg-')), 'the only other new ids are cfg-* (sections, search, the tour box)', extra);
   const labels = [...CONFIG.matchAll(/<label[^>]*>([\s\S]*?)<\/label>/g)]
     .map(m => m[1].replace(/&[#\w]+;|<[^>]+>/g, '').trim());
@@ -106,7 +120,8 @@ console.log('\n=== A. nothing lost, nothing doubled ===');
   ok(ADDED_180.every(l => labels.includes(l)), 'the 1.8.0 additions are there: ' + ADDED_180.join(', '));
   ok(ADDED_182.every(l => labels.includes(l)), 'the 1.8.2 additions are there: ' + ADDED_182.join(', '));
   ok(ADDED_184.every(l => labels.includes(l)), 'the 1.8.4 additions are there: ' + ADDED_184.join(', '));
-  ok(labels.length === LABELS_178.length - REMOVED_LABELS_182.length + ADDED_179.length + ADDED_180.length + ADDED_182.length + ADDED_184.length,
+  ok(ADDED_185.every(l => labels.includes(l)), 'the 1.8.5 additions are there: ' + ADDED_185.join(', '), ADDED_185.filter(l => !labels.includes(l)));
+  ok(labels.length === LABELS_178.length - REMOVED_LABELS_182.length + ADDED_179.length + ADDED_180.length + ADDED_182.length + ADDED_184.length + ADDED_185.length,
      'and no other label was added or doubled', labels.length);
 }
 

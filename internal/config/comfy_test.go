@@ -95,7 +95,8 @@ func TestComfyUISetChecksValues(t *testing.T) {
 // enough to one it knows to be taken for a typo.
 func TestOlderReleaseOnlyWarnsAboutTheComfyUIKeys(t *testing.T) {
 	newKeys := map[string]bool{"comfyui_enabled": true, "comfyui_url": true, "comfyui_checkpoint": true,
-		"comfyui_mode": true, "comfyui_torch": true, "comfyui_idle_minutes": true, "comfyui_pause_chat": true}
+		"comfyui_mode": true, "comfyui_torch": true, "comfyui_idle_minutes": true, "comfyui_pause_chat": true,
+		"comfyui_prompt_from": true}
 	var old []string
 	for _, k := range Keys() {
 		if !newKeys[k] {

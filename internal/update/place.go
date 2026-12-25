@@ -1,4 +1,6 @@
-package update
+//go:build !darwin
+
+package update // a Mac's is place_darwin.go
 
 import (
 	"os"
@@ -9,14 +11,12 @@ import (
 
 // The kinds of install, by what an update has to replace.
 const (
-	// KindFile: a program file in a folder this user can write to -- the
-	// Windows ZIP and GobboNetSetup.exe (both per-user), the Linux ZIP.
+	// KindFile: a file this user can write to: Windows, and the Linux ZIP.
 	KindFile = "file"
 	// KindAppImage: the .AppImage file itself.
 	KindAppImage = "appimage"
-	// KindPackage: installed by a .deb or .rpm, under /usr or /opt. The
-	// package manager owns those files; replacing one behind its back would
-	// leave it describing a program that is not there.
+	// KindPackage: installed by a .deb or .rpm, under /usr or /opt, whose
+	// files are the package manager's to replace.
 	KindPackage = "package"
 	// KindReadOnly: a folder this user cannot write to.
 	KindReadOnly = "readonly"

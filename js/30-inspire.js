@@ -1,7 +1,7 @@
 /* ================================================================
    CHAT INSPIRATION (issue #80)
 
-   The 💡 button beside the message box asks the loaded model for three
+   The 💡 item in the input bar's menu (js/33-input-menu.js) asks the loaded model for three
    short ideas for what you could say or do next, written as your persona,
    from the persona and the conversation so far. Picking one puts it in the
    message box to edit; nothing is sent until you press Send.
@@ -153,6 +153,7 @@ function _inspireShow(html) {
   tray.style.display = '';
   const btn = document.getElementById('inspire-btn');
   if (btn) btn.setAttribute('aria-expanded', 'true');
+  if (typeof inputMenuSync === 'function') inputMenuSync();
 }
 
 function inspireClose(refocus) {
@@ -163,6 +164,7 @@ function inspireClose(refocus) {
   if (tray) { tray.style.display = 'none'; tray.innerHTML = ''; }
   const btn = document.getElementById('inspire-btn');
   if (btn) btn.setAttribute('aria-expanded', 'false');
+  if (typeof inputMenuSync === 'function') inputMenuSync();
   if (refocus) { const input = document.getElementById('msg-input'); if (input) input.focus(); }
 }
 
@@ -284,7 +286,7 @@ async function inspireRequest() {
     } else {
       _inspireRenderIdeas(_inspireIdeas.length < INSPIRE_COUNT ? 'Only ' + _inspireIdeas.length + ' this time.' : '');
       const first = document.querySelector('#inspire-tray .inspire-idea');
-      if (first && document.activeElement && document.activeElement.id === 'inspire-btn') first.focus();
+      if (first && document.activeElement && /^(inspire-btn|input-menu-btn)$/.test(document.activeElement.id)) first.focus();
     }
   } catch (e) {
     if (_inspireAbort !== ctl) return;                        // cancelled on purpose: say nothing
@@ -313,7 +315,7 @@ if (typeof document !== 'undefined' && document.addEventListener) {
     if (e.key !== 'Escape') return;
     const tray = _inspireTray();
     if (!tray || tray.style.display === 'none') return;
-    if (!tray.contains(e.target) && !(e.target && e.target.id === 'inspire-btn')) return;
+    if (!tray.contains(e.target) && !(e.target && /^(inspire-btn|input-menu-btn)$/.test(e.target.id))) return;
     e.preventDefault();
     inspireClose(true);
   });

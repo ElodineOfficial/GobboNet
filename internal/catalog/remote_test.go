@@ -337,7 +337,7 @@ func TestFetchDoesNotAdoptOrCacheAnInvalidCatalog(t *testing.T) {
 	if cat.Source != "bundled" {
 		t.Errorf("source = %q, want bundled", cat.Source)
 	}
-	if _, err := os.Stat(filepath.Join(cacheDir, cacheName)); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(cacheDir, CacheName)); !os.IsNotExist(err) {
 		t.Error("a catalogue that failed validation was written to the cache")
 	}
 }
@@ -528,14 +528,14 @@ func TestCacheSurvivesARoundTrip(t *testing.T) {
 		t.Errorf("round trip changed the cache: %+v -> %+v", in, out)
 	}
 	// And no .tmp is left behind.
-	if _, err := os.Stat(filepath.Join(dir, cacheName+".tmp")); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(dir, CacheName+".tmp")); !os.IsNotExist(err) {
 		t.Error("the temporary write file was left on disk")
 	}
 }
 
 func TestCorruptCacheIsIgnoredNotFatal(t *testing.T) {
 	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, cacheName), []byte("{truncated"), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, CacheName), []byte("{truncated"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -561,7 +561,7 @@ func TestCacheFileIsReadableJSON(t *testing.T) {
 	if err := writeCache(dir, &cacheFile{FetchedAt: time.Now(), Body: "{}"}); err != nil {
 		t.Fatal(err)
 	}
-	b, err := os.ReadFile(filepath.Join(dir, cacheName))
+	b, err := os.ReadFile(filepath.Join(dir, CacheName))
 	if err != nil {
 		t.Fatal(err)
 	}

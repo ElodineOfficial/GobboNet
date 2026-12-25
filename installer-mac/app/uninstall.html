@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>GobboNet Uninstall</title>
+<link rel="stylesheet" href="look.css">
+</head>
+<body>
+<main>
+
+<section class="page" id="welcome">
+  <div class="side"><img src="goblin.svg" alt=""><b>GOBBONET</b><span>local models<br>local machine</span><i>NO CORPO MONEY<br>NO MASTERS</i></div>
+  <div class="big">
+    <h1>Uninstalling GobboNet</h1>
+    <p>Thanks for giving it a run.</p>
+    <p>This removes GobboNet cleanly. No leftovers, nothing phoning home on the way out. Your downloaded models are kept unless you say otherwise -- they're slow to fetch and they're yours.</p>
+    <p>If it didn't fit the way you work, that's fair. A local model front end is a particular kind of tool and it isn't the right one for everybody.</p>
+    <p class="wrong" role="alert"></p>
+  </div>
+</section>
+
+<section class="page" id="confirm">
+  <header><div class="mark"><img src="goblin.svg" alt=""><b>GOBBONET</b><i></i></div><div><h1>Uninstall GobboNet</h1><p>Remove GobboNet from this Mac.</p></div></header>
+  <div class="body">
+    <p>This removes GobboNet from the folder below. You'll be asked about your downloaded models before anything large is deleted.</p>
+    <div class="row" style="margin:20px 0"><label for="c-app" style="width:auto;margin-right:12px">Uninstalling from:</label><div class="path" style="flex:1;margin:0"><output id="c-app"></output></div></div>
+    <p class="warn">Your conversations, settings and password go with it, and cannot be brought back.</p>
+    <p class="quiet">Want to keep them? Choose Cancel, and drag GobboNet to the Trash instead. The next install finds everything where you left it.</p>
+    <p class="wrong" role="alert"></p>
+  </div>
+</section>
+
+<section class="page" id="remove">
+  <header><div class="mark"><img src="goblin.svg" alt=""><b>GOBBONET</b><i></i></div><div><h1 id="i-title">Uninstalling</h1><p id="i-sub">Please wait while GobboNet is being removed.</p></div></header>
+  <div class="body">
+    <p id="i-now">Starting...</p>
+    <div class="bar" role="progressbar" aria-label="Uninstalling" aria-valuemin="0" aria-valuemax="100"><i></i></div>
+    <div id="log" tabindex="0" aria-label="Details"></div>
+  </div>
+</section>
+
+<section class="page" id="finish">
+  <div class="side"><img src="goblin.svg" alt=""><b>GOBBONET</b><span>local models<br>local machine</span><i>NO CORPO MONEY<br>NO MASTERS</i></div>
+  <div class="big">
+    <h1>GobboNet removed</h1>
+    <p>Removed. Thanks for running something local, even for a while.</p>
+    <p>If you've found a tool that fits your setup better, that's a good outcome. The point was always that you run what you want on hardware you own -- not that you run ours.</p>
+    <p>The code stays free and open either way, and the door's open if you're ever back.</p>
+    <p class="quiet" id="z-kept" hidden></p>
+    <p class="quiet">One copy of your chats remains that no uninstaller can reach: the browser's own storage. Clear it in the browser that opened the chat, under site data for <span id="z-url"></span>.</p>
+  </div>
+</section>
+
+<footer><span id="brand"></span><button id="back">&lt; Back</button><button id="next" class="go">Next &gt;</button><button id="cancel">Cancel</button></footer>
+<div id="ask" role="alertdialog" aria-labelledby="ask-q"><div style="width:400px"><p id="ask-q"></p><p class="quiet" id="ask-more"></p><nav><button id="ask-yes">Delete Models</button><button id="ask-no" class="go">Keep Them</button></nav></div></div>
+</main>
+<script src="page.js"></script>
+<script>
+'use strict';
+const PAGES = ['welcome', 'confirm', 'remove', 'finish'];
+let at = 0, st = {}, ended = false;
+
+function show(i) {
+  at = i;
+  PAGES.forEach((p, n) => $(p).classList.toggle('on', n === i));
+  const p = PAGES[i];
+  $('brand').textContent = p === 'welcome' || p === 'finish' ? '' : 'GobboNet ' + st.version + '  --  Elodine / GoblinCorps';
+  $('back').style.visibility = p === 'welcome' ? 'hidden' : '';
+  $('back').disabled = i >= 2;
+  $('cancel').disabled = i >= 2;
+  $('next').textContent = p === 'confirm' ? 'Uninstall' : p === 'finish' ? 'Close' : 'Next >';
+  $('next').disabled = p === 'remove' && !ended;
+  wrong('');
+  document.activeElement.blur();
+}
+
+// Resolves to whether the models go too. Escape means neither, and stays.
+function askModels() {
+  if (!st.models && !st.pictures) return Promise.resolve(false);
+  $('ask-q').textContent = 'Delete the downloaded models too?' + (st.models && st.pictures ? ' This includes the picture models ComfyUI uses.' : '');
+  $('ask-more').textContent = (st.models && !st.own ? st.models_dir + ' is a folder you chose: only the .gguf files directly in it would go, and nothing else there. ' : '') +
+    'They take up ' + size(st.models + st.pictures) + ' and are slow to fetch again. Keep them for a future install, or if other apps use them.';
+  $('ask').classList.add('on'); $('ask-no').focus();
+  return new Promise(done => {
+    const end = v => { $('ask').classList.remove('on'); done(v); };
+    $('ask-yes').onclick = () => end(true);
+    $('ask-no').onclick = () => end(false);
+    askModels.cancel = () => end(null);
+  });
+}
+
+async function next() {
+  if ($('next').disabled || $('ask').classList.contains('on')) return;
+  const p = PAGES[at];
+  if (p === 'finish') { $('next').disabled = true; document.body.dataset.done = '1'; api('finish').catch(() => {}); return; }
+  if (p !== 'confirm') { show(at + 1); return; }
+  const models = await askModels();
+  if (models === null) return;
+  show(at + 1);
+  try {
+    await api('remove', { models });
+    await follow();
+    $('i-title').textContent = 'Uninstallation Complete';
+    $('i-sub').textContent = 'Uninstall was completed successfully.';
+    $('i-now').textContent = 'Completed';
+    if (!models && (st.models || st.pictures)) {
+      $('z-kept').textContent = 'Your models were left where they were: ' + [st.models && st.models_dir, st.pictures && st.pictures_dir].filter(Boolean).join(' and ');
+      $('z-kept').hidden = false;
+    }
+    ended = true; $('next').disabled = false; $('next').focus();
+  } catch (e) {
+    $('i-title').textContent = 'Uninstall Stopped';
+    $('i-sub').textContent = 'GobboNet has been closed.';
+    $('i-now').textContent = e.message;
+    $('cancel').textContent = 'Close'; $('cancel').disabled = false;
+  }
+}
+
+$('next').onclick = next;
+$('back').onclick = () => { if (!$('back').disabled && at) show(at - 1); };
+$('cancel').onclick = () => { if (!$('cancel').disabled) { document.body.dataset.done = '1'; api('cancel').catch(() => {}); } };
+document.addEventListener('keydown', e => {
+  const asking = $('ask').classList.contains('on');
+  if (e.key === 'Escape') { asking ? askModels.cancel() : $('cancel').click(); }
+  else if (e.key === 'Enter' && !asking && e.target.tagName !== 'BUTTON') { e.preventDefault(); next(); }
+});
+
+(async () => {
+  try {
+    st = await api('state');
+    for (const v of document.querySelectorAll('.mark i')) v.textContent = 'v' + st.version.split('.').slice(0, 2).join('.');
+    $('c-app').textContent = st.app;
+    $('z-url').textContent = st.url;
+    show(0);
+  } catch (e) { show(0); wrong(e.message); $('next').disabled = true; }
+  requestAnimationFrame(() => api('ready').catch(() => {}));
+})();
+</script>
+</body>
+</html>

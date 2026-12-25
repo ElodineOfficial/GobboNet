@@ -18,6 +18,7 @@ against the tree as it ships except where marked.
 ```sh
 bash ./scripts/build-release.sh               # Go binaries, stamped from VERSION
 # Windows: installer-win/ -- stage the payload, then makensis (installer-win/README.md)
+cd installer-mac && bash ./build-mac.sh    # GobboNet-<VERSION>-mac.dmg, on Linux too; see its README.md
 cd installer-linux && bash ./build-deb.sh  # gobbonet_<VERSION>+go.<sha>-1_amd64.deb
 bash ./build-appimage.sh                   # GobboNet-<deb version, no +>-x86_64.AppImage, from that .deb
 ```
@@ -55,8 +56,8 @@ It used to be the literal `-3`, left over from 1.7.3's three packaging repairs,
 which meant 1.7.4 shipped claiming two earlier Debian revisions that never
 existed.
 
-`VERSION` is the single input to all three. Tag `v` + `VERSION` (for 1.8.4,
-`v1.8.4`) before building, or `TestVersionFileMatchesUpstreamRelease` will fail:
+`VERSION` is the single input to all three. Tag `v` + `VERSION` (for 1.8.5,
+`v1.8.5`) before building, or `TestVersionFileMatchesUpstreamRelease` will fail:
 it compares `VERSION` against the nearest git tag, on purpose.
 
 Three places carry the number as a literal and move with `VERSION`. A test

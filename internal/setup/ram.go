@@ -1,4 +1,6 @@
-package setup
+//go:build !darwin
+
+package setup // a Mac's is ram_darwin.go
 
 import (
 	"bufio"
@@ -11,9 +13,7 @@ import (
 //
 // A Mixture-of-Experts model also fits a smaller card when system RAM can
 // hold the experts that do not fit on it, so the wizard needs this figure
-// beside the VRAM one. Linux only, from /proc/meminfo: the wizard this serves
-// is the Linux setup path. Elsewhere it is 0, which confirms nothing -- the
-// wizard then falls back to the VRAM rule alone, and warns as it always did.
+// beside the VRAM one, from /proc/meminfo; 0, on Windows, confirms nothing.
 
 // standardRAMGB are the capacities machines ship with. MemTotal is less than
 // the installed RAM -- the kernel, firmware and an integrated GPU's stolen

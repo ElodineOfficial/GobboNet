@@ -85,7 +85,11 @@ chmod 700 "$DATA_DIR" 2>/dev/null || true
 # file is the only thing that can say why — so it is opened before anything
 # else can fail.
 if [ -t 1 ]; then
-    exec > >(tee -a "$LOG") 2>&1
+    # tee gets the terminal's Ctrl+C, and its closing, as everything here does.
+    # It has to outlast the rest (1.8.5): with it gone, the next line GobboNet
+    # wrote while stopping ended it before it had stopped the chat model. It
+    # leaves by itself when the last writer does.
+    exec > >(trap '' HUP INT QUIT TERM; exec tee -a "$LOG") 2>&1
 else
     exec >>"$LOG" 2>&1
 fi
@@ -471,7 +475,11 @@ cleanup() {
     if [ -n "$SERVER_PID" ] && kill -0 "$SERVER_PID" 2>/dev/null; then
         echo "stopping server $SERVER_PID"
         kill "$SERVER_PID" 2>/dev/null
-        for _ in $(seq 1 20); do
+        # Up to 30 seconds (1.8.5; it was 5). GobboNet stops the chat model,
+        # ComfyUI, Kokoro and the embedding server before it exits, giving
+        # each 5 seconds before forcing it. A kill -9 sooner ends GobboNet in
+        # the middle of that and leaves the rest running on the GPU.
+        for _ in $(seq 1 120); do
             kill -0 "$SERVER_PID" 2>/dev/null || break
             sleep 0.25
         done

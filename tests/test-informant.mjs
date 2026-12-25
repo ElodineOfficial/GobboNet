@@ -4,8 +4,10 @@
  * added (js/14-scroll.js, js/13-dashboard.js).
  *
  * A. The card loads: valid JSON, installable, the three defaults present.
- * B. Under budget: small enough to sit in a 4,096-token context beside a
- *    conversation, by the app's own token estimate.
+ * B. Under budget, by the app's own token estimate: 2,500 tokens (1.8.5;
+ *    it was 1,500 when a 4,096-token context was the floor). The smallest
+ *    context GobboNet sets up is 8,192, for a 6 GB card, and it keeps at
+ *    least 5,500 of that for the conversation and the reply.
  * C. It names every 1.7.9 feature: UNDO, the tour, the CONFIG sections and
  *    search, mods and endorsed mods, the catalogue and found models, phones.
  * D. The rule: it answers from its notes and says "I don't know, check
@@ -55,9 +57,9 @@ console.log('\n=== B. under budget ===');
   const p = read('js/07-prompt.js');
   vm.runInContext(p.slice(p.indexOf('function estimateTokens('), p.indexOf('function estimateMessagesTokens(')), ctx);
   const tokens = ctx.estimateTokens(style) + 4 + ctx.estimateTokens(pers) + 4;
-  ok(tokens <= 1500, `prompt and personality are about ${tokens} tokens (budget 1,500)`);
-  ok(4096 - tokens >= 2500, `a 4,096-token context keeps ${4096 - tokens} for the conversation and the reply`);
-  ok(style.length <= 6000, `${style.length} characters (1.7.8's was 7,248)`);
+  ok(tokens <= 2500, `prompt and personality are about ${tokens} tokens (budget 2,500)`);
+  ok(8192 - tokens >= 5500, `an 8,192-token context, the smallest GobboNet sets up, keeps ${8192 - tokens} for the conversation and the reply`);
+  ok(style.length <= 10000, `${style.length} characters (budget 10,000)`);
 }
 
 console.log('\n=== C. it names every 1.7.9 and 1.8.0 feature ===');
@@ -86,6 +88,17 @@ console.log('\n=== C. it names every 1.7.9 and 1.8.0 feature ===');
     'MCP servers (1.8.0, #42)': ['MCP Servers', '+ ADD SERVER'],
     'the update button (1.8.0)': ['CHECK FOR UPDATES', 'UPDATE NOW', 'RESTART NOW', 'update checks'],
     'a switch for each entry in My extensions (1.8.0)': ['each entry with its own switch'],
+    // 1.8.4, taught in 1.8.5 once the budget had room.
+    'ComfyUI setup (1.8.4)': ['CONFIG > Advanced > ComfyUI', 'Use ComfyUI for pictures', 'GobboNet sets it up and runs it', 'SET UP COMFYUI', 'I already run ComfyUI myself', 'TEST'],
+    'pictures in the chat (1.8.4)': ['🎨', 'ImageGen', 'Prompt, SAVE, REMOVE', 'STOP', 'never sent to the model'],
+    'pausing the chat model for a picture (1.8.4)': ['Pause the chat model while a picture is made'],
+    'folders in CAST (1.8.4)': ['CAST', '+ FOLDER', 'Folder button', 'drag', 'home screen shows the same folders'],
+    'ideas for the next message (1.8.4, #80)': ['💡', 'three ideas', 'MORE IDEAS'],
+    'Standard and Advanced in the editor (1.8.4)': ['Standard', 'Advanced (folded'],
+    'which messages leave a long chat (1.8.4)': ['When the chat is too long, take messages from', 'The oldest first', 'The middle, keeping the opening'],
+    'hiding the UNDO popup (1.8.4)': ['Swipe the popup away', '×'],
+    'standing down is not offline (1.8.4)': ['Standing down', 'magenta', 'red is offline'],
+    'the reply-finished toast (1.8.4)': ['finishes in another chat'],
   };
   for (const [what, words] of Object.entries(want)) {
     const missing = words.filter(w => !style.includes(w));

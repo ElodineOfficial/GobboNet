@@ -13,6 +13,11 @@ package server
 //	POST   /comfy/workflow   {name, text}: keep the user's own (API format);
 //	                         from this PC only
 //	DELETE /comfy/workflow   back to the built-in one: from this PC only
+//	POST   /comfy/preset     {choice}: "builtin", "uploaded" or a preset's
+//	                         key (1.8.5); with GobboNet's own ComfyUI a
+//	                         preset's missing files start downloading. From
+//	                         this PC only
+//	DELETE /comfy/preset     stop that download: from this PC only
 //	/comfy/setup, /comfy/run, /comfy/remove
 //	                         GobboNet's own ComfyUI: comfysetup.go
 //	/comfy/picture, /comfy/picture/image
@@ -53,6 +58,7 @@ func comfySettingsOf(cfg config.Config) comfy.Settings {
 	return comfy.Settings{
 		Enabled: cfg.ComfyUIEnabled, Mode: cfg.ComfyUIMode, URL: cfg.ComfyUIURL, Checkpoint: cfg.ComfyUICheckpoint,
 		Torch: cfg.ComfyUITorch, IdleMinutes: cfg.ComfyUIIdleMinutes, PauseChat: cfg.ComfyUIPauseChat,
+		PromptFrom: cfg.ComfyUIPromptFrom,
 	}
 }
 
@@ -66,6 +72,8 @@ func (s *Server) handleComfy(w http.ResponseWriter, r *http.Request, path string
 		s.comfyTest(w, r)
 	case "/comfy/workflow":
 		s.comfyWorkflow(w, r)
+	case "/comfy/preset":
+		s.comfyPreset(w, r)
 	case "/comfy/setup":
 		s.comfySetupRoute(w, r)
 	case "/comfy/run":
@@ -97,6 +105,15 @@ type comfyStatusView struct {
 	// ChatLocal: GobboNet runs the chat model itself, so pause_chat has a
 	// chat model to pause.
 	ChatLocal bool `json:"chat_local"`
+	// Presets (1.8.5): the ready-made workflows, which one is chosen
+	// ("builtin", a preset's key, or "uploaded"), the name of a kept
+	// uploaded workflow, a preset download under way, and where "More
+	// workflows" goes.
+	Presets        []comfy.Preset        `json:"presets"`
+	Choice         string                `json:"choice"`
+	UploadedName   string                `json:"uploaded_name,omitempty"`
+	PresetDownload *comfy.PresetDownload `json:"preset_download,omitempty"`
+	MoreWorkflows  string                `json:"more_workflows_url"`
 }
 
 func (s *Server) comfyStatusView(r *http.Request) comfyStatusView {
@@ -127,6 +144,22 @@ func (s *Server) comfyStatusView(r *http.Request) comfyStatusView {
 	if st := s.comfy.SetupStatus(); st.State != comfy.SetupIdle {
 		v.Setup = &st
 	}
+	v.Presets = s.comfy.PresetsView()
+	v.MoreWorkflows = comfy.MoreWorkflowsURL
+	if name, ok := s.comfy.HasUploaded(); ok {
+		v.UploadedName = name
+	}
+	switch c := s.comfy.Choice(); {
+	case c != "":
+		v.Choice = c
+	case v.UploadedName != "":
+		v.Choice = comfy.ChoiceUploaded
+	default:
+		v.Choice = comfy.ChoiceBuiltin
+	}
+	if st := s.comfy.PresetDownloadStatus(); st.State != comfy.SetupIdle {
+		v.PresetDownload = &st
+	}
 	return v
 }
 
@@ -155,8 +188,8 @@ func (s *Server) comfyChange(w http.ResponseWriter, r *http.Request) bool {
 	return true
 }
 
-// readComfySettings reads {enabled, url, checkpoint}; a key left out keeps
-// what is saved.
+// readComfySettings reads {enabled, mode, url, checkpoint, pause_chat,
+// prompt_from}; a key left out keeps what is saved.
 func readComfySettings(w http.ResponseWriter, r *http.Request, base comfy.Settings) (comfy.Settings, bool) {
 	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 4<<10))
 	if err != nil {
@@ -169,9 +202,10 @@ func readComfySettings(w http.ResponseWriter, r *http.Request, base comfy.Settin
 		URL        *string `json:"url"`
 		Checkpoint *string `json:"checkpoint"`
 		PauseChat  *bool   `json:"pause_chat"`
+		PromptFrom *string `json:"prompt_from"`
 	}
 	if len(strings.TrimSpace(string(raw))) > 0 && json.Unmarshal(raw, &in) != nil {
-		httpx.Error(w, r, http.StatusBadRequest, "Send {\"enabled\", \"mode\", \"url\", \"checkpoint\", \"pause_chat\"}.")
+		httpx.Error(w, r, http.StatusBadRequest, "Send {\"enabled\", \"mode\", \"url\", \"checkpoint\", \"pause_chat\", \"prompt_from\"}.")
 		return base, false
 	}
 	set := base
@@ -190,6 +224,9 @@ func readComfySettings(w http.ResponseWriter, r *http.Request, base comfy.Settin
 	if in.PauseChat != nil {
 		set.PauseChat = *in.PauseChat
 	}
+	if in.PromptFrom != nil {
+		set.PromptFrom = *in.PromptFrom
+	}
 	set, err = comfy.Normalize(set)
 	if err != nil {
 		httpx.Error(w, r, http.StatusBadRequest, err.Error())
@@ -198,7 +235,7 @@ func readComfySettings(w http.ResponseWriter, r *http.Request, base comfy.Settin
 	return set, true
 }
 
-// GET /comfy/settings, POST /comfy/settings {enabled, mode, url, checkpoint, pause_chat}
+// GET /comfy/settings, POST /comfy/settings {enabled, mode, url, checkpoint, pause_chat, prompt_from}
 func (s *Server) comfySettings(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
 	case http.MethodGet, http.MethodHead:
@@ -228,6 +265,7 @@ func (s *Server) comfySettings(w http.ResponseWriter, r *http.Request) {
 		{"comfyui_url", set.URL},
 		{"comfyui_checkpoint", set.Checkpoint},
 		{"comfyui_pause_chat", strconv.FormatBool(set.PauseChat)},
+		{"comfyui_prompt_from", set.PromptFrom},
 	})
 	if err != nil {
 		log.Printf("[comfy] could not save the ComfyUI settings to %s: %v", s.cfg.Path, err)
@@ -378,4 +416,61 @@ func (s *Server) applyComfyEdit(res config.EditResult) bool {
 		s.dropComfyRunner()
 	}
 	return true
+}
+
+// POST /comfy/preset {choice}, DELETE /comfy/preset
+//
+// Choosing is saved at once, as an upload is; CONFIG's SAVE sends it when
+// the list was changed. A preset whose files GobboNet's own ComfyUI lacks
+// starts downloading them; the panel polls the status for the progress.
+func (s *Server) comfyPreset(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost && r.Method != http.MethodDelete {
+		httpx.Error(w, r, http.StatusMethodNotAllowed, "POST or DELETE only")
+		return
+	}
+	if !s.comfyChange(w, r) {
+		return
+	}
+	if r.Method == http.MethodDelete {
+		if s.comfy.CancelPresetDownload() {
+			log.Printf("[comfy] preset download stopped from the CONFIG panel")
+		}
+		httpx.WriteJSON(w, r, http.StatusOK, s.comfyStatusView(r))
+		return
+	}
+	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 1<<10))
+	var in struct {
+		Choice string `json:"choice"`
+	}
+	if err != nil || json.Unmarshal(raw, &in) != nil || strings.TrimSpace(in.Choice) == "" {
+		httpx.Error(w, r, http.StatusBadRequest, "Send {\"choice\"}: \"builtin\", \"uploaded\" or a preset's key.")
+		return
+	}
+	choice := strings.TrimSpace(in.Choice)
+	if err := s.comfy.Choose(choice); err != nil {
+		httpx.Error(w, r, http.StatusBadRequest, err.Error())
+		return
+	}
+	out := struct {
+		comfyStatusView
+		Downloading bool   `json:"downloading"`
+		Note        string `json:"note,omitempty"`
+	}{}
+	if p, ok := comfy.PresetByKey(choice); ok {
+		log.Printf("[comfy] using the %s preset", p.Display)
+		set := s.comfy.Settings()
+		if _, installed := s.comfy.Installed(); set.Mode == comfy.ModeGobboNet && installed {
+			started, err := s.comfy.StartPresetDownload(p.Key, comfyFreeBytes(s.cfg.DataDir))
+			switch {
+			case err != nil:
+				out.Note = err.Error()
+			case started:
+				out.Downloading = true
+			}
+		}
+	} else {
+		log.Printf("[comfy] using the %s workflow", choice)
+	}
+	out.comfyStatusView = s.comfyStatusView(r)
+	httpx.WriteJSON(w, r, http.StatusOK, out)
 }

@@ -7,10 +7,10 @@
 // for the same reason the LAN question is: a chat server that silently begins
 // listening at every login is not something to switch on for someone.
 //
-// It is written per-user under XDG_CONFIG_HOME, never by the package. A root
-// maintainer script cannot put a file in every home directory, and
-// /etc/xdg/autostart would enable it for every account on the machine —
-// including ones that never asked and never ran setup.
+// It is written per-user under XDG_CONFIG_HOME, never by the package: that could
+// only write one for every account, asked or not. A Mac's: autostart_darwin.go.
+//go:build !darwin
+
 package autostart
 
 import (

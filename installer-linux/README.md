@@ -17,6 +17,14 @@ Download the `.deb` → double-click → the desktop's package installer opens �
 click Install, type the password once → GobboNet appears in the applications
 menu → click it → setup questions → chatting.
 
+> **Upgrading** is the same: open the new `.deb` (or
+> `sudo apt install ./gobbonet_<new version>_amd64.deb`); configuration, chats
+> and models are kept. Quit GobboNet first with `gobbonet stop`, or run
+> `gobbonet restart` afterwards: a GobboNet left running keeps serving the
+> version it started as, and clicking it in the menu only opens the browser on
+> that one until it is closed. `stop` and `restart` are new in 1.8.5; to quit
+> 1.8.4 or older, use `pkill -x gobbonet`.
+
 ## Layout
 
 | | Path |
@@ -447,3 +455,38 @@ has the details):
   (`tests/test-linux-onboarding.py`) against the installed package, before and
   after; `apt remove` and `apt purge`, which leave the user's files alone; a
   fresh install afterwards.
+
+## 1.8.5: the same package, for the 1.8.5 payload
+
+`build-deb.sh`, `postinst`, `postrm`, the menu entry, the icon and the engine
+(llama.cpp b12977) are 1.8.4's. What changed is what the package carries:
+
+- **`gobbonet`**, the 1.8.5 program. The themes and Kokoro's files are inside
+  it, which is why the package installs about 4.5 MB more than 1.8.3's.
+- **`gobbonet-launch`:** it gives GobboNet up to 30 seconds to stop before
+  forcing it (it was 5), and its `tee` outlasts Ctrl+C and a closed terminal.
+  Without that, GobboNet could end before it had stopped the chat model.
+- **This README:** the "Upgrading" paragraph, which 1.8.3's package had and
+  1.8.4's had lost, with `gobbonet stop` and `gobbonet restart`; and this
+  section.
+
+**How it was built.** From the extracted 1.8.5 ZIP, made from a copy of the
+tree without git: its programs say `1.8.5-go-nogit.20261222`, so the package is
+`1.8.5+go.nogit.20261222-1`. `SOURCE_DATE_EPOCH` is the start of that day,
+2026-12-22 00:00 UTC, so the same command gives the same file, byte for byte:
+
+```sh
+cd GobboNet/installer-linux       # in the extracted ZIP
+mkdir -p vendor && cp /path/to/llama-b12977-bin-ubuntu-vulkan-x64.tar.gz vendor/
+GOBBONET_BIN="$PWD/../linux-amd64/gobbonet" SKIP_ENGINE_FETCH=1 \
+    SOURCE_DATE_EPOCH=1797897600 bash ./build-deb.sh
+```
+
+The same way rebuilds the official 1.8.3 package byte for byte, from the
+`v1.8.3` source, its own program and the README it carries.
+
+**How it was checked** (`docs/changelog/CHANGELOG-1.8.5-linux-installer.md` has
+the details): entry by entry against the official 1.8.3; and installed with apt
+on Ubuntu 24.04 and used as an ordinary user, with chats answered by the
+bundled engine: an upgrade over 1.8.3, a first run, every way of stopping it,
+`gobbonet uninstall`, `apt remove` and `apt purge`.

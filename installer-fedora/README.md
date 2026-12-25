@@ -353,3 +353,29 @@ has the details): `check-rpm.sh`; tag by tag and file by file against that
 an upgrade from 1.8.3 with dnf that kept the password, the conversation, the
 config and the model, with `rpm -V` clean and chats answered by the bundled
 b12977; the console checks; `gobbonet uninstall`; and `dnf remove`.
+
+## 1.8.5: the same package, for the 1.8.5 payload
+
+`build-rpm.sh`, `check-rpm.sh`, `test-in-fedora.sh` and the engine (llama.cpp
+b12977) are 1.8.4's, and `gobbonet.spec` is but for its 1.8.5-1 changelog
+entry. What the package carries changed in the program, `gobbonet-launch`
+(`installer-linux/README.md`) and `FEDORA.md`, which has the "Upgrading"
+paragraph 1.8.3's package had and 1.8.4's had lost, and one on stopping.
+
+**How it was built.** From the extracted 1.8.5 ZIP, with rpm 4.19.1 built from
+source (98b301e) with the prefix `/usr`: any other prefix ends up in the
+scriptlets. Its `tagtbl.C` needs gawk. The programs say
+`1.8.5-go-nogit.20261222`, so the package is
+`gobbonet-1.8.5-1.go.nogit.20261222.fedora.x86_64.rpm`:
+
+```sh
+cd GobboNet/installer-fedora       # in the extracted ZIP, with rpm 4.19.1 first on PATH
+mkdir -p vendor && cp /path/to/llama-b12977-bin-ubuntu-vulkan-x64.tar.gz vendor/
+GOBBONET_BIN="$PWD/../linux-amd64/gobbonet" SKIP_ENGINE_FETCH=1 \
+    SOURCE_DATE_EPOCH=1797897600 bash ./build-rpm.sh
+```
+
+The same way rebuilds the official 1.8.3 package byte for byte, from the
+`v1.8.3` source, its own program and the FEDORA.md it carries.
+
+**How it was checked:** `docs/changelog/CHANGELOG-1.8.5-fedora-installer.md`.

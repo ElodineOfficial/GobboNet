@@ -497,3 +497,95 @@ func TestUninstallKeepsTheUsersOwnFilesInEmbeddings(t *testing.T) {
 		t.Error("removed a file of the user's from the embeddings folder")
 	}
 }
+
+// 1.8.4 and 1.8.5 added folders to the data folder that this command did not
+// know: ComfyUI with the pictures it drew from chats, Kokoro, and (older) mods
+// and the lists it fetched. "No leftovers" has to be true: with the models
+// deleted nothing of GobboNet's stays, and with them kept only models do.
+var since184 = []string{
+	"state.json", ".gobbonet-control.json", "model-catalog-cache.json", "mod-list-cache.json",
+	"mods/mods-state.json", "mods/game-boy/mod.json", "mods/game-boy/gameboy-theme.css",
+	"kokoro/install.json", "kokoro/env/python", "kokoro/models/kokoro.onnx",
+	"comfyui/install.json", "comfyui/app/main.py", "comfyui/workflow.json", "comfyui/base/output/GobboNet_00001_.png",
+	"comfyui/base/models/checkpoints/starter.safetensors",
+}
+
+func dataWithEverything(t *testing.T) (data string) {
+	home, write := uninstallEnv(t)
+	write(filepath.Join(home, "config", "gobbonet", "config.toml"), "listen_port = 9066\n")
+	data = filepath.Join(home, "data", "gobbonet")
+	for _, n := range append([]string{"models/chat.gguf"}, since184...) {
+		write(filepath.Join(data, filepath.FromSlash(n)), "x")
+	}
+	return data
+}
+
+func filesIn(t *testing.T, dir string) (out []string) {
+	t.Helper()
+	_ = filepath.WalkDir(dir, func(p string, d os.DirEntry, err error) error {
+		if err == nil && !d.IsDir() {
+			rel, _ := filepath.Rel(dir, p)
+			out = append(out, filepath.ToSlash(rel))
+		}
+		return nil
+	})
+	return out
+}
+
+func TestUninstallLeavesNothingWhenModelsGo(t *testing.T) {
+	data := dataWithEverything(t)
+	if err := cmdUninstall([]string{"--yes", "--remove-models"}); err != nil {
+		t.Fatal(err)
+	}
+	if exists(data) {
+		t.Errorf("left behind: %v", filesIn(t, data))
+	}
+}
+
+func TestUninstallKeepsOnlyModels(t *testing.T) {
+	for _, args := range [][]string{{"--yes"}, {"--yes", "--keep-models"}} {
+		data := dataWithEverything(t)
+		if err := cmdUninstall(args); err != nil {
+			t.Fatal(err)
+		}
+		got := strings.Join(filesIn(t, data), " ")
+		if want := "comfyui/base/models/checkpoints/starter.safetensors models/chat.gguf"; got != want {
+			t.Errorf("%v: left %q, want %q", args, got, want)
+		}
+	}
+}
+
+// What installer-win/gobbonet.nsi runs: it asks with --list-picture-models,
+// which must change nothing, and deletes its own models folder itself.
+func TestUninstallForTheWindowsUninstaller(t *testing.T) {
+	data := dataWithEverything(t)
+	before := len(filesIn(t, data))
+	if err := cmdUninstall([]string{"--list-picture-models"}); err != nil || len(filesIn(t, data)) != before {
+		t.Fatalf("--list-picture-models changed something (%v)", err)
+	}
+	if err := cmdUninstall([]string{"--yes", "--keep-models", "--remove-picture-models"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(filesIn(t, data), " "); got != "models/chat.gguf" {
+		t.Errorf("left %q", got)
+	}
+}
+
+// A data_dir the user chose may hold a ComfyUI, a mods folder or a Kokoro of
+// their own. GobboNet's files go, and none of theirs.
+func TestUninstallKnowsAChosenDataFolderIsNotAllItsOwn(t *testing.T) {
+	home, write := uninstallEnv(t)
+	data := filepath.Join(home, "AI")
+	write(filepath.Join(home, "config", "gobbonet", "config.toml"), "data_dir = "+strconvQuote(data)+"\n")
+	theirs := []string{"comfyui/main.py", "comfyui/models/checkpoints/mine.safetensors", "comfyui/output/mine.png",
+		"mods/Skyrim/readme.txt", "kokoro/README.md", "kokoro/models/mine.onnx"}
+	for _, n := range append([]string{"state.json", "mods/light-mode/mod.json"}, theirs...) {
+		write(filepath.Join(data, filepath.FromSlash(n)), "x")
+	}
+	if err := cmdUninstall([]string{"--yes", "--remove-models"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := filesIn(t, data); len(got) != len(theirs) {
+		t.Errorf("left %v, want exactly %v", got, theirs)
+	}
+}

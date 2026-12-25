@@ -129,6 +129,8 @@ engine.sha256
 README.md
 TROUBLESHOOTING.md
 LINUX-START-HERE.md
+MAC-START-HERE.md
+installer-mac/build-mac.sh
 js/
 css/
 docs/
@@ -255,11 +257,11 @@ for rel in \
     "Repair Windows shortcuts.bat" repair-windows-shortcuts.ps1 \
     stop-gobbonet.bat hardware-probe.ps1 hw-recommend.ps1 identify-model.ps1 \
     chat.html default-characters.json gobbonet.ico manifest.webmanifest VERSION \
-    README.md TROUBLESHOOTING.md SECURITY.md LINUX-START-HERE.md LICENSE AGENTS.md \
+    README.md TROUBLESHOOTING.md SECURITY.md LINUX-START-HERE.md MAC-START-HERE.md LICENSE AGENTS.md \
     CONTRIBUTORS.md CONTRIBUTING.md .github \
     go.mod go.sum scripts engine.sha256 .gitignore catalog \
     js css icons docs tests cmd internal installer-win installer-linux \
-    installer-fedora linux-amd64
+    installer-fedora installer-mac linux-amd64
 do
     copy_in "$rel"
 done
@@ -301,7 +303,7 @@ done
 find "$TOP" -name 'GobboNetSetup-*.exe' -delete 2>/dev/null || true
 # Parenthesised: without the brackets find reads `-name '*.deb' -o
 # \( -name '*.rpm' -delete \)`, and every .deb stayed in the archive.
-find "$TOP" \( -name '*.deb' -o -name '*.rpm' -o -name '*.AppImage' \) -delete 2>/dev/null || true
+find "$TOP" \( -name '*.deb' -o -name '*.rpm' -o -name '*.AppImage' -o -name '*.dmg' \) -delete 2>/dev/null || true
 
 if [ "$WITH_ENGINE" -eq 0 ]; then
     rm -rf "$TOP/linux-amd64/llama-cpp" "$TOP/linux-amd64/llama-cpp-cpu"
@@ -441,4 +443,4 @@ else
 fi
 echo "  openssl3: $(pin_of OPENSSL3_DEB), for systems without OpenSSL 3 (linux-amd64/openssl3)"
 echo
-echo "  Other platforms (linux/arm64, darwin) come from scripts/build-release.sh."
+echo "  GobboNet for Mac is installer-mac/build-mac.sh; other platforms, scripts/build-release.sh."

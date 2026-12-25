@@ -53,12 +53,14 @@ function openSettings() {
   });
   loadStandDownPanel();
   loadOpenBrowserPanel();
+  if (typeof loadRestartPanel === 'function') loadRestartPanel();
   loadSearchPanel();
   loadModelFoldersPanel();
   loadNetworkHostsPanel();
   loadConfigFilePanel();
   loadMCPPanel();
   if (typeof loadComfyPanel === 'function') loadComfyPanel();
+  if (typeof loadVoicePanel === 'function') loadVoicePanel();
   document.getElementById('avatar-scale-val').textContent = Math.round(aScale * 100) + '%';
   // The Add a Model button needs a server to download with; in file:// mode it
   // is hidden with an explanation instead. Runs on open rather than at boot so
@@ -236,6 +238,12 @@ function saveSettings() {
   // still. Re-pin now so the change takes effect on the very next chunk.
   if (state.settings.autoScroll === 'always') scrollPinnedToBottom = true;
   updateFollowButton();
+  // Kokoro's voice, speed, What is read and its tick are kept in config.toml
+  // on the PC GobboNet runs on; SAVE saves them too when they were changed
+  // (1.8.5). It runs on after CONFIG closes and says so if it fails.
+  if (typeof voiceSaveWithConfig === 'function') { try { voiceSaveWithConfig(); } catch (_) {} }
+  // ComfyUI's box likewise, for every device, on the PC GobboNet runs on.
+  if (typeof comfySaveWithConfig === 'function') { try { comfySaveWithConfig(); } catch (_) {} }
   saveState();
   closeSettings();
   renderMessages();
@@ -484,7 +492,7 @@ function renderCastGrid(kind, entries, rowHtml) {
         </div>
       </div>
       ${!open ? '' : members.length ? body(f.id, members)
-        : `<div class="folder-empty">// empty: use FOLDER on a ${k.noun} to put it here</div>`}
+        : `<div class="folder-empty">// empty: use &#128193;&#9662; on a ${k.noun} to put it here</div>`}
     </div>`;
   }
   // NO FOLDER is always shown once there are folders: it is where an entry is
@@ -495,9 +503,13 @@ function renderCastGrid(kind, entries, rowHtml) {
   return html;
 }
 
-/** The FOLDER button on a row. */
-function castFolderButtonHtml(kind, id) {
-  return `<button class="msg-action-btn" onclick="event.stopPropagation();openCastFolderPicker('${escapeJsAttr(kind)}','${escapeJsAttr(id)}',event)" title="Put this ${CAST_KINDS[kind].noun} in a folder">Folder</button>`;
+/** The folder ▾ at the end of a row (Eli, Dec 22): like a message's ▾, it
+ *  drops down the folder list (no folder, each folder, a new one), and it is
+ *  last so Edit, Copy, Save and Del keep their places. name is for its label. */
+function castFolderButtonHtml(kind, id, name) {
+  const noun = CAST_KINDS[kind].noun;
+  const who = escapeHtml(name || 'this ' + noun);
+  return `<button class="msg-action-btn msg-more-btn folder-menu-btn" aria-haspopup="menu" onclick="event.stopPropagation();openCastFolderPicker('${escapeJsAttr(kind)}','${escapeJsAttr(id)}',event)" title="Folder: put this ${noun} in a folder" aria-label="Folder for ${who}">&#128193;&#9662;</button>`;
 }
 
 /** The folder picker: no folder, each folder, and a box to make a new one. */
@@ -742,10 +754,10 @@ function renderCardGrid() {
       </div>
       <div class="card-actions">
         <button class="msg-action-btn btn-edit" onclick="event.stopPropagation();editCard('${escapeJsAttr(c.id)}')">Edit</button>
-        ${castFolderButtonHtml('card', c.id)}
         <button class="msg-action-btn" onclick="event.stopPropagation();copyCard('${escapeJsAttr(c.id)}')" title="Duplicate this character">Copy</button>
         <button class="msg-action-btn" onclick="event.stopPropagation();exportCharacter('${escapeJsAttr(c.id)}')" title="Export this character as JSON — GobboNet's own format, nothing lost. For sharing with other apps, open Edit and use EXPORT V3 or FOR SHARING.">Save</button>
         ${state.characterCards.length > 1 ? `<button class="msg-action-btn btn-delete" onclick="event.stopPropagation();deleteCardById('${escapeJsAttr(c.id)}')" title="Delete this character">Del</button>` : ''}
+        ${castFolderButtonHtml('card', c.id, c.name)}
       </div>
     </div>`;
   }); };
@@ -892,6 +904,7 @@ function editCard(id) {
   document.getElementById('card-lore-toggle').value = card.loreEnabled !== false ? 'on' : 'off';
   populateLoreModelSelect(card.loreModelFile || '');
   populatePreferredModelSelect(card.preferredModel || '');
+  if (typeof voiceCardEditorFill === 'function') voiceCardEditorFill(card);
   document.getElementById('card-starting-lore').value = card.startingLore || '';
   loadLorePromptEditor(card);
   document.getElementById('card-rag-storybook').value = card.ragStorybook || '';
@@ -1241,6 +1254,12 @@ function saveCard() {
   // so nothing else can be saved even if the list was tampered with.
   const preferred = document.getElementById('card-preferred-model').value || '';
   card.preferredModel = isPlainModelFile(preferred) ? preferred : '';
+  // The voice its replies are read aloud in (1.8.5, js/34-voice.js): a
+  // Kokoro voice id, or none for CONFIG's.
+  if (typeof voiceCardEditorValue === 'function') {
+    const voice = voiceCardEditorValue();
+    if (voice) card.voice = voice; else delete card.voice;
+  }
   card.startingLore = document.getElementById('card-starting-lore').value;
   Object.assign(card, readLorePromptEditor(card));
   const _prevStorybook = card.ragStorybook || '';
@@ -2429,6 +2448,7 @@ function _cfgSavedMessage(data, verb) {
     msg += ' ' + live.join(', ') + ' applied now.';
     try { loadMCPPanel(); } catch (_) {}
     try { if (typeof loadComfyPanel === 'function') loadComfyPanel(); } catch (_) {}
+    try { if (typeof loadVoicePanel === 'function') loadVoicePanel(); } catch (_) {}
   }
   if (Array.isArray(data.warnings) && data.warnings.length) {
     msg += ' This version does not know ' + data.warnings.join(', ') + ' and will ignore it.';

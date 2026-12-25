@@ -206,6 +206,10 @@ func run(argv []string) error {
 		return nil
 	case "update":
 		return cmdUpdate(argv)
+	case "stop":
+		return cmdStop(argv)
+	case "restart":
+		return cmdRestart(argv)
 	case "help", "-h", "--help":
 		usage()
 		return nil
@@ -220,6 +224,11 @@ func usage() {
 
   gobbonet [serve] [--config PATH] [--no-auth] [--host H] [--port N] [--open]
                    [--model FILE.gguf]
+  gobbonet stop [--config PATH] [--wait SECONDS]
+                   (stops the running GobboNet as Ctrl+C does: the chat model,
+                   ComfyUI, Kokoro and the embedding server first)
+  gobbonet restart [--config PATH] [--wait SECONDS]
+                   (restarts it in place, in the same terminal or launcher)
   gobbonet set-password [--config PATH] [--stdin]
   gobbonet launch [--config PATH] [--setup] [--no-browser]  (desktop launch;
                    opens the browser unless open_browser = false.
@@ -228,6 +237,7 @@ func usage() {
                  [--no-browser] [--force]
   gobbonet autostart [--enable] [--disable]
   gobbonet uninstall [--keep-models] [--remove-models] [--yes]
+                     (chats, settings, mods, Kokoro and ComfyUI; asks about models)
   gobbonet check [--config PATH]
   gobbonet doctor [--config PATH]
   gobbonet engine install|status [--config PATH] [--dir PATH]
@@ -356,6 +366,21 @@ func cmdServe(argv []string) error {
 	// one, so reinstalling to a different folder strands it. If the real binary
 	// is sitting next to us, adopt it and write that back, rather than refusing
 	// to start over a value we chose ourselves.
+	//
+	// The AppImage check goes first. After RESTART NOW the older image is still
+	// mounted, so its engine is not missing and the heal below would leave it
+	// running under the new program. It also keeps the same build the launcher
+	// chose (llama-cpp-cpu/ stays llama-cpp-cpu/) where the heal would take the
+	// first engine it finds.
+	if from, adopted := cfg.AdoptAppImageEngine(); adopted {
+		fmt.Printf(" [*]  server_exe is the engine inside an older GobboNet AppImage:\n        %s\n", from)
+		fmt.Printf("      using this AppImage's own engine instead:\n        %s\n", cfg.ServerExe)
+		if err := config.Set(cfg.Path, "server_exe", cfg.ServerExe); err != nil {
+			fmt.Printf(" [!]  could not save the new path to %s: %v\n", cfg.Path, err)
+		} else {
+			fmt.Printf(" [OK] config updated: %s\n", cfg.Path)
+		}
+	}
 	if from, healed := cfg.HealServerExe(); healed {
 		fmt.Printf(" [*]  server_exe pointed at a file that is gone:\n        %s\n", from)
 		fmt.Printf("      using the one next to this binary instead:\n        %s\n", cfg.ServerExe)
@@ -588,11 +613,23 @@ func cmdServe(argv []string) error {
 	// Stop the managed llama-server on Ctrl+C. Without this the child keeps the
 	// GPU allocated after we exit. os.Exit skips the defer above, so the
 	// handler does its own shutdown rather than relying on it.
+	//
+	// 1.8.5: every signal that ends GobboNet comes here (shutdownSignals):
+	// closing the terminal (SIGHUP) and SIGQUIT used to end it without this,
+	// leaving the chat model, ComfyUI and Kokoro running in their own process
+	// groups. `gobbonet stop` arrives here too, through the control file.
 	stop := make(chan os.Signal, 1)
-	signal.Notify(stop, os.Interrupt, syscall.SIGTERM)
+	signal.Notify(stop, shutdownSignals()...)
+	ctlToken, err := newControlToken()
+	if err != nil {
+		ctlToken = ""
+	}
 	go func() {
 		<-stop
 		fmt.Println("\n [..] shutting down")
+		if ctlToken != "" {
+			removeControlFile(cfg.DataDir, ctlToken)
+		}
 		srv.Shutdown()
 		os.Exit(0)
 	}()
@@ -602,28 +639,64 @@ func cmdServe(argv []string) error {
 	// serving and returns errRestart, which main acts on once every defer
 	// above has run.
 	finishUpdate(os.Stdout, srv.UpdatePlace())
-	restartWanted := make(chan struct{}, 1)
-	srv.SetRestart(func() {
+	restartWanted := make(chan string, 1)
+	want := func(why string) func() {
+		return func() {
+			select {
+			case restartWanted <- why:
+			default:
+			}
+		}
+	}
+	srv.SetRestart(want("update"))
+
+	// `gobbonet stop` and `gobbonet restart` (control.go). Without the file
+	// they cannot find this server, which then still stops with Ctrl+C or a
+	// signal as before.
+	cliToken := ctlToken
+	if cliToken != "" {
+		if err := writeControlFile(cfg.DataDir, bind.LocalURL(), cliToken); err != nil {
+			fmt.Printf(" [*]  gobbonet stop and gobbonet restart will not find this server: %v\n", err)
+			cliToken = ""
+		} else {
+			defer removeControlFile(cfg.DataDir, cliToken)
+		}
+	}
+	// CONFIG's RESTART uses the same restart, with or without the file.
+	srv.SetControl(cliToken, func() {
 		select {
-		case restartWanted <- struct{}{}:
+		case stop <- syscall.SIGTERM:
 		default:
 		}
-	})
+	}, want("restart"))
+
 	served := make(chan error, 1)
 	go func() { served <- srv.Serve(bind.Listener) }()
+	var why string
 	select {
 	case err := <-served:
 		return err
-	case <-restartWanted:
+	case why = <-restartWanted:
 	}
-	fmt.Println("\n [..] restarting into the update")
+	if why == "update" {
+		fmt.Println("\n [..] restarting into the update")
+	} else {
+		fmt.Println("\n [..] restarting")
+	}
 	signal.Stop(stop)
 	// A reply still streaming gets a few seconds; the page that pressed the
 	// button has already had its answer.
 	srv.StopServing(5 * time.Second)
 	<-served
-	place := srv.UpdatePlace()
-	return errRestart{path: place.Path, args: restartArgs(os.Args[1:])}
+	// The program to start again: the AppImage or the program file an update
+	// would replace, which RESTART NOW already starts this way; else this one.
+	path := srv.UpdatePlace().Path
+	if path == "" {
+		if exe, err := os.Executable(); err == nil {
+			path = exe
+		}
+	}
+	return errRestart{path: path, args: restartArgs(os.Args[1:])}
 }
 
 // lanAddrNote is the parenthetical after an address: which adapter it belongs

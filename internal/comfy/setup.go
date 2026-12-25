@@ -643,37 +643,10 @@ func (s *Service) writeInstall(info InstallInfo) error {
 }
 
 func (s *Service) ensureUV(ctx context.Context, logLine func(string, ...any)) (string, error) {
-	asset, err := uvFor(runtime.GOOS, runtime.GOARCH)
-	if err != nil {
+	if _, err := uvFor(runtime.GOOS, runtime.GOARCH); err != nil {
 		return "", err
 	}
-	dir := s.path(binDir)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return "", err
-	}
-	exe := filepath.Join(dir, "uv")
-	if runtime.GOOS == "windows" {
-		exe += ".exe"
-	}
-	stamp := filepath.Join(dir, "uv-version.txt")
-	if b, err := os.ReadFile(stamp); err == nil && strings.TrimSpace(string(b)) == uvVersion+" "+asset.SHA256 {
-		if _, err := os.Stat(exe); err == nil {
-			logLine("uv %s already here", uvVersion)
-			return exe, nil
-		}
-	}
-	archive := filepath.Join(dir, asset.Name)
-	logLine("downloading uv %s (%s)", uvVersion, asset.Name)
-	if err := fetchFile(ctx, uvBase+"/"+asset.Name, archive, asset.SHA256, s.downloadProgress); err != nil {
-		return "", downloadFailed(ctx, "the installer (uv "+uvVersion+") from "+hostOf(uvBase), err)
-	}
-	defer os.Remove(archive)
-	got, err := extractUV(archive, dir)
-	if err != nil {
-		return "", fmt.Errorf("could not unpack uv: %w", err)
-	}
-	_ = os.WriteFile(stamp, []byte(uvVersion+" "+asset.SHA256+"\n"), 0o644)
-	return got, nil
+	return EnsureUV(ctx, s.path(binDir), s.downloadProgress, logLine)
 }
 
 // ensureSource puts the pinned ComfyUI in app/, unpacked beside it first
@@ -755,21 +728,7 @@ func fetchUnpinned(ctx context.Context, url, dest string, progress func(done, to
 // ChildEnv is the environment for uv and for ComfyUI: the user's, less what
 // would point them at another Python, plus uv's folders inside comfyui/.
 func (s *Service) ChildEnv() []string {
-	drop := map[string]bool{
-		"VIRTUAL_ENV": true, "CONDA_PREFIX": true, "CONDA_DEFAULT_ENV": true,
-		"PYTHONPATH": true, "PYTHONHOME": true, "PYTHONSTARTUP": true, "PIP_REQUIRE_VIRTUALENV": true,
-		"UV_PYTHON": true, "UV_INDEX_URL": true, "UV_EXTRA_INDEX_URL": true, "UV_INDEX": true, "UV_DEFAULT_INDEX": true,
-		"UV_TORCH_BACKEND": true, "UV_SYSTEM_PYTHON": true, "UV_PROJECT_ENVIRONMENT": true,
-	}
-	var env []string
-	for _, kv := range os.Environ() {
-		k, _, _ := strings.Cut(kv, "=")
-		if drop[strings.ToUpper(k)] {
-			continue
-		}
-		env = append(env, kv)
-	}
-	return append(env,
+	return append(CleanEnviron(),
 		"UV_CACHE_DIR="+s.path(cacheDir),
 		"UV_PYTHON_INSTALL_DIR="+s.path(pyDir),
 		"UV_PYTHON_PREFERENCE=only-managed",

@@ -1,0 +1,11 @@
+{
+  "id": "light-mode",
+  "name": "Light Mode",
+  "version": "1.0.0-gn1.8.5",
+  "order": 5,
+  "author": "Roguetinkerer",
+  "description": "A warm parchment light theme whose whole palette is a dozen colours at the top of the file, ready to change.",
+  "files": [
+    "gobbonet-theme-override.css"
+  ]
+}

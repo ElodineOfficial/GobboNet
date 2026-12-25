@@ -19,6 +19,9 @@
  *      Drakengold's 4db2469): off entries are not loaded, a switch acts on the
  *      saved entry by the number the server gave it, a new entry's switch
  *      waits for SAVE, a phone can only switch off, file:// keeps its own copy
+ *   H. the themes that come with GobboNet (1.8.5): listed from the program,
+ *      INSTALL, UPDATE, a placeholder credit, a hand-made folder left alone,
+ *      a phone can look, an older program says so
  */
 import fs from 'fs';
 import vm from 'vm';
@@ -52,16 +55,16 @@ function makeEl(tag) {
   return el;
 }
 
-function world({ mods = [], canManage = true, served = true, importStatus = 200, legacy = null, list = null, search = '', storage = {} } = {}) {
+function world({ mods = [], canManage = true, served = true, importStatus = 200, legacy = null, list = null, themes = null, search = '', storage = {} } = {}) {
   const head = makeEl('head');
   const els = {};
   for (const id of ['ext-modal', 'mods-list', 'mods-where', 'mods-note', 'ext-enabled', 'ext-toggle-label', 'ext-save-btn', 'ext-clear-btn',
                     'ext-styles-list', 'ext-scripts-list', 'ext-status-dot', 'ext-status-list',
-                    'endorsed-list', 'endorsed-note', 'endorsed-browse-btn', 'endorsed-refresh-btn']) els[id] = makeEl('div');
+                    'endorsed-list', 'endorsed-note', 'endorsed-browse-btn', 'endorsed-refresh-btn', 'themes-list', 'themes-note']) els[id] = makeEl('div');
   const body = makeEl('body');
   const winListeners = [];
   const calls = [];
-  const server = { mods: JSON.parse(JSON.stringify(mods)), canManage, myExt: { styles: [], scripts: [] }, list, installStatus: 200 };
+  const server = { mods: JSON.parse(JSON.stringify(mods)), canManage, myExt: { styles: [], scripts: [] }, list, themes, installStatus: 200 };
   const reply = (status, body) => ({ ok: status >= 200 && status < 300, status, json: async () => body });
   const ctx = {
     console: { log() {}, warn() {}, error() {} },
@@ -99,6 +102,16 @@ function world({ mods = [], canManage = true, served = true, importStatus = 200,
         const updated = e.state === 'update';
         e.state = 'installed'; e.installed = e.version;
         if (!updated) server.mods.push({ id, name: e.name, enabled: true, hash: 'e', origin: 'endorsed', files: [{ path: id + '.js', type: 'js' }] });
+        return reply(200, { id, version: e.version, updated, enabled: updated ? server.mods.find(x => x.id === id).enabled : true });
+      }
+      if (url.startsWith('/theme-list.json')) return server.themes ? reply(200, server.themes) : reply(404, {});
+      if (url === '/theme-list/install') {
+        if (!server.canManage) return reply(403, { error: 'PC only' });
+        const id = JSON.parse(opts.body).id, e = server.themes.mods.find(x => x.id === id);
+        if (!e) return reply(404, { error: 'no such theme comes with GobboNet' });
+        const updated = e.state === 'update';
+        e.state = 'installed'; e.installed = e.version;
+        if (!updated) server.mods.push({ id, name: e.name, enabled: true, hash: 't', origin: 'bundled', files: [{ path: id + '.css', type: 'css' }] });
         return reply(200, { id, version: e.version, updated, enabled: updated ? server.mods.find(x => x.id === id).enabled : true });
       }
       if (url === '/mods/import-legacy') return reply(importStatus, importStatus === 200 ? { id: 'my-extensions', created: true } : { error: 'not on the PC' });
@@ -261,6 +274,7 @@ const ebtn = r => r.children[1].children[0];
   const rows = erows(w);
   ok(rows.map(r => r.getAttribute('data-endorsed-id')).join(',') === 'neon,clock,theirs,later', 'the 18+ mod is not shown', rows.map(r => r.getAttribute('data-endorsed-id')));
   ok(/1 mod is marked 18\+ and hidden/.test(w.els['endorsed-list'].textContent), 'and the list says one is hidden, and why');
+  ok(!/More about it/.test(w.els['endorsed-list'].textContent), 'no row has a "More about it" link (Eli, Dec 22): OPEN THE EXTRAS PAGE is the one way there');
   ok(ebtn(rows[0]).textContent === 'UPDATE' && /you have v1\.0/.test(rows[0].textContent) && !ebtn(rows[0]).disabled, 'an older install is offered an UPDATE');
   ok(ebtn(rows[1]).textContent === 'INSTALL' && !ebtn(rows[1]).disabled, 'a new one, INSTALL');
   ok(ebtn(rows[2]).disabled && /already in your mods folder/.test(rows[2].textContent), 'a hand-made folder of the same name is left alone, and it says so');
@@ -292,6 +306,26 @@ const ebtn = r => r.children[1].children[0];
   ok(erows(w).length === 5, 'a device that confirmed 18+ before sees every mod');
   ok(erows(w).every(r => ebtn(r).disabled) && /installed from GobboNet on the PC/.test(w.els['endorsed-list'].textContent),
      'on a phone every button is off, and it says where to install');
+}
+{
+  // 1.8.5: catalog.json dates each mod instead of numbering it, and lists
+  // character code with a note on where it goes.
+  const w = world({ list: { canManage: true, source: 'remote', notes: [], mods: [
+    { id: 'public-02', name: 'UI Reskin - Light Mode', version: '2026-12-01', state: 'update', installed: '2026-09-20' },
+    { id: 'public-03', name: 'Comfy UI Image Gen', version: '2026-10-02', state: 'new' },
+    { id: 'public-05', name: 'Plot Tracker', version: '2026-10-05', state: 'problem',
+      problem: "is character code: copy it from the extras page and paste it into a character's Custom Code in the card editor" },
+  ]}});
+  await w.ctx.browseEndorsedMods(false);
+  const rows = erows(w);
+  ok(/Image Gen  \(updated 2026-10-02\)/.test(rows[1].textContent) && /you have the 2026-09-20 version/.test(rows[0].textContent),
+     'a dated mod shows when it was updated, and which one you have', rows[1].textContent);
+  ok(!/v2026/.test(w.els['endorsed-list'].textContent), 'a date is never shown as a version number');
+  ok(ebtn(rows[2]).disabled && /This one is character code: .*Custom Code in the card editor\./.test(rows[2].textContent),
+     'character code is listed, not installable, and says where it goes', rows[2].textContent);
+  await w.ctx.installEndorsedMod('public-03', ebtn(rows[1]));
+  ok(/Installed Comfy UI Image Gen \(the 2026-10-02 version\) and switched it on/.test(w.els['endorsed-note'].textContent),
+     'installing a dated mod says which version', w.els['endorsed-note'].textContent);
 }
 {
   const w = world({ list: { off: true, notes: ['The endorsed list is switched off: mod_list_url is empty in config.toml.'], mods: [] } });
@@ -435,6 +469,45 @@ const MYEXT = () => [{ id: 'my-extensions', name: 'My extensions', enabled: true
   ok(w.ctx.state.extensions.styles[0].enabled === false && w.ctx.saves >= 1, 'on file:// the saved entry is switched off and saved');
   ok(!w.loaded().includes('(inline):p{}') && w.loaded().includes('(inline):q{}'), 'its stylesheet goes; the other stays', w.loaded());
   ok(w.ctx.state.extensions.styles[1].raw === 'q{}', 'and an unsaved edit to another entry is not saved by it');
+}
+
+console.log('\n=== H. themes that come with GobboNet (1.8.5) ===');
+const THEMES = () => ({ canManage: true, mods: [
+  { id: 'game-boy', name: 'Game Boy', version: '1.0.0-gn1.8.5', author: 'Larck Drakengold', description: 'Green LCD', state: 'new' },
+  { id: 'nosferatu', name: 'Gobbo Nosferatu', version: '1.0.0', author: '[author to be credited]', state: 'update', installed: '0.9' },
+  { id: 'mine', name: 'Mine', version: '1', author: 'x', state: 'taken' },
+]});
+const trows = w => w.els['themes-list'].children.filter(r => r.classList.contains('theme-row'));
+{
+  const w = world({ mods: [{ id: 'nosferatu', name: 'Gobbo Nosferatu', enabled: false, hash: 'n', origin: 'bundled', files: [] },
+                           { id: 'palette', name: 'Palette', enabled: true, hash: 'p', origin: 'bundled', files: [] }], themes: THEMES() });
+  await w.ctx.loadMods();
+  w.ctx.openExtensions();
+  await new Promise(r => setTimeout(r, 20));   // the panel reads the themes as it opens
+  ok(w.calls.some(c => c.url === '/theme-list.json'), 'opening MODS reads the themes from GobboNet itself (no download)');
+  const rows = trows(w);
+  ok(rows.map(r => r.getAttribute('data-theme-id')).join(',') === 'game-boy,nosferatu,mine', 'every theme is listed', rows.map(r => r.getAttribute('data-theme-id')));
+  ok(ebtn(rows[0]).textContent === 'INSTALL' && /by Larck Drakengold/.test(rows[0].textContent), 'a new one says INSTALL and who made it');
+  ok(/\[author to be credited\]/.test(rows[1].textContent) && ebtn(rows[1]).textContent === 'UPDATE', 'a placeholder credit shows as one; an older copy gets UPDATE');
+  ok(ebtn(rows[2]).disabled && /did not come with GobboNet, so it is left alone/.test(rows[2].textContent), 'a hand-made folder of the same name is left alone');
+  await w.ctx.installTheme('game-boy', ebtn(rows[0]));
+  ok(w.calls.some(c => c.url === '/theme-list/install' && c.body.id === 'game-boy'), 'INSTALL asks GobboNet to install it');
+  ok(w.loaded().includes('/mods/game-boy/files/game-boy.css'), 'its stylesheet loads straight away', w.loaded());
+  ok(/Installed Game Boy and switched it on/.test(w.els['themes-note'].textContent) && /Palette is on too/.test(w.els['themes-note'].textContent),
+     'and the note says another theme is on too', w.els['themes-note'].textContent);
+  ok(ebtn(trows(w)[0]).textContent === 'INSTALLED', 'the row now says INSTALLED');
+  await w.ctx.installTheme('nosferatu');
+  ok(/Updated Gobbo Nosferatu to v1\.0\.0; it is still off, as you had it/.test(w.els['themes-note'].textContent), 'an update keeps the off switch', w.els['themes-note'].textContent);
+}
+{
+  const w = world({ themes: Object.assign(THEMES(), { canManage: false }), canManage: false });
+  await w.ctx.loadThemeList();
+  ok(trows(w).every(r => ebtn(r).disabled) && /installed from GobboNet on the PC/.test(w.els['themes-list'].textContent), 'on a phone the themes can be seen, not installed');
+}
+{
+  const w = world({ themes: null });
+  await w.ctx.loadThemeList();
+  ok(/older than this page and has no themes/.test(w.els['themes-list'].textContent), 'an older GobboNet program says so instead of breaking');
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);

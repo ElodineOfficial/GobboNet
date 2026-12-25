@@ -73,14 +73,45 @@
   }
   .chat-header .thread-title {
     font-size: 13px;
-    min-width: 0;
+    min-width: 56px;   /* keep a few letters of the chat's name (1.8.5) */
   }
   .chat-header .thread-title::before {
     content: "~# ";   /* shorter prefix on mobile */
   }
-  .status-label { font-size: 10px; letter-spacing: 0.5px; }
-  .status-dot { width: 8px; height: 8px; }
-  .privacy-badge { font-size: 12px; }
+  /* The header's right end (status words, dot, lock) stays on screen in a
+     chat (1.8.5). Before, the MODEL label and a model picker up to 180px
+     wide never shrank, so with a real model name the status words, the dot
+     and the lock were pushed past the right edge of a phone. Now the picker
+     gives up room first, the MODEL label is hidden (the picker still says
+     which model), and the status words may take two short lines. */
+  .chat-header .toggle-sidebar,
+  .chat-header .home-btn,
+  .chat-header .files-toggle { flex-shrink: 0; }
+  .chat-header .header-model-wrap { flex-shrink: 1; min-width: 0; }
+  .chat-header .header-model-label { display: none; }
+  .chat-header #header-model-select {
+    max-width: 120px;
+    min-width: 64px;
+    width: 100%;
+    text-overflow: ellipsis;
+  }
+  .chat-header .status-label {
+    font-size: 10px;
+    letter-spacing: 0.5px;
+    flex-shrink: 0;
+    max-width: 76px;
+    white-space: normal;
+    line-height: 1.15;
+    text-align: right;
+    overflow: hidden;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    overflow-wrap: anywhere;
+  }
+  .status-dot { width: 8px; height: 8px; flex-shrink: 0; }
+  .privacy-badge { font-size: 12px; flex-shrink: 0; }
 
   /* --- Messages --- */
   .messages {
@@ -130,6 +161,10 @@
     font-size: 11px;
     min-height: 32px;
   }
+  /* The row sits at the left under the message here, so its ▾ menu
+     opens from the button's left edge, not its right. */
+  .msg-more-list { right: auto; left: 0; }
+  .msg-more-item { min-height: 44px; font-size: 14px; }
 
   /* ── Reroll variant nav: scale up to match touch-sized action buttons.
      The segmented look (wrapper border, inner dividers, stretched
@@ -186,11 +221,22 @@
     padding: 10px 12px;
     min-height: 44px;
   }
+  /* The long hint in the empty box wrapped to a second, hidden line on a
+     phone, leaving only "Type your" (1.8.5). Keep it on one line and end it
+     with an ellipsis instead. */
+  #msg-input::placeholder {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    font-size: 14px;
+  }
   #send-btn { padding: 10px 16px; min-height: 44px; font-size: 13px; }
   #stop-btn { padding: 10px 14px; min-height: 44px; }
   .search-toggle { padding: 8px 10px; min-height: 44px; font-size: 14px; }
   .inspire-btn { padding: 8px 10px; min-height: 44px; font-size: 14px; }
   .picture-btn { padding: 8px 10px; min-height: 44px; font-size: 14px; }
+  .input-menu-btn { padding: 8px 10px; min-height: 44px; min-width: 44px; }
+  .input-menu-list > button { padding: 8px 10px; }
   .inspire-tray { padding: 8px 10px 0; }
   .inspire-idea { font-size: 14px; }
 
@@ -304,6 +350,11 @@
      one more button in the actions strip would. */
   .card-item .card-move { opacity: 1; }
   .card-move-btn { width: 26px; min-height: 26px; font-size: 10px; }
+  /* A phone's row has no room for the name and the buttons side by side
+     (Eli, Dec 22: they ran off the edge), so the buttons take a line of their
+     own under the name, ending with the folder ▾. */
+  .card-item { flex-wrap: wrap; row-gap: 8px; }
+  .card-item .card-actions { flex-basis: 100%; flex-wrap: wrap; justify-content: flex-start; }
 
   /* --- Lore panel --- */
   .lore-panel { padding: 10px 12px; }
@@ -354,6 +405,8 @@
   :root { --sidebar-w: 90vw; }
 
   .chat-header .thread-title::before { content: "# "; }
+  .chat-header { gap: 6px; padding: 10px 8px; }
+  .chat-header #header-model-select { max-width: 96px; }
   .message { padding: 10px 12px; font-size: 13px; }
   .message-role { font-size: 10px; }
   .msg-avatar { width: calc(42px * var(--avatar-scale, 1)); height: calc(42px * var(--avatar-scale, 1)); font-size: calc(17px * var(--avatar-scale, 1)); }

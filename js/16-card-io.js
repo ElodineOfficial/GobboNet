@@ -494,6 +494,15 @@ function _cardDataToInternal(data, spec, imageDataUrl) {
     card.loreCustomPrompt = false;
     card.lorePrompt = '';
   }
+  // The voice it speaks in (1.8.5): a Kokoro voice id or nothing. Only a
+  // name like "af_heart" is kept; it picks one of the voices GobboNet has.
+  try {
+    const ext = (data.extensions && data.extensions.gobbonet) || {};
+    if (typeof ext.voice === 'string' && /^[abefhip][fm]_[a-z]{2,20}$/.test(ext.voice)) card.voice = ext.voice;
+    else delete card.voice;
+  } catch (e) {
+    delete card.voice;
+  }
   return card;
 }
 
@@ -819,6 +828,8 @@ function _cardToV3(card) {
       // PC travels with a shared card. The recipient's GobboNet treats it as
       // a suggestion that only matches a model they already have.
       if (typeof isPlainModelFile === 'function' && isPlainModelFile(card.preferredModel)) g.preferredModel = card.preferredModel;
+      // The voice (1.8.5): a Kokoro voice id, nothing else.
+      if (typeof card.voice === 'string' && /^[abefhip][fm]_[a-z]{2,20}$/.test(card.voice)) g.voice = card.voice;
       // The card's own lore prompt, only when it uses one.
       if (card.loreCustomPrompt && typeof card.lorePrompt === 'string' && card.lorePrompt.trim()) {
         g.lorePrompt = card.lorePrompt.slice(0, LORE_PROMPT_MAX_CHARS);

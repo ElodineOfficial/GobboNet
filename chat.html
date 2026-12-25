@@ -148,9 +148,18 @@
       <input type="file" id="attach-input" multiple style="display:none" onchange="onAttachInput(this)">
       <button class="attach-btn" id="attach-btn" onclick="document.getElementById('attach-input').click()" title="Attach files (or drag & drop onto the chat)" aria-label="Attach files">&#128206;</button>
       <textarea id="msg-input" placeholder="Type your message... (Enter to send, Shift+Enter for newline)" rows="1"></textarea>
-      <button class="inspire-btn" id="inspire-btn" type="button" onclick="inspireToggle()" aria-expanded="false" aria-controls="inspire-tray" aria-label="Ideas for my next message" title="Ideas for your next message, from your persona and this chat. Nothing is sent until you press Send.">&#128161;</button>
-      <button class="picture-btn" id="picture-btn" type="button" onclick="pictureButtonClick()" style="display:none;" aria-label="Make a picture of this moment" title="Make a picture of this moment with ComfyUI. It is kept in the chat under the newest message, and never sent to the model. You can also type ImageGen, or ImageGen and what to show.">&#127912;</button>
-      <button class="search-toggle" aria-label="Web search" id="search-toggle" onclick="toggleSearch()" title="Web search is off on this device. Click to look each message up online first." aria-pressed="false">&#128269;</button>
+      <!-- The input bar's menu (1.8.5, js/33-input-menu.js): everything right
+           of the message box but SEND and STOP, behind one button that opens
+           upward. A mod's button put beside SEND is offered here too. -->
+      <div class="input-menu" id="input-menu">
+        <button class="input-menu-btn" id="input-menu-btn" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="input-menu-list" aria-label="More: ideas, pictures and web search" title="Ideas, pictures and web search">&#9650;<span class="input-menu-on" aria-hidden="true">&#128269;</span></button>
+        <div class="input-menu-list" id="input-menu-list" role="menu" aria-label="More for this message" hidden>
+          <button class="inspire-btn" id="inspire-btn" type="button" role="menuitem" onclick="inspireToggle()" aria-expanded="false" aria-controls="inspire-tray" aria-label="Ideas for my next message" title="Ideas for your next message, from your persona and this chat. Nothing is sent until you press Send."><span class="input-menu-icon" aria-hidden="true">&#128161;</span><span class="input-menu-label">Ideas for my next message</span></button>
+          <button class="picture-btn" id="picture-btn" type="button" onclick="pictureButtonClick()" style="display:none;" role="menuitem" aria-label="Make a picture of this moment" title="Make a picture of this moment with ComfyUI. It is kept in the chat under the newest message, and never sent to the model. You can also type ImageGen, or ImageGen and what to show."><span class="input-menu-icon" aria-hidden="true">&#127912;</span><span class="input-menu-label">Make a picture</span></button>
+          <button class="search-toggle" aria-label="Web search" id="search-toggle" onclick="toggleSearch()" title="Web search is off on this device. Click to look each message up online first." role="menuitemcheckbox" aria-checked="false"><span class="input-menu-icon" aria-hidden="true">&#128269;</span><span class="input-menu-label">Web search</span><span class="input-menu-state" id="search-toggle-state" aria-hidden="true">OFF</span></button>
+          <button class="voice-auto-toggle" id="voice-auto-toggle" type="button" onclick="voiceToggleAuto()" style="display:none;" role="menuitemcheckbox" aria-checked="false" aria-label="Read replies aloud" title="Read each reply aloud on this device as it finishes."><span class="input-menu-icon" aria-hidden="true">&#128266;</span><span class="input-menu-label">Read replies aloud</span><span class="input-menu-state" id="voice-auto-state" aria-hidden="true">OFF</span></button>
+        </div>
+      </div>
       <button class="btn btn-fill" id="send-btn" onclick="sendMessage()">Send</button>
       <button class="btn" id="stop-btn" onclick="stopGeneration()" style="display:none;">Stop</button>
     </div>
@@ -263,6 +272,14 @@
         <span>Open the browser when GobboNet starts</span>
       </label>
       <div class="standdown-status" id="open-browser-status" aria-live="polite"></div>
+    </div>
+
+    <div class="form-group" id="restart-group" style="margin-top:12px; padding:12px; border:1px solid rgba(0,243,255,0.18); border-radius:var(--radius); background:rgba(0,243,255,0.02);">
+      <label for="restart-btn">&#128260; Restart GobboNet</label>
+      <div class="form-hint" style="margin-top:2px;margin-bottom:10px;">Stops GobboNet and starts it again, with the chat model; this page reloads when it is back.<button type="button" class="tip-btn" aria-label="More about Restart GobboNet" aria-describedby="tip-restart" aria-expanded="false">?</button></div>
+      <div class="tip-body" id="tip-restart" hidden>Useful after changing a setting that applies the next time GobboNet starts, or when something seems stuck. GobboNet stops the chat model, ComfyUI, Kokoro and the embedding server, then starts again in the same window, and every device reconnects by itself. A reply being written is stopped, and changes in CONFIG that are not saved are lost. It can only be pressed on the PC GobboNet runs on. On Linux and macOS, <code>gobbonet restart</code> does the same from a terminal, and <code>gobbonet stop</code> stops it.</div>
+      <button type="button" class="btn btn-sm" id="restart-btn" onclick="restartGobboNet()">RESTART</button>
+      <div class="standdown-status" id="restart-status" aria-live="polite"></div>
     </div>
 
     <div class="form-group" style="margin-top:4px; padding:10px 12px; border:1px dashed rgba(0,243,255,0.15); border-radius:var(--radius); background:rgba(0,243,255,0.02);">
@@ -701,13 +718,13 @@
     </div>
 
     <!-- ComfyUI pictures (1.8.4; js/31-comfyui.js; internal/server/comfy.go).
-         Saved on its own buttons, never by CONFIG's SAVE. Changed only on
+         Saved by CONFIG's SAVE with everything else (1.8.5). Changed only on
          the PC GobboNet runs on; any device may TEST what is saved. Built
          with textContent: nothing from ComfyUI or a workflow is HTML. -->
     <div class="form-group" id="comfy-group" style="margin-top:12px; padding:12px; border:1px solid rgba(0,243,255,0.18); border-radius:var(--radius); background:rgba(0,243,255,0.02);">
       <label for="set-comfy-enabled">&#127912; ComfyUI &mdash; pictures in your chats</label>
       <div class="form-hint" style="margin-top:2px;margin-bottom:10px;">GobboNet sets ComfyUI up and runs it for you, so your chats can have pictures drawn on your own graphics card.<button type="button" class="tip-btn" aria-label="More about ComfyUI" aria-describedby="tip-comfy" aria-expanded="false">?</button></div>
-      <div class="tip-body" id="tip-comfy" hidden><strong>ComfyUI</strong> is a free program that makes pictures with Stable Diffusion, SDXL, Flux and similar models. <strong>SET UP COMFYUI</strong> downloads a tested version of it, the right PyTorch for your graphics card (NVIDIA, AMD, Intel, Apple, or the CPU when there is none) and a starter model, all into GobboNet's data folder; nothing else on your PC is changed, and nothing needs installing by hand. GobboNet then starts ComfyUI when a picture is asked for and stops it after a while unused, or when the chat model stands down, so it is not holding your graphics card's memory for nothing. <strong>Pause the chat model while a picture is made</strong> works the other way round: the chat model unloads so ComfyUI has the whole card, for bigger picture models or a card that cannot hold both. Your next message loads it again; one sent while a picture is still being made waits for the picture first. It is off unless you tick it, and does nothing when GobboNet is not running the chat model itself. ComfyUI-Manager comes with it, so a workflow that needs extra nodes can get them from <em>OPEN COMFYUI</em>. <strong>If you already run ComfyUI</strong>, choose <em>I already run ComfyUI myself</em> and give its address instead. <strong>The built-in workflow</strong> needs only a model, and sizes its pictures from the model's name. <strong>Your own workflow</strong>: build it in ComfyUI, then use <em>Workflow &gt; Export (API)</em> and upload that file here. GobboNet finds the prompt box by itself; to choose it, type <code>(Prompt)</code> into it or name its node <code>GobboNet prompt</code>. The PC GobboNet runs on does the asking, so a phone gets pictures the same way. These are <code>comfyui_enabled</code>, <code>comfyui_mode</code>, <code>comfyui_url</code>, <code>comfyui_checkpoint</code>, <code>comfyui_torch</code>, <code>comfyui_idle_minutes</code> and <code>comfyui_pause_chat</code> in <code>config.toml</code>, and can be changed only on the PC GobboNet runs on.</div>
+      <div class="tip-body" id="tip-comfy" hidden><strong>ComfyUI</strong> is a free program that makes pictures with Stable Diffusion, SDXL, Flux and similar models. <strong>SET UP COMFYUI</strong> downloads a tested version of it, the right PyTorch for your graphics card (NVIDIA, AMD, Intel, Apple, or the CPU when there is none) and a starter model, all into GobboNet's data folder; nothing else on your PC is changed, and nothing needs installing by hand. GobboNet then starts ComfyUI when a picture is asked for and stops it after a while unused, or when the chat model stands down, so it is not holding your graphics card's memory for nothing. <strong>Pause the chat model while a picture is made</strong> works the other way round: the chat model unloads so ComfyUI has the whole card, for bigger picture models or a card that cannot hold both. Your next message loads it again; one sent while a picture is still being made waits for the picture first. It is off unless you tick it, and does nothing when GobboNet is not running the chat model itself. <strong>Write a picture's prompt from</strong> says what your chat model reads to write the picture's prompt. <em>The character, your persona and the message</em> (the default) uses the character's card and your persona, so people look as they are described. <em>Only the message</em> leaves the cards out and draws just what the message says: the message you chose with 🎨 Picture, the newest message for 🎨 Make a picture, or your words after <code>ImageGen</code>. ComfyUI-Manager comes with it, so a workflow that needs extra nodes can get them from <em>OPEN COMFYUI</em>. <strong>If you already run ComfyUI</strong>, choose <em>I already run ComfyUI myself</em> and give its address instead. <strong>Workflow</strong> picks how pictures are drawn. <em>Built-in</em> needs only a model, and sizes its pictures from the model's name. The four presets are ready-made and each is optional: <em>Fast SDXL</em> and <em>Fast SD 1.5</em> add a small speed-up file to a starter model, <em>FLUX.2 klein 4B</em> (about 8 GB of graphics memory) draws better pictures and lettering, and <em>Z-Image Turbo</em> (about 12 GB) is the most lifelike. Choose one and press SAVE: GobboNet downloads its files into its own ComfyUI, checking each one. With your own ComfyUI, the list shows which files to put in which models folder. <strong>MORE WORKFLOWS</strong> opens ComfyUI's template library, where each workflow names the models it needs; export one with <em>Workflow &gt; Export (API)</em> and upload it here. <strong>Your own workflow</strong>: build it in ComfyUI, then use <em>Workflow &gt; Export (API)</em> and upload that file here. GobboNet finds the prompt box by itself; to choose it, type <code>(Prompt)</code> into it or name its node <code>GobboNet prompt</code>. The PC GobboNet runs on does the asking, so a phone gets pictures the same way. These are <code>comfyui_enabled</code>, <code>comfyui_mode</code>, <code>comfyui_url</code>, <code>comfyui_checkpoint</code>, <code>comfyui_torch</code>, <code>comfyui_idle_minutes</code>, <code>comfyui_pause_chat</code> and <code>comfyui_prompt_from</code> in <code>config.toml</code>, and can be changed only on the PC GobboNet runs on.</div>
       <label class="code-enable-row">
         <input type="checkbox" id="set-comfy-enabled">
         <span>Use ComfyUI for pictures</span>
@@ -745,14 +762,26 @@
         <div class="form-hint">The address you open ComfyUI at. On this PC it is usually http://127.0.0.1:8188.</div>
       </div>
       <div style="margin-top:10px;">
-        <label>Workflow</label>
-        <div class="comfy-workflow" id="comfy-workflow-summary" aria-live="polite"></div>
+        <label for="comfy-preset">Workflow</label>
+        <select id="comfy-preset">
+          <option value="builtin">Built-in: your model, 25 steps</option>
+        </select>
+        <div class="form-hint" id="comfy-preset-hint"></div>
+        <ul class="comfy-preset-files" id="comfy-preset-files" style="display:none;"></ul>
+        <div id="comfy-preset-progress" style="display:none;margin-top:8px;">
+          <div class="form-hint" id="comfy-preset-progress-label" style="margin-bottom:4px;"></div>
+          <div class="dl-bar" role="progressbar" aria-labelledby="comfy-preset-progress-label" aria-valuemin="0" aria-valuemax="100"><i id="comfy-preset-progress-bar"></i></div>
+          <div class="form-hint" id="comfy-preset-progress-msg" style="margin-top:4px;word-break:break-word;"></div>
+          <button class="btn btn-sm" id="comfy-preset-stop" type="button" style="margin-top:6px;">STOP DOWNLOADING</button>
+        </div>
+        <div class="comfy-workflow" id="comfy-workflow-summary" aria-live="polite" style="margin-top:8px;"></div>
         <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:8px;">
           <button class="btn btn-sm" id="comfy-wf-upload" type="button">UPLOAD MY WORKFLOW</button>
-          <button class="btn btn-sm" id="comfy-wf-reset" type="button" style="display:none;">USE THE BUILT-IN ONE</button>
+          <button class="btn btn-sm" id="comfy-wf-reset" type="button" style="display:none;">REMOVE MY WORKFLOW</button>
           <input type="file" id="comfy-wf-file" accept=".json,application/json" hidden>
+          <a class="btn btn-sm" id="comfy-more" target="_blank" rel="noopener noreferrer" style="display:none;">MORE WORKFLOWS &#8599;</a>
         </div>
-        <div class="form-hint">Exported from ComfyUI with Workflow &gt; Export (API).</div>
+        <div class="form-hint">Your own: exported from ComfyUI with Workflow &gt; Export (API).</div>
       </div>
       <div id="comfy-ckpt-row" style="margin-top:10px;">
         <label for="set-comfy-checkpoint">Model for the built-in workflow</label>
@@ -761,6 +790,14 @@
         </select>
         <div class="form-hint" id="comfy-ckpt-hint">TEST lists the models ComfyUI has.</div>
       </div>
+      <div id="comfy-prompt-row" style="margin-top:10px;">
+        <label for="set-comfy-prompt-from">Write a picture's prompt from</label>
+        <select id="set-comfy-prompt-from">
+          <option value="card">The character, your persona and the message</option>
+          <option value="message">Only the message</option>
+        </select>
+        <div class="form-hint" id="comfy-prompt-hint">The character and persona say how people look; only the message draws just what it says.</div>
+      </div>
       <div id="comfy-pause-row" style="margin-top:10px;">
         <label class="code-enable-row">
           <input type="checkbox" id="set-comfy-pause-chat">
@@ -768,12 +805,63 @@
         </label>
         <div class="form-hint" id="comfy-pause-hint">Gives ComfyUI all of the graphics card's memory; your next message loads the chat model again.</div>
       </div>
-      <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:10px;">
-        <button class="btn btn-sm" id="comfy-save" type="button">SAVE COMFYUI</button>
+      <div class="form-hint" style="margin-top:10px;">SAVE at the bottom of CONFIG saves these with everything else. TEST tries what is in the box.</div>
+      <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:8px;">
         <button class="btn btn-sm" id="comfy-test" type="button">TEST</button>
       </div>
       <div class="standdown-status" id="comfy-status" role="status" aria-live="polite"></div>
       <pre id="comfy-test-output" style="display:none; margin-top:8px; max-height:200px; overflow:auto; font-size:11px; padding:8px; background:var(--black); border:1px solid var(--border); border-radius:var(--radius); color:var(--cyan-mid); white-space:pre-wrap;"></pre>
+    </div>
+
+    <!-- Voice (1.8.5; js/34-voice.js; internal/server/tts.go): Kokoro reads
+         replies aloud. Saved by CONFIG's SAVE with everything else (1.8.5),
+         and changed only on the PC GobboNet runs on; another device keeps
+         its own voice and speed in its browser. Built with textContent. -->
+    <div class="form-group" id="tts-group" style="margin-top:12px; padding:12px; border:1px solid rgba(0,243,255,0.18); border-radius:var(--radius); background:rgba(0,243,255,0.02);">
+      <label for="set-tts-enabled">&#128266; Voice &mdash; replies read aloud with Kokoro</label>
+      <div class="form-hint" style="margin-top:2px;margin-bottom:10px;">GobboNet sets Kokoro up and runs it for you, so characters can speak their replies.<button type="button" class="tip-btn" aria-label="More about the voice" aria-describedby="tip-tts" aria-expanded="false">?</button></div>
+      <div class="tip-body" id="tip-tts" hidden><strong>Kokoro</strong> is a small, free voice model (Apache 2.0). It runs on this PC's processor, so it needs no graphics card and does not take memory from the chat model or ComfyUI, and nothing you say is sent anywhere. <strong>SET UP KOKORO</strong> downloads a tested version of it, its Python and its voices, about 200 MB, into GobboNet's data folder; nothing else on your PC changes, and nothing needs installing by hand. GobboNet starts it the first time something is read aloud and stops it after 10 minutes with nothing to say. <strong>&#128266; Listen</strong>, in the small &#9662; menu on a character's reply, reads that reply, and is <strong>&#9209; Stop</strong> while it does. <strong>Read replies aloud</strong> in the &#9650; menu by the message box reads each new reply as it finishes, on that device only; it is off until you switch it on. Each character can have its own voice, chosen in the card editor; one without uses the voice chosen here. <strong>Only the words in quotation marks</strong> reads what characters say and skips the narration around it. Kokoro speaks American and British English best; Spanish, French, Hindi, Italian and Brazilian Portuguese voices work too, and read text in that language. A phone hears the same voices, made by this PC. CONFIG's <strong>SAVE</strong> saves them with everything else, as <code>tts_enabled</code>, <code>tts_voice</code>, <code>tts_speed</code> and <code>tts_read</code> in <code>config.toml</code>, so they stay after GobboNet restarts; they can be changed only on the PC GobboNet runs on. On another device, such as a phone on your wifi, the voice and speed you pick and SAVE are that device's own, kept in its browser; until you pick, it uses the PC's, and <strong>USE THE PC'S VOICE</strong> goes back to them. Kokoro needs Windows or Linux on a 64-bit PC, or a Mac with Apple silicon and macOS 14 or newer.</div>
+      <label class="code-enable-row">
+        <input type="checkbox" id="set-tts-enabled">
+        <span>Turn on Kokoro’s voice</span>
+      </label>
+      <div class="comfy-workflow" id="tts-setup-info" aria-live="polite" style="margin-top:10px;white-space:pre-line;"></div>
+      <div id="tts-progress" style="display:none;margin-top:10px;">
+        <div class="form-hint" id="tts-progress-label" style="margin-bottom:4px;"></div>
+        <div class="dl-bar" role="progressbar" aria-labelledby="tts-progress-label" aria-valuemin="0" aria-valuemax="100"><i id="tts-progress-bar"></i></div>
+        <div class="form-hint" id="tts-progress-msg" style="margin-top:4px;word-break:break-word;"></div>
+      </div>
+      <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:10px;">
+        <button class="btn btn-sm" id="tts-setup-btn" type="button">SET UP KOKORO</button>
+        <button class="btn btn-sm" id="tts-cancel-btn" type="button" style="display:none;">CANCEL</button>
+        <button class="btn btn-sm" id="tts-repair-btn" type="button" style="display:none;">SET UP AGAIN</button>
+        <button class="btn btn-sm" id="tts-remove-btn" type="button" style="display:none;">REMOVE</button>
+      </div>
+      <div class="standdown-status" id="tts-setup-status" role="status" aria-live="polite"></div>
+      <div id="tts-settings" style="margin-top:10px;">
+        <label for="set-tts-voice">Voice</label>
+        <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;">
+          <select id="set-tts-voice" style="flex:1;min-width:180px;"></select>
+          <button class="btn btn-sm" id="tts-try" type="button" title="Hear this voice">TRY</button>
+        </div>
+        <div class="form-hint">For characters whose card names no voice of its own.</div>
+        <label for="set-tts-speed" style="margin-top:10px;">Speed <output id="tts-speed-val" for="set-tts-speed">1.00&times;</output></label>
+        <input type="range" id="set-tts-speed" min="0.5" max="2" step="0.05" value="1">
+        <label for="set-tts-read" style="margin-top:10px;">What is read</label>
+        <select id="set-tts-read">
+          <option value="all">The whole reply</option>
+          <option value="quotes">Only the words in quotation marks</option>
+        </select>
+        <div class="form-hint">Code, links and formatting are never read. &#128266; Listen reads the whole reply when it has nothing in quotation marks.</div>
+      </div>
+      <!-- On another device (a phone on the wifi): its own voice and speed,
+           kept in that browser; the PC's settings stay the PC's (1.8.5). -->
+      <div id="tts-device-row" style="display:none;margin-top:10px;">
+        <div class="form-hint" id="tts-device-hint" style="margin-top:0;"></div>
+        <button class="btn btn-sm" id="tts-device-reset" type="button" style="display:none;margin-top:6px;" title="Forget this device's own voice and speed">USE THE PC&rsquo;S VOICE</button>
+      </div>
+      <div class="form-hint" style="margin-top:10px;">SAVE at the bottom of CONFIG saves these with everything else.</div>
+      <div class="standdown-status" id="tts-status" role="status" aria-live="polite"></div>
     </div>
 
     <!-- config.toml, the server's settings file (js/15-cards.js CONFIG FILE
@@ -815,7 +903,10 @@
         only when you press it and with nothing about you attached;
         <code>update_releases_url = ""</code> switches it off.
         The embedding server that lets the RAG Storybook match by meaning runs on
-        this PC too; the line below says whether it is running.</div>
+        this PC too; the line below says whether it is running.
+        BROWSE CARDS in CAST shows a character card site inside GobboNet only
+        while its window is open, the way you would visit that site yourself;
+        GobboNet does not tell it its own address and sends it nothing.</div>
       <div class="form-hint" id="privacy-embed" role="status" aria-live="polite" style="display:none;"></div>
     </div>
 
@@ -922,6 +1013,7 @@
       </div>
       <div class="card-grid" id="card-grid"></div>
       <button class="btn btn-fill btn-block" onclick="createCard()" style="margin-bottom:8px;">+ NEW CHARACTER</button>
+      <button class="btn btn-block" id="browse-cards-btn" type="button" onclick="openBrowseCards()" style="margin-bottom:8px;" title="Find characters on AI Character Cards or Character Tavern without leaving GobboNet">&#128269; BROWSE CARDS</button>
       <label class="btn btn-block" tabindex="0" role="button" style="margin-bottom:20px; cursor:pointer;" title="Import a SillyTavern / TavernAI character card (V1, V2 or V3) — .png, .json, .charx, or a .zip exported for Discord">
         &#8593; IMPORT CARD
         <input type="file" accept=".png,.jpg,.jpeg,.zip,.json,.charx,image/png,image/jpeg,application/zip,application/json" style="display:none" onchange="importCharacterCard(this)">
@@ -1092,6 +1184,19 @@
         <div class="form-hint">A new chat with this character offers to switch to this model.<button type="button" class="tip-btn" aria-label="More about the model for this character" aria-describedby="tip-preferred-model" aria-expanded="false">?</button></div>
         <div class="tip-body" id="tip-preferred-model" hidden>Pick one of the models in your models folder and a new chat with this character offers to load it, or loads it, as CONFIG &gt; Characters &amp; Chat &gt; Model Switching says. A chat you have already had remembers the model that wrote its last reply instead. Only the file name is saved with the character, never where it is, and a character you share or import carries it only as a suggestion: it never downloads anything, and a model that is not installed is simply not used.</div>
         <div class="form-hint" id="card-preferred-model-note" style="display:none;color:var(--amber,#ffaa00);margin-top:6px;"></div>
+      </div>
+
+      <!-- Voice (1.8.5, js/34-voice.js): the Kokoro voice this character
+           speaks in. Filled by voiceCardEditorFill(). -->
+      <div class="form-group" id="card-voice-group">
+        <label for="card-voice">Voice</label>
+        <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;">
+          <select id="card-voice" style="flex:1;min-width:180px;">
+            <option value="">The default voice (CONFIG &gt; Advanced &gt; Voice)</option>
+          </select>
+          <button class="btn btn-sm" id="card-voice-try" type="button" onclick="voiceCardEditorTry()" title="Hear this voice">TRY</button>
+        </div>
+        <div class="form-hint">The voice this character's replies are read aloud in, once Kokoro is set up in CONFIG &gt; Advanced &gt; Voice.</div>
       </div>
 
       <div class="form-group">
@@ -1666,6 +1771,41 @@ gobbo.tool(&#39;roll_dice&#39;, {
   </div>
 </div>
 
+<!-- BROWSE CARDS (1.8.5, js/35-browse-cards.js): a character site in a
+     window inside GobboNet. The frame loads only while this is open; a card
+     downloaded there comes in through the drop bar or IMPORT CARD, by the
+     same importer as CAST's. Built with textContent. -->
+<div class="modal-backdrop browse-backdrop" id="browse-modal">
+  <div class="modal browse-window" aria-label="Browse character cards">
+    <div class="browse-head">
+      <h2>BROWSE CARDS</h2>
+      <div class="browse-tabs" id="browse-tabs" role="group" aria-label="Which site"></div>
+      <a class="btn btn-sm browse-newtab" id="browse-newtab" href="#" target="_blank" rel="noopener noreferrer" style="display:none;" title="The same site in a tab of its own, if signing in does not work here">OPEN IN NEW TAB</a>
+      <button class="btn btn-sm browse-close" type="button" onclick="closeBrowseCards()" aria-label="Close the browse window">&#10005;</button>
+    </div>
+    <div class="browse-pick" id="browse-pick">
+      <p class="form-hint">Pick where to look. It is the site itself, shown inside GobboNet: its own search, sign-in, rules and age checks. GobboNet asks it for nothing until you pick.</p>
+      <div class="browse-pick-list"></div>
+    </div>
+    <div class="browse-stage" id="browse-stage" style="display:none;">
+      <div class="form-hint browse-note" id="browse-note"></div>
+      <div class="browse-frame-wrap">
+        <iframe id="browse-frame" class="browse-frame" title="Character card site" sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox allow-downloads allow-modals allow-storage-access-by-user-activation" referrerpolicy="no-referrer"></iframe>
+        <div class="browse-slow" id="browse-slow" role="status">Nothing showing? The site may be slow, or may not allow being shown inside another page any more. OPEN IN NEW TAB works the same way: download the card there, then bring it here.</div>
+      </div>
+    </div>
+    <div class="browse-drop" id="browse-drop">
+      <span class="browse-drop-text">Downloaded a card? Drop it here, or</span>
+      <label class="btn btn-sm" tabindex="0" role="button" style="cursor:pointer;" title="Import a character card you downloaded: .png, .json, .charx, or a .zip exported for Discord">
+        &#8593; IMPORT CARD
+        <input type="file" id="browse-file" multiple accept=".png,.jpg,.jpeg,.zip,.json,.charx,image/png,image/jpeg,application/zip,application/json" style="display:none">
+      </label>
+      <button class="btn btn-sm btn-fill" id="browse-review" type="button" onclick="browseReview()" style="display:none;">REVIEW IT</button>
+      <div class="standdown-status browse-status" id="browse-status" role="status" aria-live="polite"></div>
+    </div>
+  </div>
+</div>
+
 <!-- SCHEDULER MODAL -->
 <div class="modal-backdrop" id="sched-modal">
   <div class="modal">
@@ -1731,10 +1871,14 @@ gobbo.tool(&#39;roll_dice&#39;, {
       </div>
     </div>
 
+    <!-- Every MODS section folds like CONFIG's (Eli, Dec 22): its heading is the
+         button, and each remembers how it was left on this device
+         (initModsSections in js/19-extensions.js). LOADED EXTENSIONS starts
+         closed, the rest open. -->
     <!-- 1.7.9 (F1): mods, each with its own switch. Filled by renderModList()
          in js/19-extensions.js. -->
-    <div class="ext-section" id="mods-section" style="margin-top:12px;">
-      <div class="ext-section-header">&#129513; YOUR MODS</div>
+    <details class="ext-section" id="mods-section" data-mods-section="mods" style="margin-top:12px;" open>
+      <summary class="ext-section-header">&#129513; YOUR MODS</summary>
       <div class="mods-body">
         <div class="form-hint" style="margin-top:0;margin-bottom:10px;">Each mod has its own switch and loads in the order shown.<button type="button" class="tip-btn" aria-label="More about mods" aria-describedby="tip-mods" aria-expanded="false">?</button></div>
         <div class="tip-body" id="tip-mods" hidden>A mod is a folder in GobboNet's <code>mods</code> folder holding a
@@ -1748,18 +1892,35 @@ gobbo.tool(&#39;roll_dice&#39;, {
         <div class="form-hint" id="mods-where" style="margin-top:8px;"></div>
         <div class="form-hint" id="mods-note" style="display:none;margin-top:6px;" role="status"></div>
       </div>
-    </div>
+    </details>
+
+    <!-- 1.8.5: themes that come with GobboNet, made by its users. Filled by
+         renderThemeList() in js/19-extensions.js; nothing is downloaded. -->
+    <details class="ext-section" id="themes-section" data-mods-section="themes" style="margin-top:12px;" open>
+      <summary class="ext-section-header">&#127912; THEMES</summary>
+      <div class="mods-body">
+        <div class="form-hint" style="margin-top:0;margin-bottom:10px;">Looks made by GobboNet&rsquo;s users that come with GobboNet, installed with one click.<button type="button" class="tip-btn" aria-label="More about themes" aria-describedby="tip-themes" aria-expanded="false">?</button></div>
+        <div class="tip-body" id="tip-themes" hidden>Each theme is a mod made by someone in GobboNet&rsquo;s community, checked and shipped inside
+          GobboNet, so INSTALL downloads nothing: it copies the theme into your mods folder and switches it on. Its own
+          switch is then under YOUR MODS, where you can switch it off or remove it. Two themes on at once can fight, so
+          keep one on at a time. Some come with a tab on the right edge of the window for their own settings.
+          Themes are installed only from GobboNet on the PC it runs on.</div>
+        <div id="themes-list" aria-live="polite"></div>
+        <div class="form-hint" id="themes-note" style="display:none;margin-top:6px;" role="status"></div>
+      </div>
+    </details>
 
     <!-- 1.7.9 (F6): endorsed mods from goblincorps.com. Nothing is fetched
          until BROWSE is clicked; js/19-extensions.js browseEndorsedMods(). -->
-    <div class="ext-section" id="endorsed-section" style="margin-top:12px;">
-      <div class="ext-section-header">&#11088; ENDORSED MODS</div>
+    <details class="ext-section" id="endorsed-section" data-mods-section="endorsed" style="margin-top:12px;" open>
+      <summary class="ext-section-header">&#11088; ENDORSED MODS</summary>
       <div class="mods-body">
         <div class="form-hint" style="margin-top:0;margin-bottom:10px;">Mods Elodine has looked at and endorses one by one, installed with one click.<button type="button" class="tip-btn" aria-label="More about endorsed mods" aria-describedby="tip-endorsed" aria-expanded="false">?</button></div>
-        <div class="tip-body" id="tip-endorsed" hidden>The list comes from goblincorps.com, where each mod is
-          endorsed individually. It is fetched by GobboNet on this PC only when you click BROWSE, as a plain
-          request with nothing about you in it, and a mod&rsquo;s files only when you click INSTALL. Every file
-          is checked against the SHA-256 the list pins for it: if one does not match, nothing is installed.
+        <div class="tip-body" id="tip-endorsed" hidden>The list is the catalog behind the extras page on goblincorps.com, where
+          each mod is endorsed individually. It is fetched by GobboNet on this PC only when you click BROWSE, as a
+          plain request with nothing about you in it. The catalog carries each mod&rsquo;s own text, so INSTALL
+          fetches nothing more: it writes that text into your mods folder exactly as the catalog had it. Character
+          code from the catalog is listed too, with a note on pasting it into a card.
           A new mod is switched on once when installed; an update keeps your switch as it was. Mods marked 18+
           stay hidden until you say you are 18 or older on this device. Point <code>mod_list_url</code> in
           config.toml at another list, or empty it to switch the list off.</div>
@@ -1771,7 +1932,7 @@ gobbo.tool(&#39;roll_dice&#39;, {
         <div id="endorsed-list" aria-live="polite"></div>
         <div class="form-hint" id="endorsed-note" style="display:none;margin-top:6px;" role="status"></div>
       </div>
-    </div>
+    </details>
 
     <div class="form-group" style="margin-top:16px;">
       <label>My extensions</label>
@@ -1785,8 +1946,8 @@ gobbo.tool(&#39;roll_dice&#39;, {
     </div>
 
     <!-- STYLESHEETS SECTION (multiple) -->
-    <div class="ext-section">
-      <div class="ext-section-header">&#127912; STYLESHEETS</div>
+    <details class="ext-section" data-mods-section="styles" open>
+      <summary class="ext-section-header">&#127912; STYLESHEETS</summary>
       <div class="form-hint" style="margin-top:0;margin-bottom:10px;">Add stylesheets by URL or inline CSS, loaded top to bottom.<button type="button" class="tip-btn" aria-label="More about stylesheets" aria-describedby="tip-ext-styles" aria-expanded="false">?</button></div>
       <div class="tip-body" id="tip-ext-styles" hidden>Load one or more stylesheets. Each entry can be a URL, inline CSS, or both
         (inline applies after its URL). They're injected in order, top to bottom.</div>
@@ -1795,21 +1956,21 @@ gobbo.tool(&#39;roll_dice&#39;, {
         <button class="btn btn-sm" onclick="addExtEntry('styles')">+ Add stylesheet</button>
         <button class="btn btn-sm" onclick="previewExtCSS()" title="Apply all inline CSS as a live preview without saving">Preview all</button>
       </div>
-    </div>
+    </details>
 
     <!-- SCRIPTS SECTION (multiple) -->
-    <div class="ext-section">
-      <div class="ext-section-header">&#9889; SCRIPTS</div>
+    <details class="ext-section" data-mods-section="scripts" open>
+      <summary class="ext-section-header">&#9889; SCRIPTS</summary>
       <div class="form-hint" style="margin-top:0;margin-bottom:10px;">Add scripts by URL or inline JS, run top to bottom once the app is ready.<button type="button" class="tip-btn" aria-label="More about scripts" aria-describedby="tip-ext-scripts" aria-expanded="false">?</button></div>
       <div class="tip-body" id="tip-ext-scripts" hidden>Load one or more scripts. Each entry can be a URL or inline JS. They run in
         order at boot with full DOM + state access.</div>
       <div id="ext-scripts-list"></div>
       <button class="btn btn-sm" onclick="addExtEntry('scripts')" style="margin-top:6px;">+ Add script</button>
-    </div>
+    </details>
 
     <!-- CUSTOM MACROS SECTION -->
-    <div class="ext-section">
-      <div class="ext-section-header">&#9679; CUSTOM MACROS</div>
+    <details class="ext-section" data-mods-section="macros" open>
+      <summary class="ext-section-header">&#9679; CUSTOM MACROS</summary>
       <div class="form-group">
         <div class="form-hint" style="margin-top:0;margin-bottom:10px;">Shortcuts that expand to your text before it reaches the model.<button type="button" class="tip-btn" aria-label="More about macros" aria-describedby="tip-macros" aria-expanded="false">?</button></div>
         <div class="tip-body" id="tip-macros" hidden>Define <code>{{trigger}}</code> shortcuts — when found in any message or character card field, the trigger expands to your text <em>before being sent to the model</em>. In the chat itself the compact <code>{{trigger}}</code> tag stays visible, so your messages don't get cluttered with the full expansion.<br><br>
@@ -1835,13 +1996,13 @@ gobbo.tool(&#39;roll_dice&#39;, {
         </div>
         <button class="btn btn-sm" id="macro-add-btn" onclick="showMacroEditor()" style="margin-top:10px;">+ Add Macro</button>
       </div>
-    </div>
+    </details>
 
     <!-- CURRENTLY LOADED STATUS -->
-    <div class="ext-status-panel" id="ext-status-panel">
-      <div class="ext-status-header">&#128266; LOADED EXTENSIONS</div>
+    <details class="ext-status-panel" id="ext-status-panel" data-mods-section="loaded">
+      <summary class="ext-status-header">&#128266; LOADED EXTENSIONS</summary>
       <div id="ext-status-list" class="ext-status-list"></div>
-    </div>
+    </details>
 
     <div class="modal-actions">
       <button class="btn" onclick="closeExtensions()">Cancel</button>
@@ -2176,6 +2337,55 @@ gobbo.tool(&#39;roll_dice&#39;, {
           <div style="color:rgba(255,255,255,0.4);line-height:1.6;font-size:12px;margin-top:8px;">New releases are announced in the Discord.</div>
         </div>
 
+        <!-- CREDITS (Eli, Dec 22): a thank-you to everyone who has helped. It
+             folds like a CONFIG section (details.cfg-section, its state kept by
+             sectionRemember / sectionRestore in openAbout) and starts closed.
+             The names are CONTRIBUTORS.md's, every one of them:
+             tests/test-about-credits.mjs fails if a name there is missing
+             here, so add new people to both. Plain text, nothing loaded. -->
+        <details class="cfg-section about-credits" id="about-credits" data-about-section="credits">
+          <summary class="cfg-section-title">&#127881; Credits <span class="cfg-section-blurb">Thank you to everyone who has helped build GobboNet</span></summary>
+          <div class="about-credits-body">
+            <div class="about-credits-group">
+              <div class="about-credits-head">CODE</div>
+              <ul class="about-credits-list">
+                <li><b>John McCardle</b> &mdash; the Linux and Go groundwork; GobboNet would not run on Linux without him</li>
+                <li><b>neoliminal</b> &mdash; security review and hardening</li>
+                <li><b>Dawid Korach</b> &mdash; Windows ports, health checks and orphaned processes</li>
+                <li><b>James Sesler</b> &mdash; the privacy documentation</li>
+                <li><b>Sam Henry</b> &mdash; newer llama.cpp and model templates</li>
+                <li><b>ken00H</b> &mdash; safer model picks for 12 GB cards</li>
+                <li><b>wizzense</b> &mdash; the LAN fallback</li>
+                <li><b>Aaron K. Clark</b> &mdash; tool calling for character code</li>
+                <li><b>orcmaul</b> &mdash; starting without a browser tab, and keeping the embedding server up</li>
+                <li><b>Larck Drakengold</b> &mdash; a switch for each extension</li>
+                <li><b>Dae</b> &mdash; model headroom on 8 GB cards, and keyboard and screen-reader access</li>
+              </ul>
+            </div>
+            <div class="about-credits-group">
+              <div class="about-credits-head">THEMES</div>
+              <ul class="about-credits-list">
+                <li><b>Dae</b> &mdash; Palette // Rainbow Connection, Gobbo Glamour and Steal Your Heart</li>
+                <li><b>Larck Drakengold</b> &mdash; Game Boy</li>
+                <li><b>Roguetinkerer</b> &mdash; Light Mode</li>
+                <li><b>Cringelord</b> &mdash; Sidebar Overhaul</li>
+                <li><b>Cyrus649</b> &mdash; Gobbo Nosferatu</li>
+              </ul>
+            </div>
+            <div class="about-credits-group">
+              <div class="about-credits-head">SECURITY</div>
+              <ul class="about-credits-list">
+                <li><b>Solveig</b> &mdash; close to five years of security counsel</li>
+              </ul>
+            </div>
+            <div class="about-credits-group">
+              <div class="about-credits-head">REPORTS, FINDINGS AND TESTING</div>
+              <div class="about-credits-names"><span>Hammerchief</span> <span>EmilyTempest</span> <span>iiiCpu</span> <span>Clydefrosch22</span> <span>VeroomTershel</span> <span>AdamBv1</span> <span>gobbo-guy-1234</span> <span>norflic</span> <span>aexiel</span> <span>nephitejnf</span> <span>KMaheshBhat</span> <span>joeypent69</span> <span>BadLuckCharm</span> <span>SharkBeard</span> <span>FlashyUnphased</span> <span>Alunatopia</span> <span>Deven-Eve</span> <span>Larck Drakengold</span> <span>EternalBlueFlame</span> <span>5Kwords</span> <span>Solteris-Dev</span> <span>Metallonality</span> <span>NeoArte</span> <span>Zindaar</span> <span>erik1083</span> <span>Anke-Dragonsong</span></div>
+            </div>
+            <div class="about-credits-foot">And the GobboNet Discord, whose testing and reports have shaped release after release. If you helped and are missing here, tell us in the Discord.</div>
+          </div>
+        </details>
+
       </div>
 
       <div class="modal-actions" style="margin-top:20px;">
@@ -2216,5 +2426,9 @@ gobbo.tool(&#39;roll_dice&#39;, {
 <script src="js/30-inspire.js"></script>
 <script src="js/31-comfyui.js"></script>
 <script src="js/32-pictures.js"></script>
+<script src="js/33-input-menu.js"></script>
+<script src="js/34-voice.js"></script>
+<script src="js/35-browse-cards.js"></script>
+<script src="js/36-msg-menu.js"></script>
 </body>
 </html>

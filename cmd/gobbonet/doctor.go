@@ -83,6 +83,11 @@ func cmdDoctor(argv []string) error {
 		fmt.Printf("  server_exe:  %s\n", cfg.ServerExe)
 		if st, err := os.Stat(cfg.ServerExe); err == nil && !st.IsDir() {
 			fmt.Println("  status:      found")
+			probe := cfg
+			if _, adopted := probe.AdoptAppImageEngine(); adopted {
+				fmt.Println("  note:        that is the engine inside an older GobboNet AppImage")
+				fmt.Printf("               Starting the server will use this AppImage's own instead:\n               %s\n", probe.ServerExe)
+			}
 		} else {
 			fmt.Println("  status:      MISSING -- this is a fatal error at startup")
 			probe := cfg

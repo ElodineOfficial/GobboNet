@@ -10,6 +10,9 @@
  *   E. Wiring: the page, renderMessages, the styles, privacy.
  *   F. Asking for a picture (step 3): the 🎨 button, ImageGen, and
  *      window.GobboNetImageGen for the ImageGen Button mod.
+ *   G. comfyui_pause_chat (step 4).
+ *   H. 1.8.5: 🎨 Picture in one message's ▾ menu, the user's or the
+ *      character's, drawn from that message and the character card.
  */
 import { fileURLToPath } from 'node:url';
 import fs from 'fs';
@@ -328,12 +331,141 @@ await (async () => {
   ok((SRC.match(/p\.chatPaused = !!job\.chat_paused;/g) || []).length === 2, 'it is read from the job when started and on every look');
   ok(/<input type="checkbox" id="set-comfy-pause-chat">/.test(HTML) && /Pause the chat model while a picture is made/.test(HTML), 'CONFIG > Advanced > ComfyUI has the setting');
   ok(!/id="set-comfy-pause-chat"[^>]*checked/.test(HTML), 'off until it is ticked');
-  ok(/<code>comfyui_pause_chat<\/code> in <code>config\.toml<\/code>/.test(HTML), 'the tip names its config.toml key');
-  ok(/pause_chat: !!\(f\.pause && f\.pause\.checked\)/.test(PANEL) && /if \(f\.pause\) f\.pause\.checked = !!data\.pause_chat;/.test(PANEL), 'SAVE COMFYUI sends it, and the panel shows what is saved');
-  ok(/f\.modeG, f\.modeO, f\.pause\]\) if \(el\) el\.disabled = !editable;/.test(PANEL), 'only the PC GobboNet runs on can change it');
+  ok(/<code>comfyui_pause_chat<\/code>( and <code>comfyui_prompt_from<\/code>)? in <code>config\.toml<\/code>/.test(HTML), 'the tip names its config.toml key');
+  ok(/pause_chat: !!\(f\.pause && f\.pause\.checked\)/.test(PANEL) && /if \(f\.pause && !keep\) f\.pause\.checked = !!data\.pause_chat;/.test(PANEL), "CONFIG's SAVE sends it, and the panel shows what is saved");
+  ok(/f\.modeG, f\.modeO, f\.pause(, f\.promptFrom)?(, f\.preset, f\.presetStop)?\]\) if \(el\) el\.disabled = !editable;/.test(PANEL), 'only the PC GobboNet runs on can change it');
   ok(/data\.chat_local === false/.test(PANEL), 'where GobboNet does not run the chat model, the hint says there is nothing to pause');
   const SEARCH = read('js/11-search.js');
   ok(/if \(\/picture\|ComfyUI\/\.test\(String\(s\.message \|\| ''\)\)\) serverOfflineReason = String\(s\.message\);/.test(SEARCH), 'while the reload waits for a picture, the loading pill says so');
+}
+
+console.log('\n=== H. a picture of one message (1.8.5) ===');
+{
+  const thread = { id: 't1', messages: [
+    { role: 'assistant', content: 'Welcome, traveller.' },
+    { role: 'user', content: '{{user}} draws a bow and aims at the rafters.' },
+    { role: 'assistant', content: 'Grub ducks behind the bar.' },
+  ] };
+  const { ctx } = makeContext({ thread });
+  const b = ctx.pictureBuildPromptMessages(thread, '', thread.messages[1]);
+  const sys = b.messages[0].content, u = b.messages[1].content;
+  ok(/draws one picture of what a single message describes/.test(sys) && /Draw what that message says is happening/.test(sys), 'the model is told to draw that one message', sys);
+  ok(/About Grub:\n.*short goblin innkeeper/.test(u), 'with the character card', u);
+  ok(/About Rin:\nRin is a ranger in a green cloak\./.test(u), 'and the persona, so the user is drawn as described', u);
+  ok(/The message to draw, written by Rin:\nRin draws a bow and aims at the rafters\./.test(u), 'the user\'s own message, named as theirs, with {{user}} filled in', u);
+  ok(!/Welcome, traveller|ducks behind the bar|story so far/.test(u), 'and nothing else from the chat', u);
+  const a = ctx.pictureBuildPromptMessages(thread, '', thread.messages[2]).messages[1].content;
+  ok(/The message to draw, written by Grub:\nGrub ducks behind the bar\./.test(a), 'a character\'s message is named as the character\'s', a);
+  const story = ctx.pictureBuildPromptMessages(thread).messages[1].content;
+  ok(/The story so far/.test(story) && /draws one picture of the story at this moment/.test(ctx.pictureBuildPromptMessages(thread).messages[0].content), 'the ▲ menu\'s 🎨 still draws the story so far');
+  const long = { role: 'assistant', content: 'x'.repeat(5000) };
+  const longCard = { id: 'c2', name: 'Grub', personality: 'y'.repeat(5000) };
+  const c2 = makeContext({ thread: { id: 't1', messages: [long] } });
+  c2.ctx.replyCardForThread = () => longCard; c2.ctx.makeCastResolver = () => ({ cardFor: () => longCard, personaFor: () => null });
+  const lu = c2.ctx.pictureBuildPromptMessages(c2.thread, '', long).messages[1].content;
+  ok(/y{2000} …/.test(lu) && !/y{2001}/.test(lu) && /x{2400} …/.test(lu) && !/x{2401}/.test(lu), 'more of the card (2000) and of the message (2400) fit, and both are cut', lu.length);
+}
+{
+  // In a group chat, the card and persona are the ones of that message.
+  const grub = { id: 'c1', name: 'Grub', personality: 'Grub is a goblin.' };
+  const mira = { id: 'c3', name: 'Mira', personality: 'Mira is a tall elf with silver hair.' };
+  const rin = { id: 'p1', name: 'Rin', description: 'Rin wears a green cloak.' };
+  const kai = { id: 'p2', name: 'Kai', description: 'Kai has a red scarf.' };
+  const m1 = { role: 'assistant', content: 'Mira sings.', characterId: 'c3' };
+  const m2 = { role: 'user', content: 'Kai claps.', personaId: 'p2' };
+  const { ctx } = makeContext({ thread: { id: 't1', messages: [m1, m2] } });
+  ctx.replyCardForThread = () => grub; ctx.getActivePersona = () => rin;
+  ctx.makeCastResolver = () => ({ cardFor: (m) => m.characterId === 'c3' ? mira : grub, personaFor: (m) => m.personaId === 'p2' ? kai : rin });
+  const u1 = ctx.pictureBuildPromptMessages({ messages: [m1, m2] }, '', m1).messages[1].content;
+  ok(/About Mira:\nMira is a tall elf/.test(u1) && !/About Grub/.test(u1) && /written by Mira/.test(u1), 'a group member\'s message is drawn with its own card', u1);
+  const u2 = ctx.pictureBuildPromptMessages({ messages: [m1, m2] }, '', m2).messages[1].content;
+  ok(/About Kai:\nKai has a red scarf\./.test(u2) && /written by Kai/.test(u2), 'and a user message with its own persona', u2);
+}
+await (async () => {
+  const { ctx, modelAsks, thread, counts } = makeContext();
+  ctx.pictureShowButton({ enabled: true });
+  ok(ctx.pictureCanMake() === true, 'with ComfyUI on, a picture can be asked for');
+  const att = await ctx.pictureOfMessage(1);
+  ok(att && att.kind === 'picture' && att.basis === 'message', 'the 🎨 Picture action makes a picture, marked as drawn from its message', att && att.basis);
+  ok(thread.messages[1].attachments && thread.messages[1].attachments[0] === att && !thread.messages[2].attachments, 'kept under that message, the user\'s own, not the newest');
+  ok(/The message to draw, written by Rin:\nI sit by the fire\./.test(modelAsks[0].body.messages[1].content), 'the model was asked about that message', modelAsks[0].body.messages[1].content);
+  ok(thread.messages.length === 3 && counts().saves === 1, 'no message is added, and the chat is saved');
+})();
+await (async () => {
+  const { ctx, toasts, fetches, modelAsks } = makeContext();
+  ctx.pictureShowButton({ enabled: false });
+  ok(ctx.pictureCanMake() === false, 'with ComfyUI off, no picture can be asked for');
+  ok(ctx.pictureOfMessage(1) === null && /switch it on in CONFIG > Advanced > ComfyUI/.test(toasts[0].msg) && fetches.length === 0 && modelAsks.length === 0, 'the action says where to switch it on, and asks for nothing');
+})();
+await (async () => {
+  const thread = { id: 't1', messages: [{ role: 'user', content: '   ' }, { role: 'system', content: 'note' }, { role: 'assistant', content: 'x', archived: true }] };
+  const { ctx, toasts, fetches } = makeContext({ thread });
+  ok(await ctx.pictureOfMessage(0) === null && /no words to draw from/.test(toasts[0].msg), 'an empty message has nothing to draw', toasts);
+  ok(ctx.pictureOfMessage(1) === null && ctx.pictureOfMessage(2) === null && ctx.pictureOfMessage(9) === null && fetches.length === 0, 'a note, a hidden message or one that is gone is skipped');
+})();
+{
+  const { ctx, counts } = makeContext();
+  ctx.document = { getElementById: (id) => id === 'picture-btn' ? btn : null };
+  const btn = { style: { display: 'none' } };
+  ctx.pictureShowButton({ enabled: true });
+  ok(btn.style.display === '' && counts().renders === 1, 'switching ComfyUI on redraws the chat, so each message shows 🎨 Picture');
+  ctx.pictureShowButton({ enabled: true });
+  ok(counts().renders === 1, 'and an unchanged state does not');
+  ctx.pictureShowButton({ enabled: false });
+  ok(btn.style.display === 'none' && counts().renders === 2, 'switching it off redraws it again, without them');
+}
+{
+  const at = DASH.indexOf('btn-picture');
+  ok(at > 0 && /if \(typeof pictureCanMake === 'function' && pictureCanMake\(\) && String\(m\.content \|\| ''\)\.trim\(\)\) \{/.test(DASH), 'renderMessages shows 🎨 Picture only while ComfyUI is on, on messages with words');
+  ok(/kind: 'picture'/.test(DASH) && /picture: *\(i\) => pictureOfMessage\(i\)/.test(read('js/36-msg-menu.js')), 'it is in the message\'s ▾ menu, and draws that message');
+  const block = DASH.slice(DASH.indexOf("if (!isGenerating) {", DASH.indexOf('let actionsHtml')), at);
+  ok(/if \(isUser\) \{/.test(block) && /\} else \{/.test(block) && /rerollMessage\(\)/.test(block), 'after the user and the AI branches, so both kinds of message have it, and not while a reply is written');
+  ok(!/\bsend\b/i.test(/kind: 'picture'[^\n]*/.exec(DASH)[0]), 'its label never says "send", which the ImageGen Button mod looks for');
+  const inf = JSON.parse(read('default-characters.json')).find(c => /Informant/.test(c.name));
+  ok(/🎨 Picture in the ▾ menu of any message, yours or the character's, draws just that message with the character card/.test(inf.writingStyle), 'the Informant knows about it');
+}
+
+console.log('\n=== I. what the prompt is written from (1.8.5) ===');
+{
+  const thread = { id: 't1', messages: [
+    { role: 'assistant', content: 'Welcome, traveller.' },
+    { role: 'user', content: '{{user}} draws a bow and aims at the rafters.' },
+    { role: 'assistant', content: 'A dragon lands on the roof.' },
+  ] };
+  const { ctx } = makeContext({ thread });
+  ok(ctx.pictureWritesFrom() === 'card', 'the character, the persona and the message until the server says otherwise');
+  const card = ctx.pictureBuildPromptMessages(thread, '', thread.messages[1], 'card').messages[1].content;
+  ok(/About Grub/.test(card) && /About Rin/.test(card), "'card' keeps today's prompt, with the card and the persona", card);
+  const b = ctx.pictureBuildPromptMessages(thread, '', thread.messages[1], 'message');
+  const sys = b.messages[0].content, u = b.messages[1].content;
+  ok(!/About /.test(u) && !/goblin innkeeper|green cloak/.test(u), "'message' leaves the card and the persona out", u);
+  ok(/The message to draw, written by Rin:\nRin draws a bow and aims at the rafters\./.test(u), 'and draws that one message', u);
+  ok(/add no people or details it does not mention/.test(sys) && !/as their descriptions say/.test(sys), 'the model is told to draw only what the message says', sys);
+  const moment = ctx.pictureBuildPromptMessages(thread, '', null, 'message').messages[1].content;
+  ok(/The message to draw, written by Grub:\nA dragon lands on the roof\./.test(moment) && !/story so far|Welcome, traveller|draws a bow/.test(moment), "🎨 Make a picture draws the newest message alone", moment);
+  const words = ctx.pictureBuildPromptMessages(thread, 'a castle at dawn', null, 'message').messages[1].content;
+  ok(/asks for a picture of: a castle at dawn/.test(words) && !/The message to draw|dragon/.test(words), 'ImageGen <words> draws just those words', words);
+  const none = ctx.pictureBuildPromptMessages({ id: 't3', messages: [] }, '', null, 'message').messages[1].content;
+  ok(/Nothing has been written yet/.test(none) && !/About /.test(none), 'an empty chat still gets a prompt, with no card', none);
+  ctx.pictureShowButton({ enabled: true, prompt_from: 'message' });
+  ok(ctx.pictureWritesFrom() === 'message' && !/About /.test(ctx.pictureBuildPromptMessages(thread, '', thread.messages[1]).messages[1].content), 'the saved setting is followed when none is given');
+  ctx.pictureShowButton({ enabled: true, prompt_from: 'sideways' });
+  ok(ctx.pictureWritesFrom() === 'card', 'anything else is read as the default');
+}
+await (async () => {
+  const { ctx, modelAsks } = makeContext();
+  ctx.pictureShowButton({ enabled: true, prompt_from: 'message' });
+  await ctx.pictureOfMessage(1);
+  const u = modelAsks[0].body.messages[1].content;
+  ok(/I sit by the fire\./.test(u) && !/About /.test(u), 'a picture made with the switch on asks the model about the message alone', u);
+})();
+{
+  ok(/<select id="set-comfy-prompt-from">/.test(HTML) && /<option value="card">The character, your persona and the message<\/option>/.test(HTML) && /<option value="message">Only the message<\/option>/.test(HTML), 'CONFIG > Advanced > ComfyUI has the switch, the character first');
+  ok(!/value="message"[^>]*selected/.test(HTML), 'the character, the persona and the message is the default');
+  ok(/prompt_from: f\.promptFrom && f\.promptFrom\.value === 'message' \? 'message' : 'card'/.test(PANEL) && /if \(f\.promptFrom && !keep\) f\.promptFrom\.value = _comfyPromptFrom\(data\);/.test(PANEL), "CONFIG's SAVE sends it, and the panel shows what is saved");
+  ok(/\|\| b\.prompt_from !== _comfyPromptFrom\(comfyStatus\)/.test(PANEL), 'a change to it counts as an unsaved change');
+  ok(/f\.pause, f\.promptFrom, f\.preset, f\.presetStop\]\) if \(el\) el\.disabled = !editable;/.test(PANEL), 'only the PC GobboNet runs on can change it');
+  ok(/<code>comfyui_prompt_from<\/code>/.test(HTML), 'the tip names its config.toml key');
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);

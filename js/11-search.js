@@ -65,11 +65,15 @@ function showSearchSwitch() {
   const b = document.getElementById('search-toggle');
   if (!b) return;
   b.classList.toggle('active', searchEnabled);
-  b.setAttribute('aria-pressed', searchEnabled ? 'true' : 'false');
+  // A switch in the input bar's menu (1.8.5): checked, not pressed.
+  b.setAttribute('aria-checked', searchEnabled ? 'true' : 'false');
+  const state = document.getElementById('search-toggle-state');
+  if (state) state.textContent = searchEnabled ? 'ON' : 'OFF';
   const where = (searchStatus && searchStatus.ready && searchStatus.label) ? ' on ' + searchStatus.label : ' online';
   b.title = searchEnabled
     ? 'Web search is ON on this device: each message is looked up' + where + ' first. Click to turn it off.'
     : 'Web search is off on this device. Click to look each message up' + where + ' first.';
+  if (typeof inputMenuSync === 'function') inputMenuSync();
 }
 
 function toggleSearch() {

@@ -793,6 +793,65 @@ TEST names any node type ComfyUI lacks: custom nodes not installed there.
 needs only a checkpoint, and picks its size from the model's name: 1024 pixels
 for SDXL, Pony, Illustrious and Flux, 512 otherwise.
 
+## Voice: Kokoro (1.8.5)
+
+Replies read aloud by Kokoro (kokoro-onnx 0.6.1, MIT; the model is Apache
+2.0), on the PC's processor. The server runs it (`internal/tts`,
+`internal/server/tts.go`); the page only asks this server for a WAV, so a
+phone hears the same voices and nothing is sent anywhere.
+
+| Route | Who | Does |
+|---|---|---|
+| `GET /tts/status` | any signed-in device | `enabled`, `voice`, `speed`, `read`, `installed`, `usable` (both), `running`, `editable` (this PC), `voices`, the setup's progress and `max_text`; `?plan=1` adds the plan (versions, download and disk sizes, free space; the folder only on this PC); the log path only on this PC |
+| `POST /tts/settings` | this PC only | `{enabled, voice, speed, read}`: saved to `config.toml`, then used at once; switching off stops Kokoro |
+| `GET /tts/setup` | any signed-in device | the same view, with the plan unless `?progress=1` |
+| `POST /tts/setup` | this PC only | set Kokoro up, or again (a repair: files that check out are kept) |
+| `DELETE /tts/setup` | this PC only | cancel a setup under way |
+| `POST /tts/remove` | this PC only | stop Kokoro and delete `<data_dir>/kokoro/` |
+| `POST /tts/speak` | any signed-in device, same origin with an Origin header | `{text, voice, speed}`: a 16-bit mono 24 kHz WAV, `no-store`, `nosniff`; text up to 2000 characters; a voice that is not one is replaced by the default; 409 while switched off or not set up |
+
+Anything else under `/tts` is 404, and every route refuses a page on another
+site (`sameOriginStrict`).
+
+The settings are `config.toml` keys, also changed live from the config.toml
+editor:
+
+- `tts_enabled`: `false` by default.
+- `tts_voice`: `"af_heart"` by default. A Kokoro voice id: a language letter
+  (`a` American English, `b` British English, `e` Spanish, `f` French, `h`
+  Hindi, `i` Italian, `p` Brazilian Portuguese), `f` or `m`, `_`, a name.
+  Japanese and Mandarin are left out: they need extra dictionaries.
+- `tts_speed`: `1.0` by default, `0.5` to `2.0`.
+- `tts_read`: `"all"` (default) or `"quotes"`, only the words in quotation
+  marks. A character card's own voice (`extensions.gobbonet.voice`) wins over
+  `tts_voice`.
+
+**Setting it up** follows ComfyUI's rules and shares its uv
+(`internal/comfy/shared.go`). All of it lives in `<data_dir>/kokoro/`: `bin/`
+(uv), `py/` (Python 3.13), `env/`, `models/`, `install.json`, `setup.log`,
+`kokoro.log`. Nothing outside it is touched, and no system Python is used.
+
+1. Free space: the plan's disk size (about 440 MB) and 256 MB to spare.
+2. uv 0.13.15, by SHA-256, as for ComfyUI.
+3. Python 3.13 into `py/`, and a fresh `env/`.
+4. `internal/tts/requirements.txt`: every package pinned by version and
+   SHA-256, wheels only (`--require-hashes --only-binary :all:`). Windows x64,
+   Linux x64 and arm64, and Apple silicon on macOS 14 or newer; an Intel Mac
+   is refused.
+5. `kokoro-v1.0.int8.onnx` (88 MB) and `voices-v1.0.bin` (27 MB) from the
+   kokoro-onnx release on GitHub, by size and SHA-256; a mismatch deletes the
+   file.
+6. Kokoro says "Hello." before `install.json` is written, so a setup that
+   ends `done` is one that speaks.
+
+**Running it.** `internal/tts/speak.py` is one Python process, started with
+`-I -u` the first time something is read and stopped after 10 minutes with
+nothing to say, or when the voice is switched off or removed. It reads one
+JSON request a line on stdin and answers with a JSON line and the WAV's
+bytes; anything it prints itself goes to `kokoro.log`. One request at a time.
+A request cancelled by the page, or taking over 2 minutes, stops the process;
+the next request starts it again.
+
 ## Verifying a downloaded model
 
 A model download is checked against a SHA-256 before it is moved into place.
@@ -958,7 +1017,7 @@ a server's arguments hold `&`, `|`, `%` or quotes.
 ABOUT > CHECK FOR UPDATES. `internal/update` reads GobboNet's release list on
 GitHub (`update_releases_url`, which accepts nothing else), only when the
 button is pressed, and offers only a published release whose tag is a higher
-version than this one (1.8.4). The download is a file attached to that release
+version than this one (1.8.5). The download is a file attached to that release
 -- the update ZIP, or the AppImage -- and must match the size and the SHA-256
 GitHub lists for it; the program from it is run once and must report the
 release's version before it is moved into place, and the old one waits beside

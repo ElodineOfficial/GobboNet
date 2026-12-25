@@ -34,7 +34,7 @@ You download the engine and a model **one time**. After that, everything runs of
 
 ## What you need before you start
 
-- **A Windows 10 or Windows 11 PC, or a 64-bit Linux PC.** This guide walks through Windows. On Linux there's a `.deb`, an `.rpm`, an AppImage and the ZIP; follow [LINUX-START-HERE.md](LINUX-START-HERE.md) instead. Mac isn't supported.
+- **A Windows 10 or Windows 11 PC, or a 64-bit Linux PC.** This guide walks through Windows. On Linux there's a `.deb`, an `.rpm`, an AppImage and the ZIP; follow [LINUX-START-HERE.md](LINUX-START-HERE.md) instead. On a Mac with macOS 13.3 or newer there's a `.dmg`, new in 1.8.5; follow [MAC-START-HERE.md](MAC-START-HERE.md).
 - **A graphics card (GPU) helps a lot.** The AI runs *much* faster on a graphics card. It will still run without a good one, just slowly. The setup checks your hardware and recommends a model that fits.
 - **Free hard-drive space.** At least 10–20 GB free, ideally more. The AI models are large.
 - **An internet connection for the first setup only.** After the one-time downloads, you can unplug from the internet and it still works.
@@ -175,7 +175,7 @@ Once the model loads, your **web browser opens automatically** to the chat scree
 
 Every time you want to use it in the future, you just open GobboNet again. After the first setup, it starts in well under a minute and **the AI itself never needs the internet**.
 
-Two things reach out, and both are yours to turn on: web search, on any device where you switch on the 🔍 button, and any extension you load from a web address rather than pasting in directly. Neither is on unless you switch it on.
+Two things reach out, and both are yours to turn on: web search, on any device where you switch on 🔍 Web search, and any extension you load from a web address rather than pasting in directly. Neither is on unless you switch it on.
 
 ---
 
@@ -225,7 +225,7 @@ Gobbonet is more than a plain chatbox. Here are the parts you'll actually use, i
 
 ### Turning on web search (optional)
 
-Click the **🔍** button beside the message box. While it's lit, each message you send is looked up first and what was found goes to the AI with it. That's all: there's no key and no account.
+Click **▲** beside the message box and choose **🔍 Web search**. While it's ON (▲ shows a small 🔍), each message you send is looked up first and what was found goes to the AI with it. That's all: there's no key and no account.
 
 - **What the AI gets.** Whole Wikipedia articles, as much as your model's context can hold: the openings of the top results and the best match in full on a typical setup, several whole articles on a model with a large context. Under your message, the results show everything that went to the AI: open a result to read all of it, or open **Exact text sent to the model**.
 - **Where it looks.** Wikipedia, out of the box, in English. **CONFIG → Characters & Chat → Web Search** picks another language's Wikipedia, your own **SearXNG** (below), or **Off**, and **TEST** tries it. The choice is made on the PC running GobboNet and holds for every device; the 🔍 button is each device's own.
@@ -384,6 +384,14 @@ Nothing is listed right now. If you find something, open an issue on GitHub: the
 
 ### Recently fixed
 
+**Approved mods never showing in MODS** — *fixed in 1.8.5.* BROWSE ENDORSED MODS asked goblincorps.com for a list that was never put up, so it came back empty and no approved mod could be installed. It now reads `catalog.json`, the same list the extras page shows, and INSTALL takes each mod's text from it.
+
+**The chat model left running after GobboNet's terminal closed (Linux and macOS)** — *fixed in 1.8.5.* Closing the terminal GobboNet ran in, logging out, or `kill -QUIT` ended GobboNet without stopping the chat model, ComfyUI or Kokoro, which run on their own and kept the graphics card and the port; the next start could not bind. Every one of these now stops them first. So does Ctrl+C, which left the chat model running too when GobboNet was started with the packages' `gobbonet` command, the ZIP's or the AppImage. New `gobbonet stop` and `gobbonet restart` commands stop or restart a GobboNet running in the background, without `pidof` or `kill`, and CONFIG > Basics > RESTART restarts it from the page on any system. Thanks to the Linux testers who reported it.
+
+**Uninstalling left ComfyUI, its pictures, Kokoro and mods behind** — *fixed in 1.8.5.* The Windows uninstaller and `gobbonet uninstall` now remove them with your chats. The question about downloaded models covers ComfyUI's picture models too. A ComfyUI you installed yourself is never touched.
+
+**The AppImage keeping its old engine after an update** — *fixed in 1.8.5.* After CHECK FOR UPDATES and RESTART NOW, the new AppImage went on running the old one's engine until GobboNet was closed and opened again, so an update from 1.8.3 had no Qwen 4 until then. The new program now takes its own engine as it starts.
+
 **A chat refused its next message after an update** — *fixed in 1.8.4.* A chat file saved with spaced-out JSON got a version tag the PC then never matched, so the next message to it was refused as if another device had changed the chat. The PC now reads and saves every chat in one compact form. Issue #75.
 
 **The "reply finished" popup doing nothing** — *fixed in 1.8.4.* When a reply finished in another chat, clicking the popup that said so did nothing. It now opens that chat.
@@ -436,7 +444,7 @@ Same honesty policy as the bug list: here's what's actually queued, and roughly 
 
 Between 1.5.8 and 1.6
 - PDF handling — attach a PDF and have the AI actually read it, rather than being limited to plain text.
-- Mac / Linux / Android port — Linux shipped in 1.7: a `.deb`, an `.rpm`, the ZIP, and from 1.7.8 an AppImage. Mac and Android are what's left.
+- Mac / Linux / Android port — Linux shipped in 1.7: a `.deb`, an `.rpm`, the ZIP, and from 1.7.8 an AppImage. Mac arrived in 1.8.5 as a `.dmg`. Android is what's left.
 - Model list moves to a GoblinCorps web call — the download menu currently ships with a fixed list baked into the files. Pulling it from our site instead means new and better models can show up in your menu without you reinstalling anything. We’ll be using an ‘add model’ button in the config menu that’ll let you download more models directly from huggingface.
 
 Between 1.6 and v2.0
@@ -545,7 +553,9 @@ Everything GobboNet can do, grouped so it's easy to scan.
 - Privacy protection — your PC does the searching, so what leaves it is the search alone: for Wikipedia, the key words of the message you just sent. No cookie, login token, key or address of yours goes with it, and searches are never written to a log. Earlier messages are never included.
 
 **Pictures (optional)**
-- ComfyUI pictures in the chat — CONFIG > Advanced > ComfyUI sets ComfyUI up for you (it shows what it will download for your graphics card first) and starts and stops it, or uses one you already run. The 🎨 button, or a message that starts with ImageGen, has the model describe the moment and ComfyUI draw it, and the picture stays in the chat and syncs with it. Honest note: pictures and a chat model share the graphics card; a setting can pause the chat model while a picture is made, and the next message reloads it.
+- ComfyUI pictures in the chat — CONFIG > Advanced > ComfyUI sets ComfyUI up for you (it shows what it will download for your graphics card first) and starts and stops it, or uses one you already run. 🎨 Make a picture in the ▲ menu beside the message box, or a message that starts with ImageGen, has the model describe the moment and ComfyUI draw it, and the picture stays in the chat and syncs with it. 🎨 Picture in the ▾ menu of any message, yours or the character's, draws just that message with the character card and keeps the picture under it. Honest note: pictures and a chat model share the graphics card; a setting can pause the chat model while a picture is made, and the next message reloads it.
+- Browse character cards without leaving GobboNet — CAST > BROWSE CARDS opens AI Character Cards or Character Tavern (your pick) in a window inside GobboNet. Download a card there with the site's own button, then drop it on the bar under the window or press IMPORT CARD. It is the site itself, loaded only while the window is open: GobboNet keeps no catalogue, uses no API and sends the site nothing.
+- Replies read aloud with Kokoro — CONFIG > Advanced > Voice sets up Kokoro, a small voice model that runs on your PC's processor (about 200 MB to download, no graphics card needed, nothing sent anywhere), and starts and stops it for you. 🔊 Listen in a reply's ▾ menu reads that reply; Read replies aloud in the ▲ menu (off until you switch it on) reads each new reply on that device. 41 voices in American and British English, Spanish, French, Hindi, Italian and Brazilian Portuguese; each character can have its own, and a setting reads only the words in quotation marks. Needs Windows or Linux on a 64-bit PC, or a Mac with Apple silicon and macOS 14 or newer.
 
 **Saving & getting things out**
 - Save AI output as a `.txt` or `.json` file. (Other file types are intentionally left out for now to keep things simple and safe.)
@@ -553,7 +563,7 @@ Everything GobboNet can do, grouped so it's easy to scan.
 - Recover chats — **DATA > RECOVER** puts back any chat deleted in the last 7 days, on every device, and finds chats missing since one of the daily copies the PC keeps of the last 3 days. Kept on your PC only, encrypted with your history when that is.
 
 **Customization (advanced)**
-- Mods — stylesheets and scripts that change how the app looks and works, each with its own switch and load order. Write your own in the MODS panel (they are kept as the mod "My extensions", and each stylesheet or script in it has its own switch too), or drop a folder with a `mod.json` into GobboNet's `mods` folder. Mods are added and switched on only from the PC GobboNet runs on, so another device can never push code to you. ENDORSED MODS in the same panel lists mods Elodine endorses at [goblincorps.com/gobbonet_extras](https://goblincorps.com/gobbonet_extras), installed with one click and checked file by file against the list's SHA-256 pins. A mod that breaks while loading switches itself off.
+- Mods — stylesheets and scripts that change how the app looks and works, each with its own switch and load order. Write your own in the MODS panel (they are kept as the mod "My extensions", and each stylesheet or script in it has its own switch too), or drop a folder with a `mod.json` into GobboNet's `mods` folder. Mods are added and switched on only from the PC GobboNet runs on, so another device can never push code to you. ENDORSED MODS in the same panel lists mods Elodine endorses at [goblincorps.com/gobbonet_extras](https://goblincorps.com/gobbonet_extras), installed with one click and checked file by file against the list's SHA-256 pins. THEMES, also in MODS, lists looks made by GobboNet's users that come with GobboNet itself, installed with one click and no download. A mod that breaks while loading switches itself off.
 
 **Scheduling**
 - Scheduled tasks — set prompts to send themselves at specific times, from a device with GobboNet open in a browser. One whose time passed while the page was asleep (a locked phone, a tab Chrome put to sleep) is sent when it wakes, once, unless another device already sent it.

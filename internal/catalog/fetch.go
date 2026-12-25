@@ -94,7 +94,7 @@ type cacheFile struct {
 	Body         string    `json:"body"`
 }
 
-const cacheName = "model-catalog-cache.json"
+const CacheName = "model-catalog-cache.json"
 
 // Fetch resolves a catalogue, trying each source in turn.
 //
@@ -305,7 +305,7 @@ func readCache(dir string) (*cacheFile, error) {
 	if dir == "" {
 		return nil, os.ErrNotExist
 	}
-	b, err := os.ReadFile(filepath.Join(dir, cacheName))
+	b, err := os.ReadFile(filepath.Join(dir, CacheName))
 	if err != nil {
 		return nil, err
 	}
@@ -334,5 +334,5 @@ func writeCache(dir string, c *cacheFile) error {
 	// then fails to parse on every subsequent run. atomicfile gives each writer
 	// its own temp file, so a refresh racing another one cannot fail on the
 	// rename.
-	return atomicfile.Write(filepath.Join(dir, cacheName), b, 0o600)
+	return atomicfile.Write(filepath.Join(dir, CacheName), b, 0o600)
 }

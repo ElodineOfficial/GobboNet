@@ -13,6 +13,7 @@ nothing can clear.
 | Browser storage on this PC | every thread, character, group, persona, macro, plus cached embeddings and retrieval telemetry | **Data → PURGE ALL** in the app |
 | `state.json` in GobboNet's data folder, plus `state-<name>.json` device-sync backups | the server's mirror of the above, so a reload never loses a thread; encrypted if you turned encryption on | `gobbonet uninstall` (the Windows uninstaller runs it) |
 | `recovery\` in the same folder (1.8.3) | chats deleted in the last 7 days, and a copy of each mirror as it stood on each of the last 3 days it changed, so a chat lost by mistake can be put back (**Data → RECOVER**); encrypted with the mirror | **Data → RECOVER → EMPTY** for the deleted chats; `gobbonet uninstall` for all of it |
+| `comfyui\` in the same folder (1.8.4), if you pressed SET UP COMFYUI | every picture it drew, in `comfyui\base\output`, each with the prompt written from your chat inside the file; also ComfyUI itself, its models and your workflow | `gobbonet uninstall` (since 1.8.5; the models only if you say so) |
 | `.gobbonet-state.json` and `.jobs\` in the install folder | the same mirror and generation spool from before 1.7; 1.7 reads the mirror in once and leaves the file | the Windows uninstaller |
 | Browser storage on a **phone or tablet** that connected | a full copy, held by that device | only that device |
 
@@ -54,8 +55,10 @@ itself, see below.
 
 `gobbonet uninstall` removes it, along with the config and stored password
 and the files GobboNet keeps beside them (its logs, what the update button
-downloads, and on Linux the embedding model setup fetched), and asks before
-touching your models. The Windows uninstaller runs it for you, and asks
+downloads, and on Linux the embedding model setup fetched). Since 1.8.5 it
+also removes your mods, Kokoro, and GobboNet's own ComfyUI with the pictures
+it kept. A ComfyUI you installed yourself is never touched. It asks before
+touching your models, ComfyUI's included. The Windows uninstaller runs it for you, and asks
 about the models itself. Run it yourself to clear everything without
 uninstalling the program: stop GobboNet first, then from the install folder
 on Windows,

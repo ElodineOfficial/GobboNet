@@ -103,7 +103,8 @@ type Manifest struct {
 	Files       []FileRef `json:"files"`
 	// Origin says who manages the folder: "editor" (My extensions and the
 	// like: GobboNet rewrites it on SAVE), "legacy" (imported from the old
-	// extensions), "endorsed" (installed from the endorsed list), or empty
+	// extensions), "endorsed" (installed from the endorsed list), "bundled"
+	// (a theme that comes with GobboNet, 1.8.5), or empty
 	// (made by hand: GobboNet never rewrites it).
 	Origin string `json:"origin,omitempty"`
 	// Source is the endorsed list an endorsed mod was installed from (1.7.9,
