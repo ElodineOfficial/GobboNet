@@ -463,6 +463,7 @@ func (s *Service) childEnv() []string {
 		"UV_NO_PROGRESS=1",
 		"PYTHONNOUSERSITE=1",
 		"PYTHONUTF8=1",
+		"ORT_DISABLE_TELEMETRY=1",
 	)
 }
 
