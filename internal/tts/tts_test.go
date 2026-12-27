@@ -56,6 +56,10 @@ func fakeWorker(mode string) int {
 		send(map[string]any{"ready": false, "error": "bad args " + strings.Join(os.Args[1:], " ")}, nil)
 		return 2
 	}
+	if v := os.Getenv("ORT_DISABLE_TELEMETRY"); mode == "telemetry" && v != "1" {
+		send(map[string]any{"ready": false, "error": fmt.Sprintf("ORT_DISABLE_TELEMETRY = %q", v)}, nil)
+		return 1
+	}
 	send(map[string]any{"ready": true, "voices": []string{"af_heart", "am_adam", "bf_emma", "jf_alpha"}}, nil)
 	sc := bufio.NewScanner(os.Stdin)
 	for sc.Scan() {
@@ -271,6 +275,18 @@ func TestSay(t *testing.T) {
 	}
 	if b, _ := os.ReadFile(s.path(workerFile)); string(b) != string(speakPy) {
 		t.Error("speak.py was not written beside the model")
+	}
+}
+
+func TestWorkerTelemetryOff(t *testing.T) {
+	for name, value := range map[string]string{"user has it empty": "", "user sets 0": "0"} {
+		t.Run(name, func(t *testing.T) {
+			t.Setenv("ORT_DISABLE_TELEMETRY", value)
+			s := fakeInstall(t, "telemetry")
+			if _, err := s.Say(context.Background(), "Hello.", "af_heart", 1); err != nil {
+				t.Fatalf("the worker did not start with telemetry off: %v", err)
+			}
+		})
 	}
 }
 

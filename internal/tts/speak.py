@@ -34,6 +34,10 @@ def main():
         return 2
     try:
         import numpy as np
+        import onnxruntime
+
+        # GobboNet sets ORT_DISABLE_TELEMETRY=1 (setup.go), but onnxruntime's Windows build ignores it.
+        onnxruntime.disable_telemetry_events()
         from kokoro_onnx import Kokoro
 
         kokoro = Kokoro(sys.argv[1], sys.argv[2])
