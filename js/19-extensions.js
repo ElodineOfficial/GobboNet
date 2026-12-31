@@ -88,6 +88,85 @@ async function migrateLegacyExtensions() {
   return false;
 }
 
+/* ================================================================
+   MOD DATA (#87): window.GobboNet.modData
+
+   Where a mod keeps what should outlive this browser's site data. One JSON
+   value per mod id, in state.modData: saved with the chats, synced through
+   /state, in the full backup, and cleared by PURGE ALL. For mod authors:
+   docs/MOD-DATA.md.
+
+     get(id)         a copy of what is kept, or null
+     set(id, value)  keep value in its place; throws if it cannot be kept
+     remove(id)      forget it; true if there was something
+
+   Mods run after boot has restored the state (applyExtensions in
+   js/24-boot.js), so get() is right from a mod's first line.
+
+   Copies both ways: a value handed out by reference could be changed without
+   being saved. The limits are there because every change re-sends the whole
+   settings half of the state (pushMeta). Data only: code kept here would
+   travel in /state, which mods deliberately do not (MODS above).
+================================================================ */
+const MOD_DATA_MAX = 256 * 1024;         // characters of JSON, one mod
+const MOD_DATA_TOTAL = 2 * 1024 * 1024;  // characters of JSON, all mods together
+
+function _modDataId(id) {
+  if (typeof id !== 'string' || !MOD_DATA_ID.test(id)) {
+    throw new TypeError('modData: the id must be the mod\'s folder name (lower-case letters, digits, . - _; at most 64)');
+  }
+  return id;
+}
+
+function _modDataHas(id) {
+  return !!state.modData && Object.prototype.hasOwnProperty.call(state.modData, id);
+}
+
+/** saveState() quietly does nothing in these two cases; a mod should hear it. */
+function _modDataWritable() {
+  if (stateLoading) throw new Error('modData: GobboNet is still loading; wait for window.GobboNet.ready');
+  if (storageLoadFailed) throw new Error('modData: this browser\'s history could not be read, so nothing is being saved');
+}
+
+window.GobboNet = window.GobboNet || {};
+window.GobboNet.modData = Object.freeze({
+  get(id) {
+    _modDataId(id);
+    return _modDataHas(id) ? JSON.parse(JSON.stringify(state.modData[id])) : null;
+  },
+  set(id, value) {
+    _modDataId(id);
+    const json = JSON.stringify(value);   // throws by itself on a cycle or a BigInt
+    if (json === undefined || json === 'null') throw new TypeError('modData: nothing to keep; use remove() to forget');
+    if (json.length > MOD_DATA_MAX) {
+      throw new RangeError('modData: ' + id + ' is over the limit of ' + MOD_DATA_MAX + ' characters of JSON');
+    }
+    _modDataWritable();
+    if (_modDataHas(id) && JSON.stringify(state.modData[id]) === json) return;   // nothing to save or sync
+    let total = json.length;
+    for (const other of Object.keys(state.modData || {})) {
+      if (other !== id) total += JSON.stringify(state.modData[other]).length;
+    }
+    if (total > MOD_DATA_TOTAL) {
+      throw new RangeError('modData: all mods together are over the limit of ' + MOD_DATA_TOTAL + ' characters of JSON');
+    }
+    // A new object, not a change to the old one: PURGE's UNDO snapshot and a
+    // save still waiting to be written hold the old one.
+    state.modData = { ...(state.modData || {}), [id]: JSON.parse(json) };
+    saveState();
+  },
+  remove(id) {
+    _modDataId(id);
+    if (!_modDataHas(id)) return false;
+    _modDataWritable();
+    const next = { ...state.modData };
+    delete next[id];
+    state.modData = next;
+    saveState();
+    return true;
+  },
+});
+
 function modFileURL(m, f) {
   return '/mods/' + encodeURIComponent(m.id) + '/files/' +
     String(f.path).split('/').map(encodeURIComponent).join('/') + '?v=' + encodeURIComponent(m.hash || '');

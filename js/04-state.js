@@ -602,6 +602,23 @@ function normalizeCastFolders(list) {
   return out;
 }
 
+/* MOD DATA (#87): state.modData, one JSON value per mod id. Mods read and
+   write it through window.GobboNet.modData (js/19-extensions.js); it is
+   saved, synced and backed up with the rest of the state. */
+const MOD_DATA_ID = /^[a-z0-9][a-z0-9._-]{0,63}$/;   // a mod folder's name: idRe in internal/mods/mods.go
+
+/** A saved, synced or imported modData, cleaned: a plain object whose keys are
+ *  mod ids. The values are the mods' own and are not looked into; one over
+ *  today's size limit is kept, since dropping it would lose someone's data. */
+function normalizeModData(raw) {
+  const out = {};
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out;
+  for (const id of Object.keys(raw)) {
+    if (MOD_DATA_ID.test(id) && raw[id] !== undefined && raw[id] !== null) out[id] = raw[id];
+  }
+  return out;
+}
+
 /** A saved or imported list of groups, cleaned; ids kept once. */
 function normalizeGroups(list) {
   const out = [];
@@ -671,6 +688,8 @@ let state = {
   cardFolders: [],
   personaFolders: [],
   extensions: { ...DEFAULT_EXTENSIONS },
+  // What mods keep, by mod id: see MOD DATA above.
+  modData: {},
   macros: DEFAULT_MACROS.map(m => ({ ...m })),
   // Tracks which DEFAULT_MACROS triggers have already been seeded onto
   // this user's state. Lets us add new default macros in future versions

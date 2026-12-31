@@ -562,6 +562,8 @@ function applyLoadedState(saved) {
       state.cardFolders = _castFolders(saved.cardFolders);
       state.personaFolders = _castFolders(saved.personaFolders);
       state.extensions = migrateExtensions(saved.extensions);
+      // What mods keep (#87). Absent in anything saved before it.
+      state.modData = (typeof normalizeModData === 'function') ? normalizeModData(saved.modData) : {};
       state.macros = Array.isArray(saved.macros) ? saved.macros : DEFAULT_MACROS.map(m => ({ ...m }));
 
       // Seed any new DEFAULT_MACROS the user hasn't seen yet.
@@ -1016,6 +1018,7 @@ function buildStateMeta() {
     cardFolders: state.cardFolders || [],
     personaFolders: state.personaFolders || [],
     extensions: state.extensions,
+    modData: state.modData || {},
     macros: state.macros,
     seededDefaultMacros: state.seededDefaultMacros
   };

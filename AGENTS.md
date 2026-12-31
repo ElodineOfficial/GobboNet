@@ -241,6 +241,7 @@ and functions rather than line numbers, because line numbers go stale.
   Bulk deletes and PURGE keep their confirm. Add a new delete to the list in
   `tests/test-undo.mjs`.
 - **Mods** (1.7.9): page code lives in mods on the PC (`internal/mods`, `js/19-extensions.js`), never in `/state`. Anything that can make code run -- writing a mod, switching one on, reordering, removing -- is `fromThisPC` only on the server; any signed-in device may read the list and switch a mod off. `redactedStateMeta()` always sends an empty `extensions`. Keep it that way. Installing from the endorsed list (F6) is `fromThisPC` too, and every file must match its SHA-256 pin or nothing is installed; an update never changes the user's switch. A mod file that fails to load or throws while it first runs switches its mod off (`modFailed`); `?nomods` loads none.
+- **What mods keep** (#87) is `state.modData`, one JSON value per mod id, through `window.GobboNet.modData` (`js/19-extensions.js`; for authors, `docs/MOD-DATA.md`). It is data and rides in `/state` and backups; never run anything out of it. `tests/test-mod-data.mjs` holds this.
 - **The tour** (`js/25-tutorial.js`, 1.7.9) finds controls by `data-tour="..."`
   only. Moving a control is safe; renaming or removing its `data-tour` is not,
   and `tests/test-tutorial.mjs` will say so. A main control a newcomer needs

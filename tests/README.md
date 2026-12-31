@@ -145,6 +145,12 @@ needing two lists. The Go halves are `internal/server/ui_defaults_test.go` and
 `internal/config/ui_table_test.go`. Background is in
 [`docs/changelog/CHANGELOG-1.7.4-ui-presets.md`](../docs/changelog/CHANGELOG-1.7.4-ui-presets.md).
 
+`test-mod-data.mjs` covers `window.GobboNet.modData` (#87), where mods keep
+settings: the three calls, what they refuse, and the data's trip through sync, a
+restore, the full backup and PURGE ALL, all through the real functions.
+Background is in
+[`docs/changelog/CHANGELOG-1.8.5-mod-data.md`](../docs/changelog/CHANGELOG-1.8.5-mod-data.md).
+
 `test-single-export.mjs` covers exporting one thread or one character, driving
 the real export and import with the download captured. The fixture is built so
 the easy implementation fails: the thread's cast is not the whole roster, and

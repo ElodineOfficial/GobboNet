@@ -12,6 +12,7 @@ GobboNet — see the [README](../README.md) at the repo root for that.
 | [archive/GO_CONFIG_SPLIT.md](archive/GO_CONFIG_SPLIT.md) | How configuration is divided between `config.toml`, `perf.toml` and runtime state. |
 | [archive/GO_MIGRATION_INVENTORY.md](archive/GO_MIGRATION_INVENTORY.md) | What moved from PowerShell to Go, and what deliberately did not. |
 | [RAG_INFO.md](RAG_INFO.md) | The retrieval pipeline — embedding server, chunking, how lore is selected. |
+| [MOD-DATA.md](MOD-DATA.md) | For mod authors: where a mod keeps settings so they sync, are backed up and survive cleared site data. |
 | [PURGE.md](PURGE.md) | What deleting data actually deletes, and where copies can survive. |
 | [UPDATES.md](UPDATES.md) | The update button in ABOUT (1.8.0): what it checks and trusts, and how the maintainer signs a release so it can be installed from there. |
 

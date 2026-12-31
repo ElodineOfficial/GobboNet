@@ -219,6 +219,7 @@ function exportData(type) {
       cardFolders: state.cardFolders || [],
       personaFolders: state.personaFolders || [],
       extensions: state.extensions,
+      modData: state.modData || {},
       searchEnabled: state.searchEnabled,
       macros: state.macros
     }, `gobbonet-backup-${ts}.json`);
@@ -558,7 +559,7 @@ function importData(fileInput, type) {
         showStatus('✗ This file is not a full backup (use the specific import buttons for threads/characters/personas).', false);
         return;
       }
-      if (!confirm('Full backup import will REPLACE all your current threads, characters, personas, settings, and schedules. Continue?')) return;
+      if (!confirm('Full backup import will REPLACE all your current threads, characters, personas, settings, schedules, and mod data. Continue?')) return;
       // The chats this replaces are deleted on purpose, so say so (1.8.3): a
       // delete is never worked out from what is missing. See DELETES ARE
       // SAID, NOT INFERRED in js/06-state-sync.js.
@@ -599,6 +600,9 @@ function importData(fileInput, type) {
       state.cardFolders    = (typeof normalizeCastFolders === 'function') ? normalizeCastFolders(data.cardFolders) : [];
       state.personaFolders = (typeof normalizeCastFolders === 'function') ? normalizeCastFolders(data.personaFolders) : [];
       state.extensions     = migrateExtensions(data.extensions);
+      // A backup from before mod data existed says nothing about it, so what
+      // the mods here keep is left alone (#87).
+      if (data.modData !== undefined) state.modData = normalizeModData(data.modData);
       // A backup file comes from wherever the user got it, and applyExtensions()
       // below injects <script> from it while boot runs card code. Same rule as
       // the character-card import: the content is kept, the run flags are not.
@@ -634,7 +638,7 @@ function importData(fileInput, type) {
    (undoHoldsSync): they learn of the purge only when it is final. */
 const _PURGE_FIELDS = ['threads', 'activeThreadId', 'settings', 'characterCards', 'activeCardId',
   'personaCards', 'activePersonaId', 'groups', 'schedules', 'folders', 'cardFolders', 'personaFolders',
-  'extensions', 'searchEnabled',
+  'extensions', 'modData', 'searchEnabled',
   'macros', 'seededDefaultMacros', 'sidebarOpen', '_cardCodeStore'];
 
 function _purgeSnapshot(fields) {
@@ -695,7 +699,7 @@ async function purgeData(type) {
     saveState(); render();
     _offerPurgeUndo('Reset all personas', snap);
   } else if (type === 'all') {
-    if (!confirm('PURGE ALL DATA? This will delete every thread, character, persona, schedule, folder, setting, and extension. Full factory reset. UNDO is offered for 10 seconds afterwards.\n\nAre you absolutely sure?')) return;
+    if (!confirm('PURGE ALL DATA? This will delete every thread, character, persona, schedule, folder, setting, and extension, and everything your mods have saved. Full factory reset. UNDO is offered for 10 seconds afterwards.\n\nAre you absolutely sure?')) return;
     const snap = _purgeSnapshot(_PURGE_FIELDS);
     // What wipeLocalStorageAll clears outside state, so UNDO can put it back.
     const kept = { ls: {}, recovery: legacyBrowserRecovery, recoveryMsg: storageRecoveryMessage };
@@ -717,6 +721,7 @@ async function purgeData(type) {
     state.cardFolders    = [];
     state.personaFolders = [];
     state.extensions     = { ...DEFAULT_EXTENSIONS };
+    state.modData        = {};
     state.searchEnabled  = false;
 
     // These three are persisted by buildStateBlob but were not being reset, so
