@@ -607,6 +607,14 @@ function normalizeCastFolders(list) {
    saved, synced and backed up with the rest of the state. */
 const MOD_DATA_ID = /^[a-z0-9][a-z0-9._-]{0,63}$/;   // a mod folder's name: idRe in internal/mods/mods.go
 
+/** Whether an id can name a mod folder. The server's own rule is idRe plus
+ *  "no .." (ValidID in internal/mods/mods.go), so the shape alone is not
+ *  enough: "a..b" is a shape the server would refuse as a folder. One rule,
+ *  here, for normalizeModData below and _modDataId in js/19-extensions.js. */
+function _modDataIdOk(id) {
+  return typeof id === 'string' && MOD_DATA_ID.test(id) && id.indexOf('..') < 0;
+}
+
 /** A saved, synced or imported modData, cleaned: a plain object whose keys are
  *  mod ids. The values are the mods' own and are not looked into; one over
  *  today's size limit is kept, since dropping it would lose someone's data. */
@@ -614,7 +622,7 @@ function normalizeModData(raw) {
   const out = {};
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out;
   for (const id of Object.keys(raw)) {
-    if (MOD_DATA_ID.test(id) && raw[id] !== undefined && raw[id] !== null) out[id] = raw[id];
+    if (_modDataIdOk(id) && raw[id] !== undefined && raw[id] !== null) out[id] = raw[id];
   }
   return out;
 }

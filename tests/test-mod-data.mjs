@@ -80,13 +80,18 @@ console.log('\n=== B. what is refused, and leaves what was kept alone ===');
 {
   const p = page();
   p.api.set('m', 'kept');
-  for (const id of ['', '__proto__', 'My Mod', '../x', 'a'.repeat(65), undefined, 5]) {
-    ok(threw(() => p.api.set(id, 1), 'TypeError') && threw(() => p.api.get(id), 'TypeError'), 'bad id: ' + String(id).slice(0, 20));
+  for (const id of ['', '__proto__', 'My Mod', '../x', 'a..b', 'a'.repeat(65), undefined, 5]) {
+    ok(threw(() => p.api.set(id, 1), 'TypeError') && threw(() => p.api.get(id), 'TypeError') &&
+       threw(() => p.api.remove(id), 'TypeError'), 'bad id: ' + String(id).slice(0, 20));
   }
   ok(p.api.get('constructor') === null && p.api.get('m') === 'kept', 'a name every object has is not taken for data');
   for (const v of [undefined, null, () => 1, NaN]) ok(threw(() => p.api.set('m', v), 'TypeError'), 'nothing to keep: ' + String(v));
   const loop = {}; loop.loop = loop;
   ok(threw(() => p.api.set('m', loop), 'TypeError'), 'a cycle');
+  for (const v of [{ score: NaN }, { cb: () => 1 }, { a: undefined }, { deep: [{ ok: 1 }, Infinity] }]) {
+    ok(threw(() => p.api.set('m', v), 'TypeError'), 'nested, which JSON would quietly change: ' + Object.keys(v)[0]);
+  }
+  ok(p.api.get('m') === 'kept', 'and a refused set leaves what was kept alone');
   ok(threw(() => p.api.set('m', 'x'.repeat(256 * 1024)), 'RangeError'), 'one mod over its limit');
   for (let i = 0; i < 8; i++) p.api.set('big' + i, 'x'.repeat(256 * 1024 - 10));
   ok(threw(() => p.api.set('big8', 'x'.repeat(200 * 1024)), 'RangeError'), 'all mods over theirs');
@@ -97,9 +102,18 @@ console.log('\n=== B. what is refused, and leaves what was kept alone ===');
   ok(threw(() => p.api.set('m', 1), 'Error') && threw(() => p.api.remove('m'), 'Error'), 'still loading: says so');
   p.run('stateLoading = false; storageLoadFailed = true');
   ok(threw(() => p.api.set('m', 1), 'Error'), 'history could not be read: says so');
+  // The order matters: an absent id used to answer false before anyone checked
+  // whether the store could be written, and false cannot be told from "not kept".
+  ok(threw(() => p.api.remove('nosuch'), 'Error'),
+     'removing an absent id from an unwritable store says so too, rather than answering false');
   ok(p.seen.saves === saves && p.api.get('m') === 'kept', 'nothing was changed');
   const re = s => /regexp\.MustCompile\(`(\^\[a-z0-9\]\[.*?)`\)|MOD_DATA_ID = \/(.*?)\/;/.exec(s).slice(1).find(Boolean);
-  eq(re(read('js/04-state.js')), re(read('internal/mods/mods.go')), 'an id is what the server takes for a mod folder');
+  eq(re(read('js/04-state.js')), re(read('internal/mods/mods.go')), 'the shape is what the server takes for a mod folder');
+  // The shape is only half of ValidID; the other half is "no ..", which no
+  // regex above can say. Hold both sides to it, so neither can drift alone.
+  ok(read('internal/mods/mods.go').indexOf(`strings.Contains(id, "..")`) > 0, 'the server still refuses a ".." in an id');
+  ok(p.run('_modDataIdOk("a..b")') === false && p.run('_modDataIdOk("a.b")') === true &&
+     p.run('_modDataIdOk("good")') === true, 'and so does the page');
 }
 
 console.log('\n=== C. storage and sync ===');
@@ -120,7 +134,7 @@ console.log('\n=== C. storage and sync ===');
     b.ctx.applyLoadedState({ threads: [], modData: bad });
     eq(b.run('state.modData'), {}, 'malformed: ' + JSON.stringify(bad));
   }
-  b.ctx.applyLoadedState(JSON.parse('{"threads":[],"modData":{"__proto__":{"x":1},"Bad Id":1,"good":2}}'));
+  b.ctx.applyLoadedState(JSON.parse('{"threads":[],"modData":{"__proto__":{"x":1},"Bad Id":1,"a..b":1,"good":2}}'));
   eq(b.run('state.modData'), { good: 2 }, 'only mod ids are taken');
   const boot = read('js/24-boot.js');
   ok(boot.indexOf('await checkServerStateOnBoot()') > 0 && boot.indexOf('await checkServerStateOnBoot()') < boot.indexOf('applyExtensions()'),

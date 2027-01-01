@@ -146,8 +146,9 @@ needing two lists. The Go halves are `internal/server/ui_defaults_test.go` and
 [`docs/changelog/CHANGELOG-1.7.4-ui-presets.md`](../docs/changelog/CHANGELOG-1.7.4-ui-presets.md).
 
 `test-mod-data.mjs` covers `window.GobboNet.modData` (#87), where mods keep
-settings: the three calls, what they refuse, and the data's trip through sync, a
-restore, the full backup and PURGE ALL, all through the real functions.
+settings: the three calls, what they refuse, the shape the data takes on the wire
+and the fingerprint the sync watches, and a restore, the full backup and PURGE
+ALL, all through the real functions. Nothing in it talks to a server.
 Background is in
 [`docs/changelog/CHANGELOG-1.8.5-mod-data.md`](../docs/changelog/CHANGELOG-1.8.5-mod-data.md).
 

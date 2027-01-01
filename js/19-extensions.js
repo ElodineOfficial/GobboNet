@@ -100,6 +100,9 @@ async function migrateLegacyExtensions() {
      set(id, value)  keep value in its place; throws if it cannot be kept
      remove(id)      forget it; true if there was something
 
+   All three throw on an id that is not a mod folder's name, and set() throws
+   on a value JSON would quietly change on the way in.
+
    Mods run after boot has restored the state (applyExtensions in
    js/24-boot.js), so get() is right from a mod's first line.
 
@@ -112,8 +115,8 @@ const MOD_DATA_MAX = 256 * 1024;         // characters of JSON, one mod
 const MOD_DATA_TOTAL = 2 * 1024 * 1024;  // characters of JSON, all mods together
 
 function _modDataId(id) {
-  if (typeof id !== 'string' || !MOD_DATA_ID.test(id)) {
-    throw new TypeError('modData: the id must be the mod\'s folder name (lower-case letters, digits, . - _; at most 64)');
+  if (!_modDataIdOk(id)) {
+    throw new TypeError('modData: the id must be the mod\'s folder name (lower-case letters, digits, . - _; at most 64, and no "..")');
   }
   return id;
 }
@@ -128,6 +131,30 @@ function _modDataWritable() {
   if (storageLoadFailed) throw new Error('modData: this browser\'s history could not be read, so nothing is being saved');
 }
 
+/** JSON keeps a number, a string, a boolean or null. Anything else nested in
+ *  a value is turned into null, or dropped without a word, so a mod that kept
+ *  NaN or a function would read null back and never know it had lost
+ *  something. Refuse at the door instead. JSON.stringify has run by the time
+ *  this does, so a cycle cannot send it round for ever. */
+function _modDataPlain(value, where) {
+  if (value === null || typeof value === 'string' || typeof value === 'boolean') return;
+  if (typeof value === 'number') {
+    if (!isFinite(value)) throw new TypeError('modData: ' + where + ' is ' + String(value) + ', which JSON does not keep');
+    return;
+  }
+  if (Array.isArray(value)) {
+    for (let i = 0; i < value.length; i++) _modDataPlain(value[i], where + '[' + i + ']');
+    return;
+  }
+  if (typeof value === 'object') {
+    for (const key of Object.keys(value)) _modDataPlain(value[key], where + '.' + key);
+    return;
+  }
+  throw new TypeError('modData: ' + where + (value === undefined
+    ? ' is undefined, which JSON drops; keep null there instead'
+    : ' is a ' + typeof value + ', which JSON does not keep'));
+}
+
 window.GobboNet = window.GobboNet || {};
 window.GobboNet.modData = Object.freeze({
   get(id) {
@@ -138,17 +165,27 @@ window.GobboNet.modData = Object.freeze({
     _modDataId(id);
     const json = JSON.stringify(value);   // throws by itself on a cycle or a BigInt
     if (json === undefined || json === 'null') throw new TypeError('modData: nothing to keep; use remove() to forget');
+    _modDataPlain(value, id);
     if (json.length > MOD_DATA_MAX) {
       throw new RangeError('modData: ' + id + ' is over the limit of ' + MOD_DATA_MAX + ' characters of JSON');
     }
     _modDataWritable();
     if (_modDataHas(id) && JSON.stringify(state.modData[id]) === json) return;   // nothing to save or sync
     let total = json.length;
+    const fat = [];
     for (const other of Object.keys(state.modData || {})) {
-      if (other !== id) total += JSON.stringify(state.modData[other]).length;
+      if (other === id) continue;
+      const size = JSON.stringify(state.modData[other]).length;
+      total += size;
+      if (size > MOD_DATA_MAX) fat.push(other);   // set() refuses one this big, so this came in over it
     }
     if (total > MOD_DATA_TOTAL) {
-      throw new RangeError('modData: all mods together are over the limit of ' + MOD_DATA_TOTAL + ' characters of JSON');
+      // The limit is only ever checked here, so something that arrived over
+      // it through a backup or another device stays over it, and every set()
+      // then fails until there is room. Name the room-hog and the way out.
+      throw new RangeError('modData: all mods together are ' + total + ' characters of JSON, over the limit of ' +
+        MOD_DATA_TOTAL + (fat.length ? ' (' + fat.join(', ') + ' alone is over ' + MOD_DATA_MAX + ')' : '') +
+        '. Nothing can be kept until there is room: remove() one, then set() again.');
     }
     // A new object, not a change to the old one: PURGE's UNDO snapshot and a
     // save still waiting to be written hold the old one.
@@ -157,8 +194,10 @@ window.GobboNet.modData = Object.freeze({
   },
   remove(id) {
     _modDataId(id);
-    if (!_modDataHas(id)) return false;
+    // Before the "nothing there" answer, not after: a mod handed false cannot
+    // tell "there was nothing to forget" from "this was not kept".
     _modDataWritable();
+    if (!_modDataHas(id)) return false;
     const next = { ...state.modData };
     delete next[id];
     state.modData = next;

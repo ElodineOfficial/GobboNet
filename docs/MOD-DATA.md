@@ -21,15 +21,26 @@ function addTag(tag) {
 
 | Call | |
 |---|---|
-| `get(id)` | A copy of what is kept, or `null`. |
-| `set(id, value)` | Keeps `value`, anything JSON can hold except `null`, in place of what was there. Setting what is already kept does nothing. |
+| `get(id)` | A copy of what is kept, or `null`. Throws on an id that is not a mod folder's name. |
+| `set(id, value)` | Keeps `value` in place of what was there. It has to be JSON: not `null` itself, and nothing inside it `undefined`, a function, a symbol, or a number JSON cannot write (`NaN`, `Infinity`). Anything else is kept as JSON makes of it — a `Date` comes back a string, a `Map` an empty `{}`. Setting what is already kept does nothing. |
 | `remove(id)` | Forgets it. `true` if there was something. |
 
 - **It is ready when your mod runs.** GobboNet restores its state before it loads
   mods, so a plain `get()` on the first line works. There is nothing to await.
-- **`set` throws** a `RangeError` over 256 KB of JSON for one mod or 2 MB for all
-  of them together, a `TypeError` for a bad id or a value JSON cannot hold, and an
-  `Error` when GobboNet cannot save at all. What was kept stays as it was.
+- **`set` throws** a `RangeError` over 256 K characters of JSON for one mod or
+  2 M for all of them together, a `TypeError` for a bad id or a value JSON cannot
+  hold, and an `Error` when GobboNet cannot save at all. What was kept stays as it
+  was. The limits count characters of the JSON text, not bytes, and a character
+  outside the basic plane counts as two.
+- **The limits are only checked when a mod writes.** Data that arrives over them
+  — a backup, or a device that kept more before a limit was lowered — is kept
+  rather than dropped, and so stays over them. Every `set` then throws until there
+  is room. The error says how much is there and names the mods that are over
+  256 K on their own; `remove()` is the way out.
+- **These are courtesies, not walls.** A mod runs with the whole page at its
+  disposal, so it can reach `state.modData` itself and change it without going
+  through any of this. The checks are here so an honest mistake is a thrown error
+  instead of a setting lost in silence.
 - **Read again before you change it.** A restore, an import or PURGE ALL can
   replace the data while the page is open, and an old copy written back undoes
   that.
@@ -67,8 +78,11 @@ To run on a GobboNet without `modData` as well, test for
   it; a restore from the PC does.
 - **A device still running an older GobboNet page** does not know about mod data,
   and drops it from the PC's copy when it saves. Reload the page on every device
-  after updating.
+  after updating. An updated page that was already open does not push its mod data
+  by itself either; it goes with the next save, whatever caused that save.
 - **Removing a mod keeps its data**, so putting the mod back finds its settings. A
   mod that wants to offer a reset calls `remove`. PURGE ALL clears every mod's.
-- **A full backup import replaces it.** A backup made before mod data existed
-  leaves it alone.
+- **A full backup import replaces it. A backup made before mod data existed
+  leaves it alone.** A restore from the PC is not like that: it replaces the
+  settings half of the state outright, so a PC with no mod data leaves a mod with
+  none. That is the last-device-wins rule doing its job, not a loss.
