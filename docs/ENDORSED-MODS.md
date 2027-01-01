@@ -37,6 +37,9 @@ move `updated` forward; users see UPDATE the next time they browse.
 
 A catalog item can be at most 5 MB of text and the whole file at most 8 MB.
 
+A mod with settings of its own should keep them with
+`window.GobboNet.modData`, not `localStorage`: see [MOD-DATA.md](MOD-DATA.md).
+
 ## The older list format (1.7.9)
 
 GobboNet still reads a list made by `catalog/gen-mod-list.py`, for anyone who

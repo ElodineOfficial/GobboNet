@@ -10,7 +10,7 @@ nothing can clear.
 
 | Location | What is there | Cleared by |
 |---|---|---|
-| Browser storage on this PC | every thread, character, group, persona, macro, plus cached embeddings and retrieval telemetry | **Data → PURGE ALL** in the app |
+| Browser storage on this PC | every thread, character, group, persona, macro, what your mods saved in GobboNet, plus cached embeddings and retrieval telemetry | **Data → PURGE ALL** in the app |
 | `state.json` in GobboNet's data folder, plus `state-<name>.json` device-sync backups | the server's mirror of the above, so a reload never loses a thread; encrypted if you turned encryption on | `gobbonet uninstall` (the Windows uninstaller runs it) |
 | `recovery\` in the same folder (1.8.3) | chats deleted in the last 7 days, and a copy of each mirror as it stood on each of the last 3 days it changed, so a chat lost by mistake can be put back (**Data → RECOVER**); encrypted with the mirror | **Data → RECOVER → EMPTY** for the deleted chats; `gobbonet uninstall` for all of it |
 | `comfyui\` in the same folder (1.8.4), if you pressed SET UP COMFYUI | every picture it drew, in `comfyui\base\output`, each with the prompt written from your chat inside the file; also ComfyUI itself, its models and your workflow | `gobbonet uninstall` (since 1.8.5; the models only if you say so) |
@@ -33,8 +33,10 @@ LAN IP are four separate buckets. Clearing one does not touch the others.
 ### 1. In the app — the fast path
 
 **Data → PURGE ALL.** This deletes threads, characters, groups, personas,
-schedules, folders, macros, extensions, cached embeddings and retrieval
-telemetry from this browser, then resets to a clean install.
+schedules, folders, macros, extensions, what mods saved through GobboNet
+([MOD-DATA.md](MOD-DATA.md)), cached embeddings and retrieval telemetry from
+this browser, then resets to a clean install. Anything a mod keeps in
+`localStorage` by itself is not touched; clear site data for that.
 
 It reports anything it could not clear. If you see a list, close any other
 GobboNet tabs and run it again — a second tab holding the database open
