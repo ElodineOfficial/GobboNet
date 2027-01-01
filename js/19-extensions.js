@@ -98,7 +98,8 @@ async function migrateLegacyExtensions() {
 
      get(id)         a copy of what is kept, or null
      set(id, value)  keep value in its place; throws if it cannot be kept
-     remove(id)      forget it; true if there was something
+     remove(id)      forget it; true if there was something, false if there
+                     was nothing. Throws when GobboNet cannot save.
 
    All three throw on an id that is not a mod folder's name, and set() throws
    on a value JSON would quietly change on the way in.
@@ -183,8 +184,13 @@ window.GobboNet.modData = Object.freeze({
       // The limit is only ever checked here, so something that arrived over
       // it through a backup or another device stays over it, and every set()
       // then fails until there is room. Name the room-hog and the way out.
+      const over = fat.length === 1
+        ? ' (' + fat[0] + ' is over ' + MOD_DATA_MAX + ' on its own)'
+        : fat.length > 1
+          ? ' (' + fat.join(', ') + ' are each over ' + MOD_DATA_MAX + ')'
+          : '';
       throw new RangeError('modData: all mods together are ' + total + ' characters of JSON, over the limit of ' +
-        MOD_DATA_TOTAL + (fat.length ? ' (' + fat.join(', ') + ' alone is over ' + MOD_DATA_MAX + ')' : '') +
+        MOD_DATA_TOTAL + over +
         '. Nothing can be kept until there is room: remove() one, then set() again.');
     }
     // A new object, not a change to the old one: PURGE's UNDO snapshot and a

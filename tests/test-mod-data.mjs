@@ -107,6 +107,28 @@ console.log('\n=== B. what is refused, and leaves what was kept alone ===');
   ok(threw(() => p.api.remove('nosuch'), 'Error'),
      'removing an absent id from an unwritable store says so too, rather than answering false');
   ok(p.seen.saves === saves && p.api.get('m') === 'kept', 'nothing was changed');
+  p.run('storageLoadFailed = false');
+  {
+    const fat = 'x'.repeat(256 * 1024 + 10);
+    p.run('state.modData = { fat0: ' + JSON.stringify(fat) + ', fat1: ' + JSON.stringify(fat) +
+          ', fat2: ' + JSON.stringify(fat) + ', fat3: ' + JSON.stringify(fat) +
+          ', fat4: ' + JSON.stringify(fat) + ', fat5: ' + JSON.stringify(fat) +
+          ', fat6: ' + JSON.stringify(fat) + ', fat7: ' + JSON.stringify(fat) + ' }');
+    let msg = '';
+    try { p.api.set('tiny', 1); } catch (e) { msg = e.message; }
+    ok(/fat0, fat1, fat2, fat3, fat4, fat5, fat6, fat7 are each over/.test(msg) && !/alone/.test(msg),
+       'several mods over the per-mod limit are named as each over it', msg);
+    const mid = 'x'.repeat(256 * 1024 - 10);
+    p.run('state.modData = { fat0: ' + JSON.stringify(fat) +
+          ', pad1: ' + JSON.stringify(mid) + ', pad2: ' + JSON.stringify(mid) +
+          ', pad3: ' + JSON.stringify(mid) + ', pad4: ' + JSON.stringify(mid) +
+          ', pad5: ' + JSON.stringify(mid) + ', pad6: ' + JSON.stringify(mid) +
+          ', pad7: ' + JSON.stringify(mid) + ', pad8: ' + JSON.stringify(mid) + ' }');
+    msg = '';
+    try { p.api.set('tiny', 1); } catch (e) { msg = e.message; }
+    ok(/fat0 is over \d+ on its own/.test(msg) && !/are each over/.test(msg),
+       'one mod over the per-mod limit is named as over it on its own', msg);
+  }
   const re = s => /regexp\.MustCompile\(`(\^\[a-z0-9\]\[.*?)`\)|MOD_DATA_ID = \/(.*?)\/;/.exec(s).slice(1).find(Boolean);
   eq(re(read('js/04-state.js')), re(read('internal/mods/mods.go')), 'the shape is what the server takes for a mod folder');
   // The shape is only half of ValidID; the other half is "no ..", which no

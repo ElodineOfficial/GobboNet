@@ -68,11 +68,13 @@ on.
   was lowered — is kept rather than dropped, and so stays over it; every later
   `set` then threw a `RangeError` naming neither the total nor a way out. The
   error now says how much is there, names the mods over 256 K on their own, and
-  says `remove()` is the way. `docs/MOD-DATA.md` says the same.
+  says `remove()` is the way. One such mod is named as over the limit on its
+  own; several are named as each over it. `docs/MOD-DATA.md` says the same.
 - **`remove()` could not tell a mod anything.** It answered `false` for an id
   that was not there before it checked whether GobboNet could save at all, so a
   mod handed `false` could not tell "there was nothing to forget" from "this was
-  not kept". The writability check now runs first.
+  not kept". The writability check now runs first, and `docs/MOD-DATA.md` says
+  `remove` throws when GobboNet cannot save.
 - **"256 KB" and "2 MB" are characters, not bytes** (four sources). The limit is
   `json.length`, which counts UTF-16 code units, so an emoji counts as two.
   `docs/MOD-DATA.md` and this note now say characters.
